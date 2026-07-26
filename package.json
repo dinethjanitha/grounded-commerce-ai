@@ -24,6 +24,8 @@
     "verify:module2": "npm run verify:module1 && npm run module2:verify",
     "module2.5:verify": "npm run module2.5:verify --workspace=apps/api",
     "verify:module2.5": "npm run verify:module2 && npm run module2.5:verify",
+    "module2.6:verify": "npm run module2.6:verify --workspace=apps/api",
+    "verify:module2.6": "npm run verify:module2.5 && npm run module2.6:verify",
     "platform-admin:bootstrap": "npm run platform-admin:bootstrap --workspace=apps/api --",
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present"

@@ -11,6 +11,7 @@
     "redis:verify": "node scripts/verify-redis.cjs",
     "module2:verify": "npm run build && node scripts/verify-module2.cjs",
     "module2.5:verify": "npm run build && node scripts/verify-module2-5.cjs",
+    "module2.6:verify": "npm run build && node scripts/verify-module2-6.cjs",
     "platform-admin:bootstrap": "node scripts/bootstrap-platform-admin.cjs"
   },
   "dependencies": {

@@ -21,10 +21,10 @@ The runtime API uses `DATABASE_URL` with a dedicated non-superuser role. `MIGRAT
 Run the cumulative production-foundation gate:
 
 ```powershell
-npm run verify:module2.5
+npm run verify:module2.6
 ```
 
-This verifies Modules 1 and 2 plus tenant profiles, plan entitlements, invitations, member roles, ownership transfer, tenant suspension/reactivation, API-key/session blocking, TOTP-protected platform administration, audit logs, and RLS isolation.
+This verifies Modules 1, 2, 2.5, and 2.6, including tenant administration, email verification, password recovery, account lockout, session revocation, tenant-user MFA, TOTP-protected platform administration, audit logs, email outbox behavior, and RLS isolation.
 
 Bootstrap the first platform superadmin from a trusted terminal; there is intentionally no public superadmin registration endpoint:
 
@@ -34,6 +34,8 @@ npm run platform-admin:bootstrap -- --email=admin@example.com --name="Platform A
 ```
 
 Store the printed MFA secret securely and add it to an authenticator application. Use separate `PLATFORM_JWT_SECRET` and `PLATFORM_JWT_REFRESH_SECRET` values in production.
+
+For production account email, configure `REQUIRE_EMAIL_VERIFICATION=true`, `RESEND_API_KEY`, `EMAIL_FROM`, and `APP_WEB_URL`. Without `RESEND_API_KEY`, messages remain safely queued in `email_outbox` for a delivery worker instead of being discarded. Configure a separate `MFA_ENCRYPTION_KEY`; the JWT-secret fallback is intended only for local compatibility.
 
 ---
 

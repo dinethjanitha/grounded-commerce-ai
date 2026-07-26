@@ -41,6 +41,10 @@ export async function authenticateJwt(req: AuthenticatedRequest, res: Response, 
     if (decoded.tokenType !== 'access') {
       throw new Error('Expected an access token.');
     }
+    if (env.REQUIRE_EMAIL_VERIFICATION && !decoded.emailVerified) {
+      res.status(403).json({ error: 'Email verification is required.' });
+      return;
+    }
 
     const sql = getDbClient();
     const rows = await sql`SELECT * FROM get_access_context(${decoded.userId}, ${decoded.tenantId})`;

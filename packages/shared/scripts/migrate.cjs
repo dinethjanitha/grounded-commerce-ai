@@ -118,7 +118,7 @@ async function migrate() {
         `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE ` +
         'tenants, users, documents, conversations, messages, api_keys, usage_logs, refresh_tokens, ' +
         'plan_entitlements, tenant_invitations, platform_admins, platform_refresh_tokens, ' +
-        'platform_mfa_challenges, audit_logs ' +
+        'platform_mfa_challenges, audit_logs, auth_tokens, auth_events, email_outbox ' +
         `TO ${roleIdentifier}`
       );
       await sql.unsafe(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${roleIdentifier}`);
@@ -133,6 +133,7 @@ async function migrate() {
       );
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION get_access_context(UUID, UUID) TO ${roleIdentifier}`);
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION get_invitation_context(TEXT) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION get_auth_token_context(TEXT, TEXT) TO ${roleIdentifier}`);
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION platform_admin_is_authorized() TO ${roleIdentifier}`);
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION platform_list_tenants(TEXT, INTEGER, INTEGER) TO ${roleIdentifier}`);
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION platform_get_tenant(UUID) TO ${roleIdentifier}`);

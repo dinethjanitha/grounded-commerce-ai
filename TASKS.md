@@ -10,6 +10,7 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Module 1: Monorepo Foundation & Database Infrastructure** (5/5 Tasks Completed - ✅ COMPLETED)
 - [x] **Module 2: Authentication, Tenant Registry & Security API** (6/6 Tasks Completed - ✅ COMPLETED)
 - [x] **Module 2.5: Tenant Control Plane & Platform Administration** (7/7 Tasks Completed - ✅ COMPLETED)
+- [x] **Module 2.6: Account Security, Recovery & User MFA** (6/6 Tasks Completed - ✅ COMPLETED)
 - [ ] **Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking** (0/5 Tasks Completed)
 - [ ] **Module 4: High-Accuracy RAG Engine, Sales Prompts & Cost Metering** (0/5 Tasks Completed)
 - [ ] **Module 5: Embeddable Web Sales Widget (Shadow DOM SDK)** (0/5 Tasks Completed)
@@ -55,6 +56,19 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Task 2.5.6**: Implement platform tenant search/detail, plan changes, suspension/reactivation, API-key/session blocking, and administrative audit-log access.
 - [x] **Task 2.5.7**: Add forced RLS for invitations/audit logs and cumulative live acceptance tests.
 - [x] *Verification*: `npm run verify:module2.5` passes Modules 1 and 2 plus tenant CRUD, entitlements, invitations, member controls, ownership transfer, MFA platform administration, suspension/recovery, audit logging, and database-level cross-tenant isolation.
+
+---
+
+## 📌 Module 2.6: Account Security, Recovery & User MFA
+*Status*: ✅ **COMPLETED**
+
+- [x] **Task 2.6.1**: Add email verification, password-reset, account-lockout, MFA, auth-event, session metadata, and email-outbox schema through immutable migration `0005_account_security_recovery.sql`.
+- [x] **Task 2.6.2**: Implement expiring, hashed, single-use email-verification and password-reset tokens with enumeration-safe request endpoints.
+- [x] **Task 2.6.3**: Implement password reset/change with authorization-version increments and complete session revocation.
+- [x] **Task 2.6.4**: Implement session listing, remote revocation, five-attempt account lockout, and authentication security-event history.
+- [x] **Task 2.6.5**: Implement encrypted tenant-user TOTP secrets, setup/confirmation, MFA login challenges, challenge reuse protection, and secure MFA disable.
+- [x] **Task 2.6.6**: Implement a durable RLS-protected email outbox with optional Resend provider delivery and invitation-email queuing.
+- [x] *Verification*: `npm run verify:module2.6` passes Modules 1, 2, and 2.5 plus enforced email verification, recovery-token reuse rejection, password/session invalidation, lockout, user MFA, security events, email outbox creation, and RLS isolation.
 
 ---
 

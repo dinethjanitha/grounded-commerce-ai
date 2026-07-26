@@ -127,6 +127,21 @@ export const platformTenantPlanSchema = z.object({
 });
 export type PlatformTenantPlanDto = z.infer<typeof platformTenantPlanSchema>;
 
+export const tokenVerificationSchema = z.object({ token: z.string().min(32) });
+export const forgotPasswordSchema = z.object({ email: z.string().trim().toLowerCase().email() });
+export const resetPasswordSchema = z.object({
+  token: z.string().min(32),
+  password: z.string().min(12).regex(/[A-Za-z]/).regex(/[0-9]/),
+});
+export const changePasswordSchema = z.object({
+  current_password: z.string().min(1),
+  new_password: z.string().min(12).regex(/[A-Za-z]/).regex(/[0-9]/),
+});
+export const sessionIdSchema = z.string().uuid('Session ID must be a valid UUID');
+export const mfaConfirmSchema = z.object({ code: z.string().regex(/^\d{6}$/) });
+export const mfaLoginSchema = z.object({ challenge_token: z.string().min(32), code: z.string().regex(/^\d{6}$/) });
+export const mfaDisableSchema = z.object({ password: z.string().min(1), code: z.string().regex(/^\d{6}$/) });
+
 /**
  * Auth Token Payload Interface
  */
@@ -138,6 +153,7 @@ export interface JwtPayload {
   planTier: string;
   userAuthVersion: number;
   tenantAuthVersion: number;
+  emailVerified: boolean;
   tokenType: 'access' | 'refresh';
   jti: string;
 }

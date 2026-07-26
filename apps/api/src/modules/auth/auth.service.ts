@@ -13,6 +13,9 @@ import {
   withTenantContext,
 } from '@ai-saas/shared';
 import { env } from '../../config/env.js';
+import { AccountSecurityService, SecurityContext } from '../account/account-security.service.js';
+import { decryptSecret } from '../../security/secret-encryption.js';
+import { verifyTotpCode } from '../../security/totp.js';
 
 type TokenIdentity = Omit<JwtPayload, 'tokenType' | 'jti'>;
 
@@ -70,6 +73,7 @@ export class AuthService {
       planTier: result.tenant.plan_tier,
       userAuthVersion: result.user.auth_version,
       tenantAuthVersion: result.tenant.auth_version,
+      emailVerified: false,
     });
 
     return {
@@ -79,7 +83,7 @@ export class AuthService {
     };
   }
 
-  static async loginUser(dto: LoginDto): Promise<AuthResponse> {
+  static async loginUser(dto: LoginDto, context: SecurityContext = {}): Promise<AuthResponse | { mfa_required: true; challenge_token: string }> {
     const sql = getDbClient();
     const users = await sql`SELECT * FROM get_auth_user_by_email(${dto.email})`;
 
@@ -95,8 +99,36 @@ export class AuthService {
       throw new Error('Company access is currently suspended or closed.');
     }
 
+    if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) {
+      await AccountSecurityService.event(user.tenant_id, user.id, 'login.locked', false, context);
+      throw new Error('Account is temporarily locked. Try again later.');
+    }
+
     if (!(await bcrypt.compare(dto.password, user.password_hash))) {
+      await withTenantContext(user.tenant_id, async (sql) => sql`
+        UPDATE users SET failed_login_attempts = failed_login_attempts + 1,
+          locked_until = CASE WHEN failed_login_attempts + 1 >= 5 THEN CURRENT_TIMESTAMP + INTERVAL '15 minutes' ELSE locked_until END,
+          updated_at = CURRENT_TIMESTAMP WHERE id = ${user.id}
+      `);
+      await AccountSecurityService.event(user.tenant_id, user.id, 'login.password', false, context);
       throw new Error('Invalid email or password credentials.');
+    }
+
+    if (env.REQUIRE_EMAIL_VERIFICATION && !user.email_verified_at) {
+      await AccountSecurityService.event(user.tenant_id, user.id, 'login.email_unverified', false, context);
+      throw new Error('Email verification is required before signing in.');
+    }
+
+    await withTenantContext(user.tenant_id, async (sql) => sql`UPDATE users SET failed_login_attempts = 0, locked_until = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ${user.id}`);
+
+    if (user.mfa_enabled) {
+      const challenge = crypto.randomBytes(32).toString('base64url');
+      await withTenantContext(user.tenant_id, async (sql) => {
+        await sql`UPDATE auth_tokens SET used_at = COALESCE(used_at, CURRENT_TIMESTAMP) WHERE user_id = ${user.id} AND purpose = 'mfa_login' AND used_at IS NULL`;
+        await sql`INSERT INTO auth_tokens (tenant_id, user_id, purpose, token_hash, expires_at) VALUES (${user.tenant_id}, ${user.id}, 'mfa_login', ${AccountSecurityService.hash(challenge)}, CURRENT_TIMESTAMP + INTERVAL '5 minutes')`;
+      });
+      await AccountSecurityService.event(user.tenant_id, user.id, 'mfa.challenge', true, context);
+      return { mfa_required: true, challenge_token: challenge };
     }
 
     const tokens = await this.issueTokens({
@@ -107,6 +139,7 @@ export class AuthService {
       planTier: user.tenant_plan_tier,
       userAuthVersion: user.user_auth_version,
       tenantAuthVersion: user.tenant_auth_version,
+      emailVerified: Boolean(user.email_verified_at),
     });
 
     return {
@@ -127,6 +160,39 @@ export class AuthService {
         role: user.role,
       },
     };
+  }
+
+  static async verifyUserMfa(challengeToken: string, code: string, context: SecurityContext = {}): Promise<AuthResponse> {
+    const sql = getDbClient();
+    const tokens = await sql`SELECT * FROM get_auth_token_context(${AccountSecurityService.hash(challengeToken)}, 'mfa_login')`;
+    const token = tokens[0];
+    if (!token || token.used_at || new Date(token.expires_at).getTime() <= Date.now()) throw new Error('MFA challenge is invalid or expired.');
+    const result = await withTenantContext(token.tenant_id, async (tenantSql) => {
+      const rows = await tenantSql`
+        SELECT a.id AS token_id, u.id, u.email, u.full_name, u.role, u.is_active, u.auth_version AS user_auth_version,
+          u.email_verified_at, u.mfa_enabled, u.mfa_secret_encrypted, t.id AS tenant_id, t.name AS tenant_name,
+          t.domain AS tenant_domain, t.vertical AS tenant_vertical, t.plan_tier, t.custom_branding,
+          t.status AS tenant_status, t.auth_version AS tenant_auth_version
+        FROM auth_tokens a JOIN users u ON u.id = a.user_id JOIN tenants t ON t.id = a.tenant_id
+        WHERE a.id = ${token.id} AND a.used_at IS NULL AND a.expires_at > CURRENT_TIMESTAMP FOR UPDATE OF a
+      `;
+      const user = rows[0];
+      if (!user || !user.is_active || user.tenant_status !== 'active' || !user.mfa_enabled ||
+        !verifyTotpCode(decryptSecret(user.mfa_secret_encrypted), code)) return null;
+      await tenantSql`UPDATE auth_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = ${token.id}`;
+      return user;
+    });
+    if (!result) {
+      await AccountSecurityService.event(token.tenant_id, token.user_id, 'mfa.login', false, context);
+      throw new Error('MFA verification failed.');
+    }
+    const tokensPair = await this.issueTokens({ userId: result.id, tenantId: result.tenant_id, email: result.email,
+      role: result.role, planTier: result.plan_tier, userAuthVersion: Number(result.user_auth_version),
+      tenantAuthVersion: Number(result.tenant_auth_version), emailVerified: Boolean(result.email_verified_at) });
+    await AccountSecurityService.event(result.tenant_id, result.id, 'mfa.login', true, context);
+    return { ...tokensPair, tenant: { id: result.tenant_id, name: result.tenant_name, domain: result.tenant_domain,
+      vertical: result.tenant_vertical, plan_tier: result.plan_tier, custom_branding: result.custom_branding, status: result.tenant_status },
+      user: { id: result.id, email: result.email, full_name: result.full_name, role: result.role } };
   }
 
   static async googleAuth(idToken: string): Promise<AuthResponse> {
@@ -165,6 +231,9 @@ export class AuthService {
       if (user.tenant_status !== 'active') {
         throw new Error('Company access is currently suspended or closed.');
       }
+      if (!user.email_verified_at) {
+        await withTenantContext(user.tenant_id, async (tenantSql) => tenantSql`UPDATE users SET email_verified_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ${user.id}`);
+      }
 
       const tokens = await this.issueTokens({
         userId: user.id,
@@ -174,6 +243,7 @@ export class AuthService {
         planTier: user.tenant_plan_tier,
         userAuthVersion: user.user_auth_version,
         tenantAuthVersion: user.tenant_auth_version,
+        emailVerified: true,
       });
 
       return {
@@ -213,8 +283,8 @@ export class AuthService {
       const tenant = tenantRows[0];
 
       const userRows = await tx`
-        INSERT INTO users (tenant_id, email, password_hash, full_name, role)
-        VALUES (${tenant.id}, ${googlePayload.email}, ${dummyPasswordHash}, ${googlePayload.name}, 'owner')
+        INSERT INTO users (tenant_id, email, password_hash, full_name, role, email_verified_at)
+        VALUES (${tenant.id}, ${googlePayload.email}, ${dummyPasswordHash}, ${googlePayload.name}, 'owner', CURRENT_TIMESTAMP)
         RETURNING id, email, full_name, role, auth_version
       `;
 
@@ -229,6 +299,7 @@ export class AuthService {
       planTier: result.tenant.plan_tier,
       userAuthVersion: result.user.auth_version,
       tenantAuthVersion: result.tenant.auth_version,
+      emailVerified: true,
     });
 
     return {
@@ -299,7 +370,7 @@ export class AuthService {
       const rows = await sql`
         SELECT rt.id, rt.revoked_at, rt.expires_at, u.email, u.role, u.is_active,
           u.auth_version AS user_auth_version, t.plan_tier, t.status AS tenant_status,
-          t.auth_version AS tenant_auth_version
+          t.auth_version AS tenant_auth_version, u.email_verified_at
         FROM refresh_tokens rt
         JOIN users u ON u.id = rt.user_id AND u.tenant_id = rt.tenant_id
         JOIN tenants t ON t.id = rt.tenant_id
@@ -348,6 +419,7 @@ export class AuthService {
         planTier: session.plan_tier,
         userAuthVersion: Number(session.user_auth_version),
         tenantAuthVersion: Number(session.tenant_auth_version),
+        emailVerified: Boolean(session.email_verified_at),
       });
 
       await sql`

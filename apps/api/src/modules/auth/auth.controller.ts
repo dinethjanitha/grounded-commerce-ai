@@ -8,6 +8,7 @@ import {
   registerTenantSchema,
 } from '@ai-saas/shared';
 import { AuthService } from './auth.service.js';
+import { AccountSecurityService } from '../account/account-security.service.js';
 import {
   authenticateApiKey,
   authenticateJwt,
@@ -29,7 +30,8 @@ function isValidationError(error: unknown): error is { name: string; errors: unk
 authRouter.post('/register', publicAuthRateLimiter, async (req: Request, res: Response): Promise<void> => {
   try {
     const result = await AuthService.registerTenant(registerTenantSchema.parse(req.body));
-    res.status(201).json(result);
+    const verification = await AccountSecurityService.requestEmailVerification(result.tenant.id, result.user.id, result.user.email);
+    res.status(201).json({ ...result, email_verification: verification });
   } catch (error) {
     if (isValidationError(error)) {
       res.status(400).json({ error: 'Validation Error', details: error.errors });
@@ -41,7 +43,9 @@ authRouter.post('/register', publicAuthRateLimiter, async (req: Request, res: Re
 
 authRouter.post('/login', publicAuthRateLimiter, async (req: Request, res: Response): Promise<void> => {
   try {
-    const result = await AuthService.loginUser(loginSchema.parse(req.body));
+    const result = await AuthService.loginUser(loginSchema.parse(req.body), {
+      ipAddress: req.ip, userAgent: req.header('User-Agent'), requestId: req.header('X-Request-ID'),
+    });
     res.status(200).json(result);
   } catch (error) {
     if (isValidationError(error)) {

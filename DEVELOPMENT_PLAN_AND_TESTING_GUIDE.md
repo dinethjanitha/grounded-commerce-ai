@@ -131,6 +131,34 @@ Provide the production control plane required before tenant-owned documents are 
 
 ---
 
+## 📌 Module 2.6: Account Security, Recovery & User MFA
+
+**Status: ✅ COMPLETED** — verified by `npm run verify:module2.6`.
+
+### 2.6.1 Development Goals
+Complete the end-user account security lifecycle before business data ingestion: verified email ownership, safe password recovery, password changes, account lockout, visible/revocable sessions, tenant-user MFA, security-event history, and transactional email delivery.
+
+### 2.6.2 Functional Checklist
+- [x] Enumeration-safe verification resend and forgot-password requests.
+- [x] Hashed, expiring, single-use email-verification and password-reset tokens.
+- [x] Configurable mandatory email verification for protected tenant APIs.
+- [x] Password reset/change with immediate access-token and refresh-session invalidation.
+- [x] Five-failure account lockout with a 15-minute lock period.
+- [x] Session listing and remote session revocation.
+- [x] Encrypted TOTP secrets, setup/confirmation, MFA login challenge, single-use challenge enforcement, and MFA disable.
+- [x] Authentication security-event history.
+- [x] RLS-protected durable email outbox with optional Resend API delivery.
+
+### 2.6.3 Verification & Testing Plan
+* **Test 2.6.1 (Email Ownership)**: Verify unverified tokens cannot access protected routes, verification succeeds once, and resend does not expose account existence.
+* **Test 2.6.2 (Password Recovery)**: Verify reset tokens are single-use, old passwords fail, and all previous sessions are revoked.
+* **Test 2.6.3 (Account Protection)**: Verify five failed logins lock the account and a correct password remains blocked during the lock period.
+* **Test 2.6.4 (User MFA)**: Verify MFA-enabled password login returns only a challenge, invalid codes fail, valid codes issue tokens, and challenges cannot be reused.
+* **Test 2.6.5 (Email/RLS)**: Verify verification/reset messages enter the outbox and outbox rows are invisible without tenant context.
+* **Automated Acceptance Gate**: Run `npm run verify:module2.6`; it executes every earlier module gate before the Module 2.6 suite.
+
+---
+
 ## 📌 Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking
 
 ### 3.1 Development Goals

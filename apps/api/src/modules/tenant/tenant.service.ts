@@ -9,6 +9,7 @@ import {
   UpdateMemberDto,
   withTenantContext,
 } from '@ai-saas/shared';
+import { EmailService } from '../account/email.service.js';
 
 export interface AuditContext {
   actorId: string;
@@ -119,7 +120,7 @@ export class TenantService {
     const rawToken = crypto.randomBytes(32).toString('base64url');
     const tokenHash = this.hashToken(rawToken);
     const expiresAt = new Date(Date.now() + dto.expires_in_hours * 60 * 60 * 1000);
-    return withTenantContext(tenantId, async (sql: any) => {
+    const invitation = await withTenantContext(tenantId, async (sql: any) => {
       const limits = await sql`
         SELECT p.max_users,
           (SELECT COUNT(*) FROM users u WHERE u.tenant_id = ${tenantId} AND u.is_active) +
@@ -144,12 +145,14 @@ export class TenantService {
         throw error;
       }
     });
+    await EmailService.queue(tenantId, invitation.email, 'invitation', { link: `${process.env.APP_WEB_URL || 'http://localhost:3000'}/accept-invitation?token=${encodeURIComponent(rawToken)}` });
+    return invitation;
   }
 
   static async resendInvitation(tenantId: string, invitationId: string, context: AuditContext) {
     const rawToken = crypto.randomBytes(32).toString('base64url');
     const tokenHash = this.hashToken(rawToken);
-    return withTenantContext(tenantId, async (sql: any) => {
+    const invitation = await withTenantContext(tenantId, async (sql: any) => {
       const rows = await sql`
         UPDATE tenant_invitations SET token_hash = ${tokenHash}, expires_at = CURRENT_TIMESTAMP + INTERVAL '72 hours',
           updated_at = CURRENT_TIMESTAMP
@@ -160,6 +163,8 @@ export class TenantService {
       await this.audit(sql, tenantId, context, 'invitation.resent', 'tenant_invitation', invitationId, null, rows[0]);
       return { ...rows[0], invitation_token: rawToken };
     });
+    await EmailService.queue(tenantId, invitation.email, 'invitation', { link: `${process.env.APP_WEB_URL || 'http://localhost:3000'}/accept-invitation?token=${encodeURIComponent(rawToken)}` });
+    return invitation;
   }
 
   static async revokeInvitation(tenantId: string, invitationId: string, context: AuditContext) {
@@ -193,8 +198,8 @@ export class TenantService {
       `;
       if (!locked.length || new Date(locked[0].expires_at).getTime() <= Date.now()) throw new Error('Invitation is invalid or expired.');
       const users = await sql`
-        INSERT INTO users (tenant_id, email, password_hash, full_name, role)
-        VALUES (${invitation.tenant_id}, ${invitation.email}, ${passwordHash}, ${dto.full_name}, ${invitation.role})
+        INSERT INTO users (tenant_id, email, password_hash, full_name, role, email_verified_at)
+        VALUES (${invitation.tenant_id}, ${invitation.email}, ${passwordHash}, ${dto.full_name}, ${invitation.role}, CURRENT_TIMESTAMP)
         RETURNING id, email, full_name, role, is_active, created_at
       `;
       await sql`

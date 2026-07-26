@@ -6,6 +6,7 @@ import { env } from './config/env.js';
 import { authRouter } from './modules/auth/auth.controller.js';
 import { tenantRouter } from './modules/tenant/tenant.controller.js';
 import { platformRouter } from './modules/platform/platform.controller.js';
+import { accountRouter } from './modules/account/account.controller.js';
 
 const allowedOrigins = new Set(
   env.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean)
@@ -33,6 +34,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 });
 
 app.use('/api/v1/auth', authRouter);
+app.use('/api/v1/auth', accountRouter);
 app.use('/api/v1/tenant', tenantRouter);
 app.use('/api/v1/platform', platformRouter);
 

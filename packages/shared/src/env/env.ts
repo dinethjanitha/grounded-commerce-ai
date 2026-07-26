@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
 const portSchema = z.coerce.number().int().min(1).max(65535);
+const booleanSchema = z.preprocess((value) => {
+  if (typeof value === 'string') {
+    if (value.toLowerCase() === 'true') return true;
+    if (value.toLowerCase() === 'false') return false;
+  }
+  return value;
+}, z.boolean());
 
 function connectionUrl(name: string, protocols: string[]) {
   return z.string().url(`${name} must be a valid URL`).refine(
@@ -54,6 +61,11 @@ export const envSchema = z.object({
   PLATFORM_JWT_AUDIENCE: z.string().min(1).default('ai-saas-platform-api'),
   PLATFORM_JWT_EXPIRES_IN: z.string().default('10m'),
   PLATFORM_JWT_REFRESH_EXPIRES_IN: z.string().default('1d'),
+  REQUIRE_EMAIL_VERIFICATION: booleanSchema.default(false),
+  MFA_ENCRYPTION_KEY: z.string().min(32).optional(),
+  RESEND_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().email().default('noreply@example.com'),
+  APP_WEB_URL: z.string().url().default('http://localhost:3000'),
 
   // AI Provider Keys
   OPENAI_API_KEY: z.string().optional(),
