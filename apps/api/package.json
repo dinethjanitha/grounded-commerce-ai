@@ -1,0 +1,39 @@
+{
+  "name": "@ai-saas/api",
+  "version": "1.0.0",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "dev": "tsx watch src/main.ts",
+    "start": "node dist/main.js",
+    "db:verify-auth-rls": "npm run build && node scripts/verify-auth-rls.cjs",
+    "redis:verify": "node scripts/verify-redis.cjs",
+    "module2:verify": "npm run build && node scripts/verify-module2.cjs",
+    "module2.5:verify": "npm run build && node scripts/verify-module2-5.cjs",
+    "platform-admin:bootstrap": "node scripts/bootstrap-platform-admin.cjs"
+  },
+  "dependencies": {
+    "@ai-saas/shared": "*",
+    "express": "^4.19.2",
+    "cors": "^2.8.5",
+    "helmet": "^7.1.0",
+    "dotenv": "^16.4.5",
+    "zod": "^3.23.8",
+    "bcryptjs": "^2.4.3",
+    "jsonwebtoken": "^9.0.2",
+    "google-auth-library": "^9.10.0",
+    "ioredis": "^5.4.1",
+    "ws": "^8.17.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5",
+    "tsx": "^4.11.0",
+    "@types/node": "^20.12.12",
+    "@types/express": "^4.17.21",
+    "@types/cors": "^2.8.17",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/jsonwebtoken": "^9.0.6",
+    "@types/ws": "^8.5.10"
+  }
+}

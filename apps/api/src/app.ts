@@ -1,0 +1,59 @@
+import crypto from 'node:crypto';
+import cors from 'cors';
+import express, { NextFunction, Request, Response } from 'express';
+import helmet from 'helmet';
+import { env } from './config/env.js';
+import { authRouter } from './modules/auth/auth.controller.js';
+import { tenantRouter } from './modules/tenant/tenant.controller.js';
+import { platformRouter } from './modules/platform/platform.controller.js';
+
+const allowedOrigins = new Set(
+  env.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean)
+);
+
+export const app = express();
+
+app.disable('x-powered-by');
+app.use(helmet());
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.has(origin)) {
+      callback(null, true);
+      return;
+    }
+    callback(new Error('CORS origin is not allowed.'));
+  },
+  credentials: true,
+}));
+app.use(express.json({ limit: '100kb' }));
+app.use((req: Request, res: Response, next: NextFunction) => {
+  const requestId = req.header('X-Request-ID') || crypto.randomUUID();
+  res.setHeader('X-Request-ID', requestId);
+  next();
+});
+
+app.use('/api/v1/auth', authRouter);
+app.use('/api/v1/tenant', tenantRouter);
+app.use('/api/v1/platform', platformRouter);
+
+app.get('/health', (_req: Request, res: Response) => {
+  res.json({
+    status: 'ok',
+    service: 'ai-saas-api',
+    environment: env.NODE_ENV,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+app.use((_req: Request, res: Response) => {
+  res.status(404).json({ error: 'Endpoint not found.' });
+});
+
+app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
+  if (error.message === 'CORS origin is not allowed.') {
+    res.status(403).json({ error: error.message });
+    return;
+  }
+  console.error('Unhandled API error:', error.message);
+  res.status(500).json({ error: 'Internal server error.' });
+});

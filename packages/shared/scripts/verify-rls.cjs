@@ -1,0 +1,178 @@
+const crypto = require('node:crypto');
+const path = require('node:path');
+const dotenv = require('dotenv');
+const postgres = require('postgres');
+
+const repositoryRoot = path.resolve(__dirname, '../../..');
+dotenv.config({ path: path.join(repositoryRoot, '.env') });
+
+function requireEnvironment(name) {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`${name} is required.`);
+  }
+  return value;
+}
+
+async function withTenant(sql, tenantId, callback) {
+  return sql.begin(async (tx) => {
+    await tx`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
+    return callback(tx);
+  });
+}
+
+async function verifyRls() {
+  const adminSql = postgres(requireEnvironment('MIGRATION_DATABASE_URL'), { max: 1 });
+  const appSql = postgres(requireEnvironment('DATABASE_URL'), { max: 1 });
+  const suffix = crypto.randomBytes(8).toString('hex');
+  let tenantA;
+  let tenantB;
+
+  try {
+    const roles = await appSql`
+      SELECT rolname, rolsuper, rolbypassrls
+      FROM pg_roles
+      WHERE rolname = current_user
+    `;
+    const role = roles[0];
+    if (!role || role.rolsuper || role.rolbypassrls) {
+      throw new Error('Application connection is using a role that can bypass RLS.');
+    }
+
+    const policyTables = await adminSql`
+      SELECT relname, relrowsecurity, relforcerowsecurity
+      FROM pg_class
+      WHERE relname IN ('tenants', 'users', 'documents', 'conversations', 'messages', 'api_keys', 'usage_logs', 'refresh_tokens')
+    `;
+    if (
+      policyTables.length !== 8 ||
+      policyTables.some((table) => !table.relrowsecurity || !table.relforcerowsecurity)
+    ) {
+      throw new Error('One or more tenant tables do not have ENABLE RLS and FORCE RLS.');
+    }
+
+    [tenantA] = await adminSql`
+      INSERT INTO tenants (name, domain)
+      VALUES (${`RLS Tenant A ${suffix}`}, ${`rls-a-${suffix}.test`})
+      RETURNING id
+    `;
+    [tenantB] = await adminSql`
+      INSERT INTO tenants (name, domain)
+      VALUES (${`RLS Tenant B ${suffix}`}, ${`rls-b-${suffix}.test`})
+      RETURNING id
+    `;
+
+    await adminSql`
+      INSERT INTO documents (tenant_id, title, source_type, status)
+      VALUES
+        (${tenantA.id}, 'Tenant A Document', 'faq', 'indexed'),
+        (${tenantB.id}, 'Tenant B Document', 'faq', 'indexed')
+    `;
+
+    const [agentA] = await adminSql`
+      INSERT INTO users (tenant_id, email, password_hash, full_name, role)
+      VALUES (${tenantA.id}, ${`agent-a-${suffix}@example.test`}, 'test-hash', 'Agent A', 'agent')
+      RETURNING id
+    `;
+    const [agentB] = await adminSql`
+      INSERT INTO users (tenant_id, email, password_hash, full_name, role)
+      VALUES (${tenantB.id}, ${`agent-b-${suffix}@example.test`}, 'test-hash', 'Agent B', 'agent')
+      RETURNING id
+    `;
+    const [conversationA] = await adminSql`
+      INSERT INTO conversations (tenant_id, channel, customer_identifier, assigned_agent_id)
+      VALUES (${tenantA.id}, 'widget', ${`customer-${suffix}`}, ${agentA.id})
+      RETURNING id
+    `;
+
+    let crossTenantAgentRejected = false;
+    try {
+      await adminSql`
+        INSERT INTO conversations (tenant_id, channel, customer_identifier, assigned_agent_id)
+        VALUES (${tenantA.id}, 'widget', ${`forbidden-agent-${suffix}`}, ${agentB.id})
+      `;
+    } catch (error) {
+      crossTenantAgentRejected = error.code === '23503';
+    }
+    if (!crossTenantAgentRejected) {
+      throw new Error('Cross-tenant assigned agent relationship was not rejected.');
+    }
+
+    let crossTenantMessageRejected = false;
+    try {
+      await adminSql`
+        INSERT INTO messages (tenant_id, conversation_id, sender_type, content)
+        VALUES (${tenantB.id}, ${conversationA.id}, 'customer', 'Forbidden relationship')
+      `;
+    } catch (error) {
+      crossTenantMessageRejected = error.code === '23503';
+    }
+    if (!crossTenantMessageRejected) {
+      throw new Error('Cross-tenant message relationship was not rejected.');
+    }
+
+    const rowsWithoutContext = await appSql`SELECT id FROM documents`;
+    if (rowsWithoutContext.length !== 0) {
+      throw new Error('Tenant rows were visible without a tenant context.');
+    }
+
+    const tenantARows = await withTenant(appSql, tenantA.id, (tx) =>
+      tx`SELECT tenant_id, title FROM documents ORDER BY title`
+    );
+    if (tenantARows.length !== 1 || tenantARows[0].tenant_id !== tenantA.id) {
+      throw new Error('Tenant A could read rows belonging to another tenant.');
+    }
+
+    const tenantRegistryRows = await withTenant(appSql, tenantA.id, (tx) =>
+      tx`SELECT id, domain FROM tenants`
+    );
+    if (tenantRegistryRows.length !== 1 || tenantRegistryRows[0].id !== tenantA.id) {
+      throw new Error('Tenant A could read another tenant registry record.');
+    }
+
+    let crossTenantInsertRejected = false;
+    try {
+      await withTenant(appSql, tenantA.id, (tx) =>
+        tx`
+          INSERT INTO documents (tenant_id, title, source_type)
+          VALUES (${tenantB.id}, 'Forbidden Cross-Tenant Insert', 'faq')
+        `
+      );
+    } catch (error) {
+      crossTenantInsertRejected = error.code === '42501';
+    }
+    if (!crossTenantInsertRejected) {
+      throw new Error('Cross-tenant INSERT was not rejected by RLS.');
+    }
+
+    const updateResult = await withTenant(appSql, tenantA.id, (tx) =>
+      tx`UPDATE documents SET title = 'Forbidden Update' WHERE tenant_id = ${tenantB.id}`
+    );
+    if (updateResult.count !== 0) {
+      throw new Error('Tenant A updated Tenant B data.');
+    }
+
+    const deleteResult = await withTenant(appSql, tenantA.id, (tx) =>
+      tx`DELETE FROM documents WHERE tenant_id = ${tenantB.id}`
+    );
+    if (deleteResult.count !== 0) {
+      throw new Error('Tenant A deleted Tenant B data.');
+    }
+
+    console.log(`RLS verification passed for role "${role.rolname}".`);
+    console.log(
+      'Verified: no-context isolation, tenant reads, write isolation, and cross-tenant foreign keys.'
+    );
+  } finally {
+    if (tenantA || tenantB) {
+      const tenantIds = [tenantA?.id, tenantB?.id].filter(Boolean);
+      await adminSql`DELETE FROM tenants WHERE id = ANY(${tenantIds}::uuid[])`;
+    }
+    await Promise.all([adminSql.end(), appSql.end()]);
+  }
+}
+
+verifyRls().catch((error) => {
+  console.error('RLS verification failed:', error.message);
+  process.exit(1);
+});

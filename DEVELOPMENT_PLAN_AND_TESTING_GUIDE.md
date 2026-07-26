@@ -54,15 +54,17 @@ Every line of code written across all 8 modules must strictly comply with these 
 
 ## 📌 Module 1: Monorepo Foundation & Database Infrastructure
 
+**Status: ✅ COMPLETED** — verified by `npm run verify:module1`.
+
 ### 1.1 Development Goals
 Establish the repository structure, database environment configs, PostgreSQL database migrations with Row-Level Security (RLS), and Qdrant vector database initialization scripts.
 
 ### 1.2 Functional Checklist
-- [ ] Initialize workspace directory structure (Node.js/NestJS API, Python FastAPI RAG Service, Next.js Admin UI).
-- [ ] Create `.env.example` with validation for DB credentials, JWT secrets, Qdrant URLs, and OpenAI/Anthropic API keys.
-- [ ] Execute PostgreSQL DDL script creating tables: `tenants`, `users`, `documents`, `conversations`, `messages`, `usage_logs`.
-- [ ] Configure PostgreSQL Row-Level Security (RLS) policies for all tenant tables.
-- [ ] Set up Qdrant vector database connection helper with payload indexing for `tenant_id`.
+- [x] Initialize workspace directory structure (Node.js API, Python FastAPI RAG Service, Next.js Admin UI, widget, and shared package).
+- [x] Create `.env.example` with validated database, JWT, Redis, Qdrant, and provider configuration.
+- [x] Execute versioned PostgreSQL migrations creating the core schema and migration ledger.
+- [x] Configure forced PostgreSQL Row-Level Security (RLS) policies and cross-tenant foreign-key protection.
+- [x] Set up and live-test the Qdrant collection with `tenant_id` payload indexing and int8 quantization.
 
 ### 1.3 Verification & Testing Plan
 * **Test 1.1 (DB Schema Verification)**: Run database migration script and verify all tables, primary keys, foreign keys, and indexes exist.
@@ -76,21 +78,56 @@ Establish the repository structure, database environment configs, PostgreSQL dat
 
 ## 📌 Module 2: Authentication, Tenant Registry & Security API
 
+**Status: ✅ COMPLETED** — verified by `npm run verify:module2`.
+
 ### 2.1 Development Goals
 Build tenant signup, secure user login with Google OAuth 2.0 & Email/Password, JWT token issuance, API key hashing, sliding-window Redis rate-limiting per plan tier, and role-based access control.
 
 ### 2.2 Functional Checklist
-- [ ] `POST /api/v1/auth/register`: Tenant registration endpoint (Creates tenant + admin user).
-- [ ] `POST /api/v1/auth/login`: User login endpoint returning signed JWT access token & refresh token.
-- [ ] **Google OAuth 2.0 Endpoint (`POST /api/v1/auth/google`)**: 1-click Google Sign-In for business owners creating/logging into tenant accounts.
-- [ ] `POST /api/v1/auth/api-keys`: API key generator generating public client keys (`tpk_live_...`) and hashed secrets.
-- [ ] Auth Middleware: Express/NestJS middleware verifying JWTs and setting `req.tenant_id` context.
-- [ ] **Sliding-Window Redis Rate Limiter**: Enforces monthly and per-minute request limits based on tenant plan (`starter`: 60 req/min, `pro`: 300 req/min).
+- [x] `POST /api/v1/auth/register`: Tenant registration endpoint (Creates tenant + admin user).
+- [x] `POST /api/v1/auth/login`: User login endpoint returning signed JWT access token & refresh token.
+- [x] **Google OAuth 2.0 Endpoint (`POST /api/v1/auth/google`)**: 1-click Google Sign-In for business owners creating/logging into tenant accounts.
+- [x] `POST /api/v1/auth/api-keys`: API key generator generating public client keys (`tpk_live_...`) and hashed secrets.
+- [x] Auth Middleware: Express/NestJS middleware verifying JWTs and setting `req.tenant_id` context.
+- [x] **Sliding-Window Redis Rate Limiter**: Enforces monthly and per-minute request limits based on tenant plan (`starter`: 60 req/min, `pro`: 300 req/min).
 
 ### 2.3 Verification & Testing Plan
 * **Test 2.1 (Tenant Signup & Password Hashing)**: Register a test business. Verify password is hashed using bcrypt/argon2 in Postgres.
 * **Test 2.2 (JWT Auth Middleware)**: Make API call with missing or expired JWT. Verify API returns `401 Unauthorized`.
 * **Test 2.3 (API Key Hash Verification)**: Send request with `X-Tenant-Key` header. Verify system resolves correct `tenant_id`.
+* **Automated Acceptance Gate**: Run `npm run verify:module2` to execute the complete Module 1 regression suite followed by Module 2 authentication and security integration tests.
+
+---
+
+## 📌 Module 2.5: Tenant Control Plane & Platform Administration
+
+**Status: ✅ COMPLETED** — verified by `npm run verify:module2.5`.
+
+### 2.5.1 Development Goals
+Provide the production control plane required before tenant-owned documents are ingested: company lifecycle, profile/settings, members, invitations, ownership, plans and entitlements, platform-superadmin controls, immediate authorization revocation, and immutable audit trails.
+
+### 2.5.2 Functional Checklist
+- [x] Tenant lifecycle states (`onboarding`, `active`, `suspended`, `closed`) with live enforcement across JWT, refresh-token, and API-key authentication.
+- [x] Tenant profile/settings and plan-entitlement usage APIs.
+- [x] Paginated company-member management with `owner`, `admin`, `agent`, and `viewer` roles.
+- [x] Hashed, expiring, single-use invitations with resend/revoke/accept workflows.
+- [x] Final-owner protection and atomic ownership transfer with session invalidation.
+- [x] Platform-superadmin authentication with mandatory single-use TOTP MFA challenges, separate platform JWT issuer/audience, and refresh-token reuse detection.
+- [x] Tenant search/detail, plan management, suspension/reactivation, and session/API-key blocking.
+- [x] Auditing of tenant updates, invitations, members, ownership, plans, and lifecycle changes.
+- [x] Forced PostgreSQL RLS for new tenant-bound tables.
+
+### 2.5.3 Verification & Testing Plan
+* **Test 2.5.1 (Tenant Isolation)**: Verify invitation and audit rows are invisible without tenant context and across foreign tenant contexts.
+* **Test 2.5.2 (Member Security)**: Verify invitation token reuse fails, agents cannot manage members, deactivation invalidates active sessions, and ownership transfer invalidates both affected sessions.
+* **Test 2.5.3 (Platform Security)**: Verify password login only creates an MFA challenge, invalid TOTP is rejected, and platform access tokens are isolated from tenant tokens.
+* **Test 2.5.4 (Tenant Lifecycle)**: Verify plan changes invalidate stale tenant tokens and suspension blocks login, JWTs, refresh tokens, and API keys.
+* **Automated Acceptance Gate**: Run `npm run verify:module2.5`; it executes the complete Module 1 and Module 2 suites before Module 2.5 tests.
+
+### 2.5.4 API Groups
+* Tenant management: `/api/v1/tenant`, `/api/v1/tenant/entitlements`, `/api/v1/tenant/members`, and `/api/v1/tenant/invitations`.
+* Platform administration: `/api/v1/platform/auth/*`, `/api/v1/platform/tenants/*`, and `/api/v1/platform/audit-logs`.
+* Platform administrators are created or rotated only through `npm run platform-admin:bootstrap -- --email=... --name=...`, with `PLATFORM_ADMIN_PASSWORD` supplied from a trusted secret source.
 
 ---
 

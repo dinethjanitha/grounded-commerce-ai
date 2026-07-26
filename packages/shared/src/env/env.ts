@@ -1,0 +1,85 @@
+import { z } from 'zod';
+
+const portSchema = z.coerce.number().int().min(1).max(65535);
+
+function connectionUrl(name: string, protocols: string[]) {
+  return z.string().url(`${name} must be a valid URL`).refine(
+    (value) => protocols.includes(new URL(value).protocol),
+    `${name} must use one of these protocols: ${protocols.join(', ')}`
+  );
+}
+
+/**
+ * Zod Environment Schema
+ * Validates required secrets on startup and throws a descriptive error if missing.
+ */
+export const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  PORT: portSchema.default(4000),
+  API_PUBLIC_URL: z.string().url().default('http://localhost:4000'),
+
+  // PostgreSQL Config
+  POSTGRES_HOST: z.string().min(1),
+  POSTGRES_PORT: portSchema,
+  POSTGRES_DB: z.string().min(1),
+  POSTGRES_USER: z.string().min(1),
+  POSTGRES_PASSWORD: z.string().min(1),
+  DATABASE_URL: connectionUrl('DATABASE_URL', ['postgresql:', 'postgres:']),
+
+  // Qdrant Config
+  QDRANT_HOST: z.string().min(1),
+  QDRANT_PORT: portSchema,
+  QDRANT_URL: connectionUrl('QDRANT_URL', ['http:', 'https:']),
+  QDRANT_API_KEY: z.string().min(16, 'QDRANT_API_KEY must be at least 16 characters long'),
+
+  // Redis Config
+  REDIS_HOST: z.string().min(1),
+  REDIS_PORT: portSchema,
+  REDIS_PASSWORD: z.string().min(16, 'REDIS_PASSWORD must be at least 16 characters long'),
+  REDIS_URL: connectionUrl('REDIS_URL', ['redis:', 'rediss:']),
+
+  // Auth Config
+  JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters long'),
+  JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must be at least 32 characters long'),
+  JWT_EXPIRES_IN: z.string().default('15m'),
+  JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
+  JWT_ISSUER: z.string().min(1).default('ai-customer-service-saas'),
+  JWT_AUDIENCE: z.string().min(1).default('ai-saas-api'),
+  CORS_ORIGINS: z.string().min(1).default('http://localhost:3000,http://localhost:5173'),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  PLATFORM_JWT_SECRET: z.string().min(32).optional(),
+  PLATFORM_JWT_REFRESH_SECRET: z.string().min(32).optional(),
+  PLATFORM_JWT_ISSUER: z.string().min(1).default('ai-customer-service-saas-platform'),
+  PLATFORM_JWT_AUDIENCE: z.string().min(1).default('ai-saas-platform-api'),
+  PLATFORM_JWT_EXPIRES_IN: z.string().default('10m'),
+  PLATFORM_JWT_REFRESH_EXPIRES_IN: z.string().default('1d'),
+
+  // AI Provider Keys
+  OPENAI_API_KEY: z.string().optional(),
+  ANTHROPIC_API_KEY: z.string().optional(),
+  COHERE_API_KEY: z.string().optional(),
+
+  // Meta WhatsApp Config
+  WHATSAPP_VERIFY_TOKEN: z.string().optional(),
+  WHATSAPP_API_TOKEN: z.string().optional(),
+  WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+/**
+ * Validates environment variables against envSchema.
+ * Crashes startup immediately with a clear error report if missing required keys.
+ */
+export function validateEnv(processEnv: Record<string, string | undefined> = process.env): Env {
+  const result = envSchema.safeParse(processEnv);
+
+  if (!result.success) {
+    console.error('❌ FATAL: Invalid Environment Configuration:');
+    console.error(JSON.stringify(result.error.format(), null, 2));
+    throw new Error('Invalid environment configuration. Application boot aborted.');
+  }
+
+  return result.data;
+}

@@ -2,14 +2,48 @@
 
 A premium, high-accuracy, low-latency, and cost-effective multi-tenant AI Customer Service platform for **E-Commerce**, **Hotels & Restaurants**, and **Service Providers**.
 
+## Module 1 local setup
+
+Requirements: Node.js 20+, npm, Docker Desktop, and Docker Compose.
+
+1. Copy `.env.example` to `.env` and replace every example password, API key, and JWT secret.
+2. Install dependencies with `npm install`.
+3. Start infrastructure with `docker compose up -d`.
+4. Apply versioned database migrations with `npm run db:migrate`.
+5. Run the complete Module 1 acceptance suite with `npm run verify:module1`.
+
+The verification suite checks TypeScript, environment validation, Docker Compose, migration checksums, PostgreSQL RLS read/write isolation, cross-tenant foreign keys, authentication compatibility, Qdrant tenant filtering, and Redis authentication.
+
+The runtime API uses `DATABASE_URL` with a dedicated non-superuser role. `MIGRATION_DATABASE_URL` is administrative and must only be used by migration tooling.
+
+## Authentication and tenant control-plane verification
+
+Run the cumulative production-foundation gate:
+
+```powershell
+npm run verify:module2.5
+```
+
+This verifies Modules 1 and 2 plus tenant profiles, plan entitlements, invitations, member roles, ownership transfer, tenant suspension/reactivation, API-key/session blocking, TOTP-protected platform administration, audit logs, and RLS isolation.
+
+Bootstrap the first platform superadmin from a trusted terminal; there is intentionally no public superadmin registration endpoint:
+
+```powershell
+$env:PLATFORM_ADMIN_PASSWORD="load-this-from-a-secret-manager"
+npm run platform-admin:bootstrap -- --email=admin@example.com --name="Platform Administrator"
+```
+
+Store the printed MFA secret securely and add it to an authenticator application. Use separate `PLATFORM_JWT_SECRET` and `PLATFORM_JWT_REFRESH_SECRET` values in production.
+
 ---
 
 ## 📚 Master Architecture & Documentation
 
-For the complete technical specification, database schemas, RAG pipeline design, API cost metering, and step-by-step development testing guide, please see:
+For the complete technical specification, database schemas, RAG pipeline design, API cost metering, and step-by-step task tracking, please see:
 
 👉 **[SYSTEM_ARCHITECTURE_AND_ROADMAP.md](SYSTEM_ARCHITECTURE_AND_ROADMAP.md)**  
-👉 **[DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md](DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md)**
+👉 **[DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md](DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md)**  
+👉 **[TASKS.md](TASKS.md)**
 
 ---
 

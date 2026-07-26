@@ -1,0 +1,190 @@
+import { z } from 'zod';
+
+/**
+ * Tenant Registration Request DTO Schema
+ */
+export const registerTenantSchema = z.object({
+  company_name: z.string().trim().min(2, 'Company name must be at least 2 characters'),
+  domain: z.string().trim().toLowerCase().regex(
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/,
+    'Domain must be a valid hostname'
+  ),
+  vertical: z.enum(['ecommerce', 'hospitality', 'services']).default('ecommerce'),
+  full_name: z.string().trim().min(2, 'Full name is required'),
+  email: z.string().trim().toLowerCase().email('Invalid email address'),
+  password: z.string()
+    .min(12, 'Password must be at least 12 characters')
+    .regex(/[A-Za-z]/, 'Password must contain a letter')
+    .regex(/[0-9]/, 'Password must contain a number'),
+});
+
+export type RegisterTenantDto = z.infer<typeof registerTenantSchema>;
+
+/**
+ * User Login Request DTO Schema
+ */
+export const loginSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Invalid email address'),
+  password: z.string().min(1, 'Password is required'),
+});
+
+export type LoginDto = z.infer<typeof loginSchema>;
+
+/**
+ * Google OAuth 1-Click Login Request DTO Schema
+ */
+export const googleAuthSchema = z.object({
+  id_token: z.string().min(1, 'Google ID Token is required'),
+});
+
+export type GoogleAuthDto = z.infer<typeof googleAuthSchema>;
+
+/**
+ * Create API Key Request DTO Schema
+ */
+export const createApiKeySchema = z.object({
+  name: z.string().trim().min(2, 'Key name is required').max(100),
+  permissions: z.array(
+    z.enum(['chat:read', 'chat:write', 'config:read'])
+  ).min(1).default(['chat:write', 'config:read']),
+  expires_in_days: z.number().int().min(1).max(365).default(365),
+});
+
+export type CreateApiKeyDto = z.infer<typeof createApiKeySchema>;
+
+export const apiKeyIdSchema = z.string().uuid('API key ID must be a valid UUID');
+
+export const refreshTokenSchema = z.object({
+  refresh_token: z.string().min(1, 'Refresh token is required'),
+});
+
+export type RefreshTokenDto = z.infer<typeof refreshTokenSchema>;
+
+export const tenantUpdateSchema = z.object({
+  name: z.string().trim().min(2).max(255).optional(),
+  domain: z.string().trim().toLowerCase().regex(
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/,
+    'Domain must be a valid hostname'
+  ).optional(),
+  vertical: z.enum(['ecommerce', 'hospitality', 'services']).optional(),
+  settings: z.record(z.unknown()).optional(),
+  custom_branding: z.record(z.unknown()).optional(),
+}).refine((value) => Object.keys(value).length > 0, 'At least one field must be provided');
+export type TenantUpdateDto = z.infer<typeof tenantUpdateSchema>;
+
+export const paginationSchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  search: z.string().trim().max(255).default(''),
+});
+export type PaginationDto = z.infer<typeof paginationSchema>;
+
+export const invitationIdSchema = z.string().uuid('Invitation ID must be a valid UUID');
+export const memberIdSchema = z.string().uuid('Member ID must be a valid UUID');
+export const tenantIdSchema = z.string().uuid('Tenant ID must be a valid UUID');
+
+export const createInvitationSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+  role: z.enum(['admin', 'agent', 'viewer']),
+  expires_in_hours: z.number().int().min(1).max(168).default(72),
+});
+export type CreateInvitationDto = z.infer<typeof createInvitationSchema>;
+
+export const acceptInvitationSchema = z.object({
+  token: z.string().min(32),
+  full_name: z.string().trim().min(2).max(255),
+  password: z.string().min(12).regex(/[A-Za-z]/).regex(/[0-9]/),
+});
+export type AcceptInvitationDto = z.infer<typeof acceptInvitationSchema>;
+
+export const updateMemberSchema = z.object({
+  role: z.enum(['owner', 'admin', 'agent', 'viewer']).optional(),
+  is_active: z.boolean().optional(),
+}).refine((value) => Object.keys(value).length > 0, 'At least one field must be provided');
+export type UpdateMemberDto = z.infer<typeof updateMemberSchema>;
+
+export const platformLoginSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+  password: z.string().min(1),
+});
+export type PlatformLoginDto = z.infer<typeof platformLoginSchema>;
+
+export const platformMfaSchema = z.object({
+  challenge_token: z.string().min(1),
+  code: z.string().regex(/^\d{6}$/, 'MFA code must contain 6 digits'),
+});
+export type PlatformMfaDto = z.infer<typeof platformMfaSchema>;
+
+export const platformTenantStatusSchema = z.object({
+  status: z.enum(['active', 'suspended', 'closed']),
+  reason: z.string().trim().min(3).max(1000),
+});
+export type PlatformTenantStatusDto = z.infer<typeof platformTenantStatusSchema>;
+
+export const platformTenantPlanSchema = z.object({
+  plan_tier: z.enum(['starter', 'pro', 'enterprise']),
+  reason: z.string().trim().min(3).max(1000),
+});
+export type PlatformTenantPlanDto = z.infer<typeof platformTenantPlanSchema>;
+
+/**
+ * Auth Token Payload Interface
+ */
+export interface JwtPayload {
+  userId: string;
+  tenantId: string;
+  email: string;
+  role: string;
+  planTier: string;
+  userAuthVersion: number;
+  tenantAuthVersion: number;
+  tokenType: 'access' | 'refresh';
+  jti: string;
+}
+
+export interface TokenPair {
+  access_token: string;
+  refresh_token: string;
+}
+
+export interface ApiKeyContext {
+  apiKeyId: string;
+  tenantId: string;
+  keyPrefix: string;
+  keyName: string;
+  permissions: string[];
+  planTier: string;
+  requestsPerMinute: number;
+}
+
+export interface PlatformJwtPayload {
+  platformAdminId: string;
+  email: string;
+  role: string;
+  authVersion: number;
+  tokenType: 'platform_access' | 'platform_refresh' | 'mfa_challenge';
+  jti: string;
+}
+
+/**
+ * Auth Response Interface
+ */
+export interface AuthResponse {
+  access_token: string;
+  refresh_token: string;
+  tenant: {
+    id: string;
+    name: string;
+    domain: string;
+    vertical: string;
+    plan_tier: string;
+    custom_branding: Record<string, unknown>;
+    status: string;
+  };
+  user: {
+    id: string;
+    email: string;
+    full_name: string;
+    role: string;
+  };
+}

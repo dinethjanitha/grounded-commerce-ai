@@ -1,0 +1,42 @@
+{
+  "name": "ai-customer-service-saas",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Enterprise Multi-Tenant AI Customer Service & Sales SaaS Platform",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run build --workspace=packages/shared && npm run dev --workspaces --if-present",
+    "dev:api": "npm run build --workspace=packages/shared && npm run dev --workspace=apps/api",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "db:migrate": "npm run db:migrate --workspace=packages/shared",
+    "db:verify-rls": "npm run db:verify-rls --workspace=packages/shared",
+    "db:verify-auth-rls": "npm run db:verify-auth-rls --workspace=apps/api",
+    "qdrant:verify": "npm run qdrant:verify --workspace=packages/shared",
+    "redis:verify": "npm run redis:verify --workspace=apps/api",
+    "env:verify": "npm run env:verify --workspace=packages/shared",
+    "typecheck:module1": "npm run typecheck --workspace=packages/shared && npm run build --workspace=packages/shared && npm run typecheck --workspace=apps/api",
+    "verify:module1": "npm run typecheck:module1 && docker compose config --quiet && npm run env:verify && npm run db:migrate && npm run db:verify-rls && npm run db:verify-auth-rls && npm run qdrant:verify && npm run redis:verify",
+    "module2:verify": "npm run module2:verify --workspace=apps/api",
+    "verify:module2": "npm run verify:module1 && npm run module2:verify",
+    "module2.5:verify": "npm run module2.5:verify --workspace=apps/api",
+    "verify:module2.5": "npm run verify:module2 && npm run module2.5:verify",
+    "platform-admin:bootstrap": "npm run platform-admin:bootstrap --workspace=apps/api --",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "keywords": [
+    "ai",
+    "saas",
+    "rag",
+    "multi-tenant",
+    "chatbot",
+    "customer-service",
+    "whatsapp"
+  ],
+  "author": "Triple W Labs",
+  "license": "UNLICENSED"
+}

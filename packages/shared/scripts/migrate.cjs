@@ -1,0 +1,167 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const dotenv = require('dotenv');
+const postgres = require('postgres');
+
+const repositoryRoot = path.resolve(__dirname, '../../..');
+dotenv.config({ path: path.join(repositoryRoot, '.env') });
+
+function requireEnvironment(name) {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`${name} is required.`);
+  }
+  return value;
+}
+
+function quoteIdentifier(value) {
+  return `"${String(value).replace(/"/g, '""')}"`;
+}
+
+function quoteLiteral(value) {
+  return `'${String(value).replace(/'/g, "''")}'`;
+}
+
+async function migrate() {
+  const migrationDatabaseUrl = requireEnvironment('MIGRATION_DATABASE_URL');
+  const applicationDatabaseUrl = new URL(requireEnvironment('DATABASE_URL'));
+  const applicationRole = process.env.APP_DB_USER || decodeURIComponent(applicationDatabaseUrl.username);
+  const applicationPassword = process.env.APP_DB_PASSWORD || decodeURIComponent(applicationDatabaseUrl.password);
+
+  if (!applicationRole || !applicationPassword) {
+    throw new Error('APP_DB_USER and APP_DB_PASSWORD are required to provision the application role.');
+  }
+
+  if (decodeURIComponent(applicationDatabaseUrl.username) !== applicationRole) {
+    throw new Error('DATABASE_URL username must match APP_DB_USER.');
+  }
+
+  if (applicationRole.toLowerCase() === 'postgres') {
+    throw new Error('The application database role must not be the postgres superuser.');
+  }
+
+  const adminSql = postgres(migrationDatabaseUrl, { max: 1 });
+  const roleIdentifier = quoteIdentifier(applicationRole);
+  const passwordLiteral = quoteLiteral(applicationPassword);
+  const migrationsDirectory = path.join(repositoryRoot, 'packages/shared/src/db/migrations');
+  const migrations = fs
+    .readdirSync(migrationsDirectory)
+    .filter((fileName) => /^\d{4}_.+\.sql$/.test(fileName))
+    .sort()
+    .map((fileName) => {
+      const sql = fs.readFileSync(path.join(migrationsDirectory, fileName), 'utf8');
+      return {
+        fileName,
+        sql,
+        checksum: crypto.createHash('sha256').update(sql).digest('hex'),
+      };
+    });
+
+  try {
+    await adminSql.begin(async (sql) => {
+      const existingRoles = await sql`SELECT 1 FROM pg_roles WHERE rolname = ${applicationRole}`;
+
+      if (existingRoles.length === 0) {
+        await sql.unsafe(
+          `CREATE ROLE ${roleIdentifier} WITH LOGIN PASSWORD ${passwordLiteral} ` +
+          'NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS'
+        );
+      } else {
+        await sql.unsafe(
+          `ALTER ROLE ${roleIdentifier} WITH LOGIN PASSWORD ${passwordLiteral} ` +
+          'NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS'
+        );
+      }
+
+    });
+
+    await adminSql`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        name TEXT PRIMARY KEY,
+        checksum CHAR(64) NOT NULL,
+        applied_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )
+    `;
+
+    const appliedMigrations = await adminSql`SELECT name, checksum FROM schema_migrations`;
+    const appliedByName = new Map(
+      appliedMigrations.map((migration) => [migration.name, migration.checksum.trim()])
+    );
+
+    for (const migration of migrations) {
+      const appliedChecksum = appliedByName.get(migration.fileName);
+      if (appliedChecksum) {
+        if (appliedChecksum !== migration.checksum) {
+          throw new Error(`Applied migration ${migration.fileName} has been modified.`);
+        }
+        continue;
+      }
+
+      await adminSql.begin(async (sql) => {
+        await sql.unsafe(migration.sql);
+        await sql`
+          INSERT INTO schema_migrations (name, checksum)
+          VALUES (${migration.fileName}, ${migration.checksum})
+        `;
+      });
+      console.log(`Applied migration ${migration.fileName}.`);
+    }
+
+    await adminSql.begin(async (sql) => {
+
+      await sql.unsafe(`REVOKE ALL ON SCHEMA public FROM ${roleIdentifier}`);
+      await sql.unsafe(`GRANT USAGE ON SCHEMA public TO ${roleIdentifier}`);
+      await sql.unsafe(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${roleIdentifier}`);
+      await sql.unsafe(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${roleIdentifier}`);
+      await sql.unsafe(
+        `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE ` +
+        'tenants, users, documents, conversations, messages, api_keys, usage_logs, refresh_tokens, ' +
+        'plan_entitlements, tenant_invitations, platform_admins, platform_refresh_tokens, ' +
+        'platform_mfa_challenges, audit_logs ' +
+        `TO ${roleIdentifier}`
+      );
+      await sql.unsafe(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${roleIdentifier}`);
+      await sql.unsafe(
+        `GRANT EXECUTE ON FUNCTION get_auth_user_by_email(TEXT) TO ${roleIdentifier}`
+      );
+      await sql.unsafe(
+        `GRANT EXECUTE ON FUNCTION tenant_domain_exists(TEXT) TO ${roleIdentifier}`
+      );
+      await sql.unsafe(
+        `GRANT EXECUTE ON FUNCTION get_api_key_context(TEXT) TO ${roleIdentifier}`
+      );
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION get_access_context(UUID, UUID) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION get_invitation_context(TEXT) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION platform_admin_is_authorized() TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION platform_list_tenants(TEXT, INTEGER, INTEGER) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION platform_get_tenant(UUID) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION platform_set_tenant_status(UUID, TEXT, TEXT) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION platform_set_tenant_plan(UUID, TEXT) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION platform_list_audit_logs(UUID, INTEGER, INTEGER) TO ${roleIdentifier}`);
+    });
+
+    const roles = await adminSql`
+      SELECT rolname, rolsuper, rolbypassrls
+      FROM pg_roles
+      WHERE rolname = ${applicationRole}
+    `;
+    const role = roles[0];
+
+    if (!role || role.rolsuper || role.rolbypassrls) {
+      throw new Error('Application role provisioning failed the RLS safety check.');
+    }
+
+    console.log(
+      `Database migrations completed with RLS-safe role "${applicationRole}" ` +
+      `(${migrations.length} migration files verified).`
+    );
+  } finally {
+    await adminSql.end();
+  }
+}
+
+migrate().catch((error) => {
+  console.error('Database migration failed:', error.message);
+  process.exit(1);
+});
