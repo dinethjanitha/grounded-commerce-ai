@@ -1,0 +1,221 @@
+# Master Development Plan & Modular Testing Guide
+## AI Customer Service & Sales SaaS Platform
+
+This document serves as the **authoritative step-by-step build blueprint**. Every module is broken down into explicit **Development Goals**, a **Functional Feature Checklist**, and an **Automated & Manual Testing Verification Plan**. 
+
+No module is marked complete until every test item in its verification plan passes 100%.
+
+---
+
+## 🛡️ Real-World Production Engineering Standards
+
+Every line of code written across all 8 modules must strictly comply with these 6 production engineering standards:
+
+1. **Strict Type Safety & Boundary Validation**:
+   - All inbound HTTP request bodies, headers, and query parameters MUST be validated at the controller boundary using `Zod` or `class-validator`.
+   - Environment variables MUST be validated at startup (`env.ts` with Zod schema). Application MUST crash immediately on boot if any required secret is missing.
+2. **Migration-Driven Database Schema Management**:
+   - Zero manual database edits in production or local environments.
+   - All DDL changes MUST be versioned SQL migrations managed via `Drizzle ORM` / `Prisma`.
+   - Multi-step operations MUST be wrapped in atomic PostgreSQL transactions (`BEGIN ... COMMIT`).
+3. **Resilience, Retries & Circuit Breakers**:
+   - All external LLM, Embedding, Reranker, and Meta Webhook API calls MUST implement automatic exponential backoff retries (3 attempts).
+   - Graceful fallback responses MUST execute if external AI providers or vector databases time out.
+4. **Asynchronous Task Queue & Idempotency**:
+   - Long-running document parsing (PDF, DOCX, CSV) MUST run asynchronously via `BullMQ` + `Redis` workers.
+   - File uploads MUST be idempotent (re-uploading the same file updates existing vector chunks without duplicating embeddings).
+5. **Prompt Template Separation & Context Guardrails**:
+   - Prompt templates MUST be externalized into template files (`/prompts/*.prompt.ts`), never hardcoded in inline code.
+   - Context token counts MUST be measured and pruned before passing to LLMs.
+6. **Structured JSON Telemetry & Traceability**:
+   - All logs MUST output structured JSON (`Winston`/`Pino`) containing `timestamp`, `level`, `tenant_id`, `trace_id`, and `duration_ms`.
+   - Every HTTP request MUST generate/propagate a unique `X-Request-ID` header.
+
+---
+
+## 🏗️ Master Module Roadmap Overview
+
+```
++-----------------------------------------------------------------------------------+
+|                            DEVELOPMENT MODULE PIPELINE                            |
++-----------------------------------------------------------------------------------+
+| Module 1: Monorepo Foundation & Multi-Tenant PostgreSQL/Qdrant Setup              |
+| Module 2: Authentication, Tenant Registry & Security API                          |
+| Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking (PDF/CSV/FAQ)         |
+| Module 4: High-Accuracy RAG, Sales Prompt Engine & API Cost Metering              |
+| Module 5: Embeddable Web Sales Widget (Shadow DOM SDK & Streaming UI)             |
+| Module 6: Meta WhatsApp Business Cloud API Integration                            |
+| Module 7: Live Agent Takeover Workspace & Lead Capture System                     |
+| Module 8: Business Admin Dashboard (Next.js 14+)                                  |
++-----------------------------------------------------------------------------------+
+```
+
+---
+
+## 📌 Module 1: Monorepo Foundation & Database Infrastructure
+
+### 1.1 Development Goals
+Establish the repository structure, database environment configs, PostgreSQL database migrations with Row-Level Security (RLS), and Qdrant vector database initialization scripts.
+
+### 1.2 Functional Checklist
+- [ ] Initialize workspace directory structure (Node.js/NestJS API, Python FastAPI RAG Service, Next.js Admin UI).
+- [ ] Create `.env.example` with validation for DB credentials, JWT secrets, Qdrant URLs, and OpenAI/Anthropic API keys.
+- [ ] Execute PostgreSQL DDL script creating tables: `tenants`, `users`, `documents`, `conversations`, `messages`, `usage_logs`.
+- [ ] Configure PostgreSQL Row-Level Security (RLS) policies for all tenant tables.
+- [ ] Set up Qdrant vector database connection helper with payload indexing for `tenant_id`.
+
+### 1.3 Verification & Testing Plan
+* **Test 1.1 (DB Schema Verification)**: Run database migration script and verify all tables, primary keys, foreign keys, and indexes exist.
+* **Test 1.2 (RLS Data Isolation Test)**:
+  * Insert test record for `Tenant A` and `Tenant B`.
+  * Execute query under `Tenant A` session context (`SET app.current_tenant_id = 'tenant_a_uuid'`).
+  * **Expected Result**: Database returns ONLY `Tenant A` rows. `Tenant B` rows are completely invisible.
+* **Test 1.3 (Qdrant Vector Store Connection)**: Run connection script to ping Qdrant and verify collection creation with `int8` scalar quantization.
+
+---
+
+## 📌 Module 2: Authentication, Tenant Registry & Security API
+
+### 2.1 Development Goals
+Build tenant signup, secure user login with Google OAuth 2.0 & Email/Password, JWT token issuance, API key hashing, sliding-window Redis rate-limiting per plan tier, and role-based access control.
+
+### 2.2 Functional Checklist
+- [ ] `POST /api/v1/auth/register`: Tenant registration endpoint (Creates tenant + admin user).
+- [ ] `POST /api/v1/auth/login`: User login endpoint returning signed JWT access token & refresh token.
+- [ ] **Google OAuth 2.0 Endpoint (`POST /api/v1/auth/google`)**: 1-click Google Sign-In for business owners creating/logging into tenant accounts.
+- [ ] `POST /api/v1/auth/api-keys`: API key generator generating public client keys (`tpk_live_...`) and hashed secrets.
+- [ ] Auth Middleware: Express/NestJS middleware verifying JWTs and setting `req.tenant_id` context.
+- [ ] **Sliding-Window Redis Rate Limiter**: Enforces monthly and per-minute request limits based on tenant plan (`starter`: 60 req/min, `pro`: 300 req/min).
+
+### 2.3 Verification & Testing Plan
+* **Test 2.1 (Tenant Signup & Password Hashing)**: Register a test business. Verify password is hashed using bcrypt/argon2 in Postgres.
+* **Test 2.2 (JWT Auth Middleware)**: Make API call with missing or expired JWT. Verify API returns `401 Unauthorized`.
+* **Test 2.3 (API Key Hash Verification)**: Send request with `X-Tenant-Key` header. Verify system resolves correct `tenant_id`.
+
+---
+
+## 📌 Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking
+
+### 3.1 Development Goals
+Build the Python FastAPI microservice that parses raw PDFs, DOCX, CSV product catalogs/menus, and FAQs into domain-specific vector embeddings in Qdrant tagged with `tenant_id`.
+
+### 3.2 Functional Checklist
+- [ ] **CSV Auto-Header Normalizer**: Flexible column mapper that detects varying CSV headers (`Title`/`Item Name`, `Price`/`Cost`, `Stock`/`Inventory`) and normalizes them into standard product schema.
+- [ ] **FAQ Parser**: Parses Question & Answer pairs and preserves intact Q&A chunks.
+- [ ] **PDF/DOCX Policy Parser**: Hierarchical chunker preserving document section headings.
+- [ ] **Embedding Pipeline**: Computes dense vector embeddings (`text-embedding-3-small`) and uploads to Qdrant with payload: `{ tenant_id, doc_id, chunk_type, content, attributes }`.
+
+### 3.3 Verification & Testing Plan
+* **Test 3.1 (CSV Parsing Accuracy)**: Upload sample product catalog CSV (10 products). Verify 10 distinct structured product chunks are created.
+* **Test 3.2 (Tenant Payload Filtering)**:
+  * Ingest Document X for `Tenant A` and Document Y for `Tenant B`.
+  * Perform vector search with filter `tenant_id == Tenant A`.
+  * **Expected Result**: 100% of returned vectors belong to `Tenant A`. 0 vectors from `Tenant B`.
+
+---
+
+## 📌 Module 4: High-Accuracy RAG, Sales Prompt Engine & API Cost Metering
+
+### 4.1 Development Goals
+Build the core RAG answer engine with hybrid search, context grounding, interactive Product Card formatting, and real-time API cost telemetry logging.
+
+### 4.2 Functional Checklist
+- [ ] Query vector embedding & vector similarity search in Qdrant.
+- [ ] Cross-Encoder Reranker (`Cohere Rerank v3` / `bge-reranker`) selecting Top-3 context chunks.
+- [ ] Grounded Sales Prompt Builder (Formats product cards with images, prices, buy links, and negative fallback instructions).
+- [ ] Telemetry Worker: Writes prompt tokens, completion tokens, model name, and calculated USD cost to `usage_logs` on every request.
+
+### 4.3 Verification & Testing Plan
+* **Test 4.1 (Product Inquiry Test)**: Send query *"Do you have wireless earbuds under $100?"*.
+  * **Expected Result**: AI returns exact matching product from ingested CSV, formats price and buy link, citing source.
+* **Test 4.2 (Zero Hallucination Test)**: Send query about a product NOT in the ingested data (e.g., *"Do you sell flying cars?"*).
+  * **Expected Result**: AI replies with fallback message: *"I don't have details on that item. Let me connect you with our team."* (No made-up answers).
+* **Test 4.3 (Cost Telemetry Verification)**: Check `usage_logs` table after sending 5 chat queries. Verify 5 rows exist with accurate token counts and non-zero USD cost estimates.
+
+---
+
+## 📌 Module 5: Embeddable Web Sales Widget (Shadow DOM SDK)
+
+### 5.1 Development Goals
+Create a lightweight, ultra-fast JavaScript chat widget (`widget.js` < 25KB) using Web Components & Shadow DOM that streams AI responses and renders interactive product buy cards.
+
+### 5.2 Functional Checklist
+- [ ] Encapsulated Shadow DOM widget host (`attachShadow({mode: 'closed'})`).
+- [ ] Real-time token streaming parser (Server-Sent Events / WebSockets).
+- [ ] UI Components: Floating chat bubble, header with business logo, chat window, streaming text renderer, interactive Product Cards with "Buy Now" links, Lead Capture form.
+- [ ] Dynamic Brand Config: Fetches primary color, bot name, and greeting message using `data-tenant-key`.
+
+### 5.3 Verification & Testing Plan
+* **Test 5.1 (CSS Isolation Test)**: Embed `widget.js` on a test HTML page containing aggressive global CSS styles (`button { background: red !important; }`).
+  * **Expected Result**: Widget styles remain completely unaffected (Shadow DOM boundary holds).
+* **Test 5.2 (Streaming & Rendering Test)**: Send message in widget. Verify text types out smoothly and product card renders image, price, and clickable link.
+* **Test 5.3 (Mobile Responsiveness)**: Test widget view on mobile viewport (375px width). Verify full-screen drawer opens smoothly.
+
+---
+
+## 📌 Module 6: Meta WhatsApp Business Cloud API Integration
+
+### 6.1 Development Goals
+Connect Meta WhatsApp Business Cloud API webhooks with instant 500ms acknowledgment, Redis message idempotency, and automated RAG responses.
+
+### 6.2 Functional Checklist
+- [ ] Webhook Verification Endpoint (`GET /api/v1/integrations/whatsapp/webhook`).
+- [ ] Signature Validation (`POST` handler validating `X-Hub-Signature-256`).
+- [ ] **Fast Ack & Redis Message Deduplication**: Responds `200 OK` within 500ms to Meta; checks `wam_id` in Redis cache to prevent processing duplicate webhook deliveries.
+- [ ] Multi-Tenant Phone Router: Maps incoming WhatsApp Business Phone Number ID to `tenant_id`.
+- [ ] Message Sender: Posts RAG answer payload back to Meta Graph API (`https://graph.facebook.com/v18.0/{phone_number_id}/messages`).
+
+### 6.3 Verification & Testing Plan
+* **Test 6.1 (Webhook Verification)**: Send GET request with Meta hub challenge tokens. Verify `200 OK` response with challenge payload.
+* **Test 6.2 (End-to-End WhatsApp Flow)**: Simulate inbound WhatsApp text message via Postman webhook call. Verify RAG engine processes query and generates outbound WhatsApp payload.
+
+---
+
+## 📌 Module 7: Live Agent Takeover Workspace & Lead Capture System
+
+### 7.1 Development Goals
+Build the real-time WebSocket infrastructure enabling human agents to monitor live AI chats, receive lead notifications, set takeover inactivity timeouts, and take over conversations in 1 click.
+
+### 7.2 Functional Checklist
+- [ ] WebSocket Gateway (`/ws/live-agent`): Manages agent connections and rooms by `tenant_id`.
+- [ ] Human Takeover Toggle: Switches conversation status between `bot_active` and `human_takeover`.
+- [ ] **Inactivity Auto-Handback Timer**: Automatically switches conversation status back to `bot_active` if a human agent remains idle for $> 5$ minutes without responding.
+- [ ] Lead Capture Event Handler: Saves captured customer leads (Name, Email, Phone, Requested Item) and pushes live alert to dashboard.
+
+### 6.3 Verification & Testing Plan
+* **Test 7.1 (Human Takeover Switch)**:
+  * Customer sends *"Can I talk to a real person?"*.
+  * Bot updates status to `human_takeover` and pushes alert to WebSocket agent room.
+  * Customer sends next message.
+  * **Expected Result**: AI bot suppresses auto-reply; human agent types response from dashboard and customer receives it.
+
+---
+
+## 📌 Module 8: Business Admin Dashboard (Next.js 14+)
+
+### 8.1 Development Goals
+Build the complete Next.js admin dashboard where business owners manage knowledge files, customize widget styles, review chat logs, view leads, and monitor API usage costs.
+
+### 8.2 Functional Checklist
+- [ ] **Knowledge Base Tab**: Upload PDF/CSV, view processing status, edit FAQs.
+- [ ] **Live Bot Sandbox**: Interactive chat window inside dashboard to test bot responses.
+- [ ] **Leads & Chat History Tab**: View captured customer leads and full conversation transcripts.
+- [ ] **Widget Customizer**: Live preview changing bot colors, logo, greeting text, and 1-click script tag copy code.
+- [ ] **Usage & Cost Meter**: Progress bar showing monthly message quota used and estimated API costs.
+
+### 8.3 Verification & Testing Plan
+* **Test 8.1 (End-to-End Admin Workflow)**:
+  1. Log in as new business owner.
+  2. Upload product catalog CSV.
+  3. Test bot in Sandbox tab $\rightarrow$ verify product card displays correctly.
+  4. Change widget color to `#FF5500` $\rightarrow$ verify preview updates.
+  5. Check usage meter $\rightarrow$ verify test query counts towards usage.
+
+---
+
+## 💯 Sign-Off & Progression Rule
+
+To guarantee 100% stability during our **Vibe Coding** development:
+1. We will work on **ONE MODULE AT A TIME**.
+2. After implementing a module's features, we execute its **Verification & Testing Plan**.
+3. Once all tests pass clean, we check off the module items and move to the next module!
