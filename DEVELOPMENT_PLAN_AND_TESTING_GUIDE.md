@@ -41,6 +41,7 @@ Every line of code written across all 8 modules must strictly comply with these 
 +-----------------------------------------------------------------------------------+
 | Module 1: Monorepo Foundation & Multi-Tenant PostgreSQL/Qdrant Setup              |
 | Module 2: Authentication, Tenant Registry & Security API                          |
+| Module 2.7: Incremental Dashboard & API Testing UI                                |
 | Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking (PDF/CSV/FAQ)         |
 | Module 4: High-Accuracy RAG, Sales Prompt Engine & API Cost Metering              |
 | Module 5: Embeddable Web Sales Widget (Shadow DOM SDK & Streaming UI)             |
@@ -159,6 +160,46 @@ Complete the end-user account security lifecycle before business data ingestion:
 
 ---
 
+## Module 2.7: Incremental Dashboard & API Testing UI
+
+**Status: IN PROGRESS** — Parts 1, 2, and 3 are complete. Part 3 passed code, local BFF, Google OAuth, and transactional-email acceptance.
+
+### 2.7.1 Development Goals
+Develop the dashboard alongside backend modules so authentication, tenant administration, and platform administration can be tested through real user workflows before the full Module 8 product UI.
+
+### 2.7.2 Part 1 Foundation Checklist
+- [x] Next.js 16.2.12 App Router and React 19 foundation.
+- [x] Tailwind CSS 4, Axios, TanStack Query/Table, React Hook Form, Zod, Radix-based UI utilities, charts, notifications, and QR support.
+- [x] Browser-safe shared-package export and typed public environment configuration.
+- [x] Vitest/Testing Library unit-test setup and Playwright/axe accessibility test setup.
+- [x] TypeScript, ESLint, unit-test, and optimized production-build verification gate.
+
+### 2.7.3 Dependency Security Note
+The vulnerable UUID chain was removed by upgrading `google-auth-library` to 10.9.1. The latest stable Next.js 16.2.12 still embeds advisory-affected PostCSS 8.4.31 and Sharp 0.34.5. npm's forced audit fix incorrectly proposes downgrading Next.js to 9.3.3, so it must not be used. Until a patched stable Next.js release is available, avoid untrusted CSS processing and unnecessary image transformations, and re-run `npm audit --omit=dev` during dependency updates.
+
+### 2.7.4 Part 2 Design System and Layout Checklist
+- [x] Production-oriented light and dark design tokens with accessible focus, status, surface, border, sidebar, and typography styles.
+- [x] Reusable buttons, badges, cards, inputs, labels, separators, skeletons, page headers, brand elements, and statistic cards.
+- [x] Responsive tenant application shell with desktop sidebar, mobile navigation, workspace switcher, header actions, user identity, and footer.
+- [x] Separate responsive authentication layout with security messaging and a sign-in layout preview.
+- [x] Dashboard overview preview with readiness, security activity, navigation states, and responsive metric cards.
+- [x] Component interaction coverage for buttons, theme persistence, active/disabled navigation, and mobile-menu behavior.
+
+### 2.7.5 Part 3 Authentication and Account Security
+- [x] Next.js BFF boundary with access/refresh JWTs stored only in HttpOnly, SameSite cookies.
+- [x] Refresh-token rotation with single-flight protection and an HMAC-bound display profile.
+- [x] Company registration, password login, MFA login challenge, logout, and protected dashboard routing.
+- [x] Email verification/resend, enumeration-safe forgot password, and single-use password reset UI.
+- [x] Security profile, password change, session listing/revocation, logout-all, TOTP setup/confirmation/disable, and security-event history.
+- [x] Local BFF acceptance covering registration through logout with isolated test-data cleanup.
+- [x] Real Google OAuth acceptance using matching API/dashboard Web Client IDs and an authorized local JavaScript origin.
+- [x] Real transactional-email acceptance covering delivered email-verification and password-reset links through Resend.
+
+### 2.7.6 Next Part
+After provider acceptance, Part 4 builds company settings, entitlements, members, invitations, ownership controls, and API-key management against the Module 2.5 APIs.
+
+---
+
 ## 📌 Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking
 
 ### 3.1 Development Goals
@@ -256,7 +297,9 @@ Build the real-time WebSocket infrastructure enabling human agents to monitor li
 
 ---
 
-## 📌 Module 8: Business Admin Dashboard (Next.js 14+)
+## 📌 Module 8: Business Admin Dashboard (Next.js 16+)
+
+**Status: IN PROGRESS** — the frontend foundation is complete through Module 2.7 Part 1; product feature screens remain pending.
 
 ### 8.1 Development Goals
 Build the complete Next.js admin dashboard where business owners manage knowledge files, customize widget styles, review chat logs, view leads, and monitor API usage costs.

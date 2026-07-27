@@ -7,6 +7,9 @@ dist/
 .next/
 build/
 *.tsbuildinfo
+playwright-report/
+test-results/
+coverage/
 
 # Python Virtual Environments & Caches
 __pycache__/

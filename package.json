@@ -27,6 +27,13 @@
     "module2.6:verify": "npm run module2.6:verify --workspace=apps/api",
     "verify:module2.6": "npm run verify:module2.5 && npm run module2.6:verify",
     "platform-admin:bootstrap": "npm run platform-admin:bootstrap --workspace=apps/api --",
+    "dashboard:dev": "npm run dev --workspace=apps/dashboard",
+    "dashboard:verify": "npm run verify --workspace=apps/dashboard",
+    "verify:module2.7:part1": "npm run dashboard:verify",
+    "verify:module2.7:part2": "npm run dashboard:verify",
+    "verify:module2.7:part3:code": "npm run build --workspace=packages/shared && npm run typecheck --workspace=apps/api && npm run dashboard:verify",
+    "module2.7:part3:bff": "npm run test:auth-live --workspace=apps/dashboard",
+    "verify:module2.7:part3": "npm run verify:module2.6 && npm run verify:module2.7:part3:code && npm run module2.7:part3:bff",
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present"
   },
@@ -40,5 +47,18 @@
     "whatsapp"
   ],
   "author": "Triple W Labs",
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "overrides": {
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "eslint": "9.39.5",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  }
 }

@@ -11,12 +11,13 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Module 2: Authentication, Tenant Registry & Security API** (6/6 Tasks Completed - ✅ COMPLETED)
 - [x] **Module 2.5: Tenant Control Plane & Platform Administration** (7/7 Tasks Completed - ✅ COMPLETED)
 - [x] **Module 2.6: Account Security, Recovery & User MFA** (6/6 Tasks Completed - ✅ COMPLETED)
+- [ ] **Module 2.7: Incremental Dashboard & API Testing UI** (3/5 Parts Completed)
 - [ ] **Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking** (0/5 Tasks Completed)
 - [ ] **Module 4: High-Accuracy RAG Engine, Sales Prompts & Cost Metering** (0/5 Tasks Completed)
 - [ ] **Module 5: Embeddable Web Sales Widget (Shadow DOM SDK)** (0/5 Tasks Completed)
 - [ ] **Module 6: Meta WhatsApp Business Cloud API Integration** (0/5 Tasks Completed)
 - [ ] **Module 7: Live Agent Takeover Workspace & Lead Capture System** (0/5 Tasks Completed)
-- [ ] **Module 8: Business Admin Dashboard (Next.js 14+)** (0/6 Tasks Completed)
+- [ ] **Module 8: Business Admin Dashboard (Next.js 16+)** (1/6 Tasks Completed)
 
 ---
 
@@ -69,6 +70,23 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Task 2.6.5**: Implement encrypted tenant-user TOTP secrets, setup/confirmation, MFA login challenges, challenge reuse protection, and secure MFA disable.
 - [x] **Task 2.6.6**: Implement a durable RLS-protected email outbox with optional Resend provider delivery and invitation-email queuing.
 - [x] *Verification*: `npm run verify:module2.6` passes Modules 1, 2, and 2.5 plus enforced email verification, recovery-token reuse rejection, password/session invalidation, lockout, user MFA, security events, email outbox creation, and RLS isolation.
+
+---
+
+## Module 2.7: Incremental Dashboard & API Testing UI
+*Status*: IN PROGRESS (Parts 1, 2, and 3 completed)
+
+- [x] **Part 1 - Frontend foundation**: Upgrade the dashboard to Next.js 16.2.12 and React 19, configure Tailwind CSS 4, Axios, TanStack Query, forms, validation, UI utilities, charts, notifications, unit tests, accessibility/E2E tooling, and a browser-safe shared-package entry point.
+- [x] **Part 2 - Design system and layouts**: Build reusable application/auth layouts, navigation, responsive shell, light/dark theme tokens, and core UI primitives.
+- [x] **Part 3 - Authentication and account security UI**: Registration, password login, Google credential exchange, verification, recovery, MFA login/setup/disable, protected sessions, password changes, and security-event screens are implemented and provider-tested.
+- [ ] **Part 4 - Tenant administration UI**: Build company settings, members, invitations, ownership, entitlements, and API-key management screens.
+- [ ] **Part 5 - Platform administration UI**: Build isolated superadmin login/MFA, tenant lifecycle/plan controls, and audit-log screens.
+- [x] *Part 1 verification*: `npm run verify:module2.7:part1` passes TypeScript, ESLint, Vitest, and the Next.js production build.
+- [x] *Part 2 verification*: `npm run verify:module2.7:part2` passes typed-route generation, TypeScript, ESLint, component interaction tests, and the optimized Next.js production build for `/dashboard` and `/login`.
+- [x] *Part 3 code verification*: `npm run verify:module2.7:part3:code` passes shared/API type safety, 11 dashboard tests, lint, and the production build with all authentication and account-security BFF routes.
+- [x] *Part 3 local acceptance*: `npm run module2.7:part3:bff` passes isolated registration, local email verification, password login, non-exposure of JWTs, HttpOnly cookies, protected account access, refresh rotation, tenant rendering, logout, and test-data cleanup.
+- [x] *Part 3 provider acceptance*: Google OAuth and Resend verification/reset email delivery were configured and manually accepted against the live providers.
+- [ ] *Known upstream dependency risk*: Next.js 16.2.12 currently embeds advisory-affected PostCSS 8.4.31 and Sharp 0.34.5. Do not run `npm audit fix --force`; npm proposes an unsafe downgrade to Next.js 9. Recheck when a patched stable Next.js release is available, and do not process untrusted CSS or enable unnecessary image transformations in the meantime.
 
 ---
 
@@ -132,10 +150,10 @@ This file is the **permanent task tracking document** for the project. Tasks are
 
 ---
 
-## 📌 Module 8: Business Admin Dashboard (Next.js 14+)
-*Status*: ⏸️ **NOT STARTED**
+## 📌 Module 8: Business Admin Dashboard (Next.js 16+)
+*Status*: 🚧 **IN PROGRESS** (foundation completed through Module 2.7 Part 1)
 
-- [ ] **Task 8.1**: Set up Next.js 14 App Router dashboard project with Tailwind CSS & Shadcn UI.
+- [x] **Task 8.1**: Set up the Next.js 16 App Router dashboard foundation with Tailwind CSS and reusable UI tooling (completed in Module 2.7 Part 1).
 - [ ] **Task 8.2**: Build Knowledge Base Management UI (Upload PDF/CSV, view parsing status, FAQ editor).
 - [ ] **Task 8.3**: Build Interactive Bot Simulator Sandbox.
 - [ ] **Task 8.4**: Build Leads & Chat History Transcript Viewer.

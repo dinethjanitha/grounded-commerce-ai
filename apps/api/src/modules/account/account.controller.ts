@@ -35,6 +35,9 @@ accountRouter.post('/change-password', async (req: AuthenticatedRequest, res: Re
 accountRouter.get('/sessions', async (req: AuthenticatedRequest, res: Response) => {
   res.json({ sessions: await AccountSecurityService.listSessions(req.tenantId!, req.user!.userId) });
 });
+accountRouter.get('/security-profile', async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json(await AccountSecurityService.getSecurityProfile(req.tenantId!, req.user!.userId)); } catch (error) { fail(res, error, 404); }
+});
 accountRouter.delete('/sessions/:sessionId', async (req: AuthenticatedRequest, res: Response) => {
   try { await AccountSecurityService.revokeSession(req.tenantId!, req.user!.userId, sessionIdSchema.parse(req.params.sessionId), context(req)); res.status(204).send(); } catch (error) { fail(res, error, 404); }
 });

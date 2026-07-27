@@ -23,13 +23,17 @@ import {
 
 export const authRouter = Router();
 
+function context(req: Request) {
+  return { ipAddress: req.ip, userAgent: req.header('User-Agent'), requestId: req.header('X-Request-ID') };
+}
+
 function isValidationError(error: unknown): error is { name: string; errors: unknown } {
   return Boolean(error && typeof error === 'object' && (error as { name?: string }).name === 'ZodError');
 }
 
 authRouter.post('/register', publicAuthRateLimiter, async (req: Request, res: Response): Promise<void> => {
   try {
-    const result = await AuthService.registerTenant(registerTenantSchema.parse(req.body));
+    const result = await AuthService.registerTenant(registerTenantSchema.parse(req.body), context(req));
     const verification = await AccountSecurityService.requestEmailVerification(result.tenant.id, result.user.id, result.user.email);
     res.status(201).json({ ...result, email_verification: verification });
   } catch (error) {
@@ -59,7 +63,7 @@ authRouter.post('/login', publicAuthRateLimiter, async (req: Request, res: Respo
 authRouter.post('/google', publicAuthRateLimiter, async (req: Request, res: Response): Promise<void> => {
   try {
     const dto = googleAuthSchema.parse(req.body);
-    res.status(200).json(await AuthService.googleAuth(dto.id_token));
+    res.status(200).json(await AuthService.googleAuth(dto.id_token, context(req)));
   } catch (error) {
     if (isValidationError(error)) {
       res.status(400).json({ error: 'Validation Error', details: error.errors });
@@ -72,7 +76,7 @@ authRouter.post('/google', publicAuthRateLimiter, async (req: Request, res: Resp
 authRouter.post('/refresh', publicAuthRateLimiter, async (req: Request, res: Response): Promise<void> => {
   try {
     const dto = refreshTokenSchema.parse(req.body);
-    res.status(200).json(await AuthService.refreshTokens(dto.refresh_token));
+    res.status(200).json(await AuthService.refreshTokens(dto.refresh_token, context(req)));
   } catch (error) {
     if (isValidationError(error)) {
       res.status(400).json({ error: 'Validation Error', details: error.errors });

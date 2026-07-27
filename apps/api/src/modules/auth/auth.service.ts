@@ -26,7 +26,7 @@ interface BuiltTokenPair extends TokenPair {
 }
 
 export class AuthService {
-  static async registerTenant(dto: RegisterTenantDto): Promise<AuthResponse> {
+  static async registerTenant(dto: RegisterTenantDto, context: SecurityContext = {}): Promise<AuthResponse> {
     const sql = getDbClient();
 
     const existingTenant = await sql`SELECT tenant_domain_exists(${dto.domain}) AS exists`;
@@ -74,7 +74,7 @@ export class AuthService {
       userAuthVersion: result.user.auth_version,
       tenantAuthVersion: result.tenant.auth_version,
       emailVerified: false,
-    });
+    }, context);
 
     return {
       ...tokens,
@@ -140,7 +140,7 @@ export class AuthService {
       userAuthVersion: user.user_auth_version,
       tenantAuthVersion: user.tenant_auth_version,
       emailVerified: Boolean(user.email_verified_at),
-    });
+    }, context);
 
     return {
       ...tokens,
@@ -188,14 +188,14 @@ export class AuthService {
     }
     const tokensPair = await this.issueTokens({ userId: result.id, tenantId: result.tenant_id, email: result.email,
       role: result.role, planTier: result.plan_tier, userAuthVersion: Number(result.user_auth_version),
-      tenantAuthVersion: Number(result.tenant_auth_version), emailVerified: Boolean(result.email_verified_at) });
+      tenantAuthVersion: Number(result.tenant_auth_version), emailVerified: Boolean(result.email_verified_at) }, context);
     await AccountSecurityService.event(result.tenant_id, result.id, 'mfa.login', true, context);
     return { ...tokensPair, tenant: { id: result.tenant_id, name: result.tenant_name, domain: result.tenant_domain,
       vertical: result.tenant_vertical, plan_tier: result.plan_tier, custom_branding: result.custom_branding, status: result.tenant_status },
       user: { id: result.id, email: result.email, full_name: result.full_name, role: result.role } };
   }
 
-  static async googleAuth(idToken: string): Promise<AuthResponse> {
+  static async googleAuth(idToken: string, context: SecurityContext = {}): Promise<AuthResponse> {
     const sql = getDbClient();
     if (!env.GOOGLE_CLIENT_ID) {
       throw new Error('Google Authentication is not configured.');
@@ -244,7 +244,7 @@ export class AuthService {
         userAuthVersion: user.user_auth_version,
         tenantAuthVersion: user.tenant_auth_version,
         emailVerified: true,
-      });
+      }, context);
 
       return {
         ...tokens,
@@ -300,7 +300,7 @@ export class AuthService {
       userAuthVersion: result.user.auth_version,
       tenantAuthVersion: result.tenant.auth_version,
       emailVerified: true,
-    });
+    }, context);
 
     return {
       ...tokens,
@@ -362,13 +362,14 @@ export class AuthService {
     return rows.length === 1;
   }
 
-  static async refreshTokens(rawRefreshToken: string): Promise<TokenPair> {
+  static async refreshTokens(rawRefreshToken: string, context: SecurityContext = {}): Promise<TokenPair> {
     const decoded = this.verifyRefreshToken(rawRefreshToken);
     const refreshHash = this.hashToken(rawRefreshToken);
 
     const result = await withTenantContext(decoded.tenantId, async (sql) => {
       const rows = await sql`
-        SELECT rt.id, rt.revoked_at, rt.expires_at, u.email, u.role, u.is_active,
+        SELECT rt.id, rt.revoked_at, rt.expires_at, rt.ip_address, rt.user_agent, rt.device_name,
+          u.email, u.role, u.is_active,
           u.auth_version AS user_auth_version, t.plan_tier, t.status AS tenant_status,
           t.auth_version AS tenant_auth_version, u.email_verified_at
         FROM refresh_tokens rt
@@ -422,9 +423,11 @@ export class AuthService {
         emailVerified: Boolean(session.email_verified_at),
       });
 
+      const userAgent = context.userAgent ?? session.user_agent ?? null;
       await sql`
-        INSERT INTO refresh_tokens (tenant_id, user_id, token_hash, jti, expires_at)
-        VALUES (${decoded.tenantId}, ${decoded.userId}, ${pair.refreshHash}, ${pair.refreshJti}, ${pair.refreshExpiresAt})
+        INSERT INTO refresh_tokens (tenant_id, user_id, token_hash, jti, expires_at, ip_address, user_agent, device_name)
+        VALUES (${decoded.tenantId}, ${decoded.userId}, ${pair.refreshHash}, ${pair.refreshJti}, ${pair.refreshExpiresAt},
+          ${context.ipAddress ?? session.ip_address ?? null}, ${userAgent}, ${this.describeDevice(userAgent) ?? session.device_name ?? null})
       `;
       await sql`
         UPDATE refresh_tokens
@@ -473,12 +476,13 @@ export class AuthService {
     });
   }
 
-  private static async issueTokens(identity: TokenIdentity): Promise<TokenPair> {
+  private static async issueTokens(identity: TokenIdentity, context: SecurityContext = {}): Promise<TokenPair> {
     const pair = this.buildTokenPair(identity);
     await withTenantContext(identity.tenantId, async (sql) => {
       await sql`
-        INSERT INTO refresh_tokens (tenant_id, user_id, token_hash, jti, expires_at)
-        VALUES (${identity.tenantId}, ${identity.userId}, ${pair.refreshHash}, ${pair.refreshJti}, ${pair.refreshExpiresAt})
+        INSERT INTO refresh_tokens (tenant_id, user_id, token_hash, jti, expires_at, ip_address, user_agent, device_name)
+        VALUES (${identity.tenantId}, ${identity.userId}, ${pair.refreshHash}, ${pair.refreshJti}, ${pair.refreshExpiresAt},
+          ${context.ipAddress ?? null}, ${context.userAgent ?? null}, ${this.describeDevice(context.userAgent) ?? null})
       `;
     });
     return {
@@ -540,5 +544,22 @@ export class AuthService {
 
   private static hashToken(token: string): string {
     return crypto.createHash('sha256').update(token).digest('hex');
+  }
+
+  private static describeDevice(userAgent?: string | null): string | undefined {
+    if (!userAgent) return undefined;
+    const browser = /edg\//i.test(userAgent) ? 'Edge'
+      : /chrome|crios/i.test(userAgent) ? 'Chrome'
+        : /firefox|fxios/i.test(userAgent) ? 'Firefox'
+          : /safari/i.test(userAgent) ? 'Safari'
+            : 'Web browser';
+    const platform = /iphone/i.test(userAgent) ? 'iPhone'
+      : /ipad/i.test(userAgent) ? 'iPad'
+        : /android/i.test(userAgent) ? 'Android'
+          : /windows/i.test(userAgent) ? 'Windows'
+            : /macintosh|mac os/i.test(userAgent) ? 'macOS'
+              : /linux/i.test(userAgent) ? 'Linux'
+                : undefined;
+    return platform ? `${browser} on ${platform}` : browser;
   }
 }

@@ -68,6 +68,8 @@ async function verify() {
     assert(oldLogin.response.status === 401, 'Old password remained valid after reset.');
     const login = await request('POST', '/api/v1/auth/login', { body: { email, password: resetPassword } });
     assert(login.response.status === 200 && login.body.access_token, 'Login with reset password failed.');
+    const initialSecurityProfile = await request('GET', '/api/v1/auth/security-profile', { headers: { Authorization: `Bearer ${login.body.access_token}` } });
+    assert(initialSecurityProfile.response.status === 200 && initialSecurityProfile.body.email_verified === true && initialSecurityProfile.body.mfa_enabled === false, 'Security profile did not report the initial account state.');
 
     const activeRefreshHash = crypto.createHash('sha256').update(login.body.refresh_token).digest('hex');
     const activeSession = await adminSql`SELECT id FROM refresh_tokens WHERE token_hash = ${activeRefreshHash}`;
@@ -105,12 +107,16 @@ async function verify() {
     const validCode = generateTotpCode(mfaSetup.body.secret);
     const verifiedMfa = await request('POST', '/api/v1/auth/mfa/verify-login', { body: { challenge_token: mfaLogin.body.challenge_token, code: validCode } });
     assert(verifiedMfa.response.status === 200 && verifiedMfa.body.access_token, 'Tenant MFA login failed.');
+    const enabledSecurityProfile = await request('GET', '/api/v1/auth/security-profile', { headers: { Authorization: `Bearer ${verifiedMfa.body.access_token}` } });
+    assert(enabledSecurityProfile.response.status === 200 && enabledSecurityProfile.body.mfa_enabled === true, 'Security profile did not report enabled MFA.');
     const reusedMfa = await request('POST', '/api/v1/auth/mfa/verify-login', { body: { challenge_token: mfaLogin.body.challenge_token, code: validCode } });
     assert(reusedMfa.response.status === 401, 'Tenant MFA challenge was reusable.');
     const disableMfa = await request('DELETE', '/api/v1/auth/mfa', { headers: { Authorization: `Bearer ${verifiedMfa.body.access_token}` }, body: { password: finalPassword, code: generateTotpCode(mfaSetup.body.secret) } });
     assert(disableMfa.response.status === 204, 'Tenant-user MFA disable failed.');
     const postMfaLogin = await request('POST', '/api/v1/auth/login', { body: { email, password: finalPassword } });
     assert(postMfaLogin.response.status === 200 && postMfaLogin.body.access_token && !postMfaLogin.body.mfa_required, 'Login still required MFA after disable.');
+    const disabledSecurityProfile = await request('GET', '/api/v1/auth/security-profile', { headers: { Authorization: `Bearer ${postMfaLogin.body.access_token}` } });
+    assert(disabledSecurityProfile.response.status === 200 && disabledSecurityProfile.body.mfa_enabled === false, 'Security profile did not report disabled MFA.');
     const events = await request('GET', '/api/v1/auth/security-events', { headers: { Authorization: `Bearer ${postMfaLogin.body.access_token}` } });
     assert(events.response.status === 200 && events.body.events.some((event) => event.event_type === 'password.reset_completed'), 'Password-reset security event is missing.');
     assert(events.body.events.some((event) => event.event_type === 'mfa.enabled'), 'MFA security event is missing.');

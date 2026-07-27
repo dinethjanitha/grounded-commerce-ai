@@ -103,9 +103,25 @@ export class AccountSecurityService {
 
   static async listSessions(tenantId: string, userId: string) {
     return withTenantContext(tenantId, async (sql) => sql`
-      SELECT id, created_at, last_used_at, expires_at, revoked_at, ip_address, user_agent, device_name
+      SELECT id, jti, created_at, last_used_at, expires_at, revoked_at, ip_address, user_agent, device_name
       FROM refresh_tokens WHERE user_id = ${userId} ORDER BY created_at DESC LIMIT 100
     `);
+  }
+
+  static async getSecurityProfile(tenantId: string, userId: string) {
+    const rows = await withTenantContext(tenantId, async (sql) => sql`
+      SELECT email_verified_at, mfa_enabled, password_changed_at, failed_login_attempts, locked_until
+      FROM users WHERE id = ${userId}
+    `);
+    if (!rows[0]) throw new Error('User was not found.');
+    return {
+      email_verified: Boolean(rows[0].email_verified_at),
+      email_verified_at: rows[0].email_verified_at,
+      mfa_enabled: Boolean(rows[0].mfa_enabled),
+      password_changed_at: rows[0].password_changed_at,
+      failed_login_attempts: Number(rows[0].failed_login_attempts),
+      locked_until: rows[0].locked_until,
+    };
   }
 
   static async revokeSession(tenantId: string, userId: string, sessionId: string, context: SecurityContext) {

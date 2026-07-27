@@ -1,0 +1,40 @@
+import { Building2, KeyRound, LayoutDashboard, ShieldCheck, UsersRound } from 'lucide-react';
+import type { Route } from 'next';
+
+interface EnabledNavigationItem {
+  label: string;
+  href: Route;
+  icon: typeof LayoutDashboard;
+  disabled?: false;
+}
+
+interface DisabledNavigationItem {
+  label: string;
+  icon: typeof LayoutDashboard;
+  disabled: true;
+}
+
+export type NavigationItem = EnabledNavigationItem | DisabledNavigationItem;
+
+export interface NavigationGroup {
+  label: string;
+  items: NavigationItem[];
+}
+
+export const tenantNavigation: NavigationGroup[] = [
+  {
+    label: 'Workspace',
+    items: [
+      { label: 'Overview', href: '/dashboard', icon: LayoutDashboard },
+      { label: 'Company', href: '/dashboard/company', icon: Building2 },
+      { label: 'Team members', icon: UsersRound, disabled: true },
+    ],
+  },
+  {
+    label: 'Security',
+    items: [
+      { label: 'Account security', href: '/dashboard/security', icon: ShieldCheck },
+      { label: 'API keys', icon: KeyRound, disabled: true },
+    ],
+  },
+];

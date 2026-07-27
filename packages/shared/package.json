@@ -3,6 +3,16 @@
   "version": "1.0.0",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "default": "./dist/browser.js"
+    }
+  },
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
@@ -15,13 +25,11 @@
   "dependencies": {
     "zod": "^3.23.8",
     "dotenv": "^16.4.5",
-    "drizzle-orm": "^0.31.2",
     "postgres": "^3.4.4",
     "@qdrant/js-client-rest": "^1.9.0"
   },
   "devDependencies": {
     "typescript": "^5.4.5",
-    "@types/node": "^20.12.12",
-    "drizzle-kit": "^0.22.1"
+    "@types/node": "^20.12.12"
   }
 }

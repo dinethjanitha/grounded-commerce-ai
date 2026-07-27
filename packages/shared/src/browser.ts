@@ -1,0 +1,2 @@
+// Browser-safe exports only. Do not export database, environment, or provider clients here.
+export * from './types/auth.js';
