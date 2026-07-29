@@ -27,14 +27,14 @@ export const tenantNavigation: NavigationGroup[] = [
     items: [
       { label: 'Overview', href: '/dashboard', icon: LayoutDashboard },
       { label: 'Company', href: '/dashboard/company', icon: Building2 },
-      { label: 'Team members', icon: UsersRound, disabled: true },
+      { label: 'Team members', href: '/dashboard/team', icon: UsersRound },
     ],
   },
   {
     label: 'Security',
     items: [
       { label: 'Account security', href: '/dashboard/security', icon: ShieldCheck },
-      { label: 'API keys', icon: KeyRound, disabled: true },
+      { label: 'API keys', href: '/dashboard/api-keys', icon: KeyRound },
     ],
   },
 ];

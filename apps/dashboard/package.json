@@ -12,6 +12,10 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:auth-live": "node scripts/verify-auth-bff.mjs",
+    "test:company-live": "node scripts/verify-auth-bff.mjs",
+    "test:team-live": "node scripts/verify-auth-bff.mjs",
+    "test:api-keys-live": "node scripts/verify-auth-bff.mjs",
+    "test:platform-auth-live": "node scripts/verify-platform-bff.mjs",
     "verify": "npm run typecheck && npm run lint && npm run test && npm run build"
   },
   "dependencies": {

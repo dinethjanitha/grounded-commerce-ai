@@ -102,6 +102,8 @@ async function verify() {
     const members = await request('GET', '/api/v1/tenant/members?search=member&page=1&limit=10', { headers: { Authorization: `Bearer ${ownerAccess}` } });
     assert(members.response.status === 200 && members.body.total === 1, 'Member search or pagination failed.');
     const memberId = accepted.body.user.id;
+    const invalidOwnerPromotion = await request('PATCH', `/api/v1/tenant/members/${memberId}`, { headers: { Authorization: `Bearer ${ownerAccess}` }, body: { role: 'owner' } });
+    assert(invalidOwnerPromotion.response.status === 400, 'Generic member update bypassed the atomic ownership-transfer workflow.');
     const deactivate = await request('DELETE', `/api/v1/tenant/members/${memberId}`, { headers: { Authorization: `Bearer ${ownerAccess}` } });
     assert(deactivate.response.status === 204, 'Member deactivation failed.');
     const staleMember = await request('GET', '/api/v1/tenant', { headers: { Authorization: `Bearer ${memberLogin.body.access_token}` } });

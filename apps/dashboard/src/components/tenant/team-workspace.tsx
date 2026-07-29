@@ -1,0 +1,105 @@
+'use client';
+
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChevronLeft, ChevronRight, Crown, LoaderCircle, MailPlus, MoreHorizontal, RefreshCw, Search, ShieldCheck, UserCheck, UserMinus, UsersRound, X } from 'lucide-react';
+import { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { getApiErrorMessage } from '@/lib/auth/client';
+import {
+  createTenantInvitation, deactivateTenantMember, getTenantInvitations, getTenantMembers,
+  resendTenantInvitation, revokeTenantInvitation, transferTenantOwnership, updateTenantMember,
+  type TenantInvitation, type TenantMember, type TenantRole,
+} from '@/lib/tenant/client';
+import { invitationFormSchema, type InvitationFormInput, type InvitationFormValues } from '@/lib/tenant/schemas';
+import { cn } from '@/lib/utils';
+
+type TeamTab = 'members' | 'invitations';
+type Confirmation = { type: 'deactivate' | 'ownership'; member: TenantMember } | null;
+const selectClassName = 'h-8 rounded-md border border-border-strong bg-surface px-2 text-xs font-medium text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-ring/25 disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-60';
+
+export function TeamWorkspace({ currentUserId, currentRole }: { currentUserId: string; currentRole: TenantRole }) {
+  const queryClient = useQueryClient();
+  const [tab, setTab] = useState<TeamTab>('members');
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState<Confirmation>(null);
+  const membersQuery = useQuery({ queryKey: ['tenant-members', page, search], queryFn: () => getTenantMembers(page, search) });
+  const invitationsQuery = useQuery({ queryKey: ['tenant-invitations'], queryFn: getTenantInvitations });
+  const refreshMembers = () => queryClient.invalidateQueries({ queryKey: ['tenant-members'] });
+  const refreshInvitations = () => queryClient.invalidateQueries({ queryKey: ['tenant-invitations'] });
+
+  const roleMutation = useMutation({ mutationFn: ({ id, role }: { id: string; role: TenantRole }) => updateTenantMember(id, { role }), onSuccess() { toast.success('Member role updated.'); refreshMembers(); }, onError(error) { toast.error(getApiErrorMessage(error, 'Member role could not be updated.')); } });
+  const deactivateMutation = useMutation({ mutationFn: deactivateTenantMember, onSuccess() { toast.success('Member access deactivated.'); setConfirmation(null); refreshMembers(); }, onError(error) { toast.error(getApiErrorMessage(error, 'Member access could not be deactivated.')); } });
+  const activateMutation = useMutation({ mutationFn: (id: string) => updateTenantMember(id, { is_active: true }), onSuccess() { toast.success('Member access restored.'); refreshMembers(); }, onError(error) { toast.error(getApiErrorMessage(error, 'Member access could not be restored.')); } });
+  const ownershipMutation = useMutation({ mutationFn: transferTenantOwnership, onSuccess() { window.location.assign('/login?reason=ownership-transferred'); }, onError(error) { toast.error(getApiErrorMessage(error, 'Ownership could not be transferred.')); } });
+  const resendMutation = useMutation({ mutationFn: resendTenantInvitation, onSuccess() { toast.success('Invitation sent again.'); refreshInvitations(); }, onError(error) { toast.error(getApiErrorMessage(error, 'Invitation could not be resent.')); } });
+  const revokeMutation = useMutation({ mutationFn: revokeTenantInvitation, onSuccess() { toast.success('Invitation revoked.'); refreshInvitations(); }, onError(error) { toast.error(getApiErrorMessage(error, 'Invitation could not be revoked.')); } });
+
+  const members = membersQuery.data?.members || [];
+  const invitations = invitationsQuery.data || [];
+  const activeMembers = members.filter((member) => member.is_active).length;
+  const pendingInvitations = invitations.filter(isPendingInvitation).length;
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Summary icon={UsersRound} label="Members in results" value={String(membersQuery.data?.total || 0)} />
+        <Summary icon={UserCheck} label="Active on page" value={String(activeMembers)} healthy />
+        <Summary icon={MailPlus} label="Pending invitations" value={String(pendingInvitations)} warning={pendingInvitations > 0} />
+      </div>
+
+      <Card>
+        <CardHeader className="border-b pb-3">
+          <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
+            <div><CardTitle>People and access</CardTitle><CardDescription>Control workspace roles, account status, invitations, and ownership.</CardDescription></div>
+            <div className="flex items-center gap-2">
+              <div className="inline-flex rounded-md border bg-surface p-1" role="tablist" aria-label="Team views"><button type="button" role="tab" aria-selected={tab === 'members'} onClick={() => setTab('members')} className={tabClass(tab === 'members')}>Members</button><button type="button" role="tab" aria-selected={tab === 'invitations'} onClick={() => setTab('invitations')} className={tabClass(tab === 'invitations')}>Invitations</button></div>
+              <Button size="sm" onClick={() => setInviteOpen(true)}><MailPlus className="size-4" aria-hidden="true" />Invite member</Button>
+            </div>
+          </div>
+        </CardHeader>
+        {tab === 'members' ? <MembersPanel currentUserId={currentUserId} currentRole={currentRole} data={membersQuery.data} loading={membersQuery.isLoading} error={membersQuery.error} searchInput={searchInput} setSearchInput={setSearchInput} onSearch={() => { setPage(1); setSearch(searchInput.trim()); }} page={page} setPage={setPage} onRole={(id, role) => roleMutation.mutate({ id, role })} onDeactivate={(member) => setConfirmation({ type: 'deactivate', member })} onActivate={(id) => activateMutation.mutate(id)} onOwnership={(member) => setConfirmation({ type: 'ownership', member })} pending={roleMutation.isPending || deactivateMutation.isPending || activateMutation.isPending || ownershipMutation.isPending} /> : <InvitationsPanel invitations={invitationsQuery.data} loading={invitationsQuery.isLoading} error={invitationsQuery.error} currentRole={currentRole} onResend={(id) => resendMutation.mutate(id)} onRevoke={(id) => revokeMutation.mutate(id)} pending={resendMutation.isPending || revokeMutation.isPending} />}
+      </Card>
+
+      {inviteOpen && <InviteDialog currentRole={currentRole} onClose={() => setInviteOpen(false)} onCreated={() => { setInviteOpen(false); setTab('invitations'); refreshInvitations(); }} />}
+      {confirmation && <ConfirmationDialog confirmation={confirmation} pending={deactivateMutation.isPending || ownershipMutation.isPending} onClose={() => setConfirmation(null)} onConfirm={() => confirmation.type === 'deactivate' ? deactivateMutation.mutate(confirmation.member.id) : ownershipMutation.mutate(confirmation.member.id)} />}
+    </div>
+  );
+}
+
+function MembersPanel({ currentUserId, currentRole, data, loading, error, searchInput, setSearchInput, onSearch, page, setPage, onRole, onDeactivate, onActivate, onOwnership, pending }: { currentUserId: string; currentRole: TenantRole; data?: Awaited<ReturnType<typeof getTenantMembers>>; loading: boolean; error: unknown; searchInput: string; setSearchInput: (value: string) => void; onSearch: () => void; page: number; setPage: (page: number) => void; onRole: (id: string, role: TenantRole) => void; onDeactivate: (member: TenantMember) => void; onActivate: (id: string) => void; onOwnership: (member: TenantMember) => void; pending: boolean }) {
+  return <CardContent className="p-0"><form className="flex flex-col gap-2 border-b p-4 sm:flex-row" onSubmit={(event) => { event.preventDefault(); onSearch(); }}><div className="relative max-w-md flex-1"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" /><Input aria-label="Search members" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Search name or email" className="h-9 pl-9" /></div><Button size="sm" variant="outline" type="submit">Search</Button></form>{loading ? <PanelLoading /> : error ? <PanelError message={getApiErrorMessage(error, 'Members could not be loaded.')} /> : <><div className="overflow-x-auto"><table className="w-full min-w-[52rem] text-left"><thead className="bg-surface-subtle text-[0.625rem] uppercase text-muted-foreground"><tr><th className="px-4 py-3 font-semibold">Member</th><th className="px-4 py-3 font-semibold">Role</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 font-semibold">Joined</th><th className="px-4 py-3 text-right font-semibold">Actions</th></tr></thead><tbody className="divide-y">{data?.members.map((member) => { const isSelf = member.id === currentUserId; const manageable = !isSelf && (currentRole === 'owner' || (member.role !== 'owner' && member.role !== 'admin')); return <tr key={member.id} className="text-xs"><td className="px-4 py-3"><div className="flex items-center gap-3"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary-soft font-bold text-primary">{initials(member.full_name)}</span><div className="min-w-0"><p className="truncate font-semibold">{member.full_name}{isSelf && <span className="ml-1 text-muted-foreground">(you)</span>}</p><p className="mt-0.5 truncate text-[0.6875rem] text-muted-foreground">{member.email}</p></div></div></td><td className="px-4 py-3">{manageable && member.role !== 'owner' ? <select aria-label={`Role for ${member.full_name}`} className={selectClassName} value={member.role} disabled={pending} onChange={(event) => onRole(member.id, event.target.value as TenantRole)}>{currentRole === 'owner' && <option value="admin">Admin</option>}<option value="agent">Agent</option><option value="viewer">Viewer</option></select> : <Badge variant={member.role === 'owner' ? 'default' : 'neutral'}>{roleLabel(member.role)}</Badge>}</td><td className="px-4 py-3"><Badge variant={member.is_active ? 'success' : 'neutral'}>{member.is_active ? 'Active' : 'Inactive'}</Badge></td><td className="px-4 py-3 text-muted-foreground">{new Date(member.created_at).toLocaleDateString()}</td><td className="px-4 py-3"><div className="flex justify-end gap-1">{manageable && (member.is_active ? <Button size="icon-sm" variant="ghost" title="Deactivate member" aria-label={`Deactivate ${member.full_name}`} disabled={pending} onClick={() => onDeactivate(member)}><UserMinus className="size-4" aria-hidden="true" /></Button> : <Button size="icon-sm" variant="ghost" title="Restore member" aria-label={`Restore ${member.full_name}`} disabled={pending} onClick={() => onActivate(member.id)}><UserCheck className="size-4" aria-hidden="true" /></Button>)}{currentRole === 'owner' && !isSelf && member.is_active && member.role !== 'owner' && <Button size="icon-sm" variant="ghost" title="Transfer ownership" aria-label={`Transfer ownership to ${member.full_name}`} disabled={pending} onClick={() => onOwnership(member)}><Crown className="size-4" aria-hidden="true" /></Button>}{!manageable && !(currentRole === 'owner' && !isSelf && member.is_active && member.role !== 'owner') && <MoreHorizontal className="mx-2 size-4 text-muted-foreground" aria-hidden="true" />}</div></td></tr>; })}</tbody></table>{!data?.members.length && <EmptyState title="No members found" description="Try a different search or invite a new team member." />}</div><div className="flex items-center justify-between border-t px-4 py-3"><p className="text-[0.6875rem] text-muted-foreground">Page {data?.page || 1} · {data?.total || 0} members</p><div className="flex gap-1"><Button size="icon-sm" variant="outline" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft className="size-4" /></Button><Button size="icon-sm" variant="outline" aria-label="Next page" disabled={!data || page * data.limit >= data.total} onClick={() => setPage(page + 1)}><ChevronRight className="size-4" /></Button></div></div></>}</CardContent>;
+}
+
+function InvitationsPanel({ invitations, loading, error, currentRole, onResend, onRevoke, pending }: { invitations?: TenantInvitation[]; loading: boolean; error: unknown; currentRole: TenantRole; onResend: (id: string) => void; onRevoke: (id: string) => void; pending: boolean }) {
+  if (loading) return <PanelLoading />;
+  if (error) return <PanelError message={getApiErrorMessage(error, 'Invitations could not be loaded.')} />;
+  return <CardContent className="p-0"><div className="overflow-x-auto"><table className="w-full min-w-[44rem] text-left"><thead className="bg-surface-subtle text-[0.625rem] uppercase text-muted-foreground"><tr><th className="px-4 py-3 font-semibold">Recipient</th><th className="px-4 py-3 font-semibold">Role</th><th className="px-4 py-3 font-semibold">Status</th><th className="px-4 py-3 font-semibold">Expires</th><th className="px-4 py-3 text-right font-semibold">Actions</th></tr></thead><tbody className="divide-y">{invitations?.map((invitation) => { const pendingInvitation = isPendingInvitation(invitation); const manageable = currentRole === 'owner' || invitation.role !== 'admin'; return <tr key={invitation.id} className="text-xs"><td className="px-4 py-3 font-semibold">{invitation.email}</td><td className="px-4 py-3"><Badge variant="neutral">{roleLabel(invitation.role)}</Badge></td><td className="px-4 py-3"><Badge variant={pendingInvitation ? 'warning' : invitation.status === 'accepted' ? 'success' : 'neutral'}>{pendingInvitation ? 'Pending' : invitation.status === 'pending' ? 'Expired' : roleLabel(invitation.status)}</Badge></td><td className="px-4 py-3 text-muted-foreground">{new Date(invitation.expires_at).toLocaleString()}</td><td className="px-4 py-3"><div className="flex justify-end gap-1">{pendingInvitation && manageable ? <><Button size="icon-sm" variant="ghost" title="Resend invitation" aria-label={`Resend invitation to ${invitation.email}`} disabled={pending} onClick={() => onResend(invitation.id)}><RefreshCw className="size-4" /></Button><Button size="icon-sm" variant="ghost" title="Revoke invitation" aria-label={`Revoke invitation for ${invitation.email}`} disabled={pending} onClick={() => onRevoke(invitation.id)}><X className="size-4" /></Button></> : <MoreHorizontal className="mx-2 size-4 text-muted-foreground" />}</div></td></tr>; })}</tbody></table>{!invitations?.length && <EmptyState title="No invitations" description="Invite a team member to begin collaborating." />}</div></CardContent>;
+}
+
+function InviteDialog({ currentRole, onClose, onCreated }: { currentRole: TenantRole; onClose: () => void; onCreated: () => void }) {
+  const form = useForm<InvitationFormInput>({ resolver: zodResolver(invitationFormSchema), defaultValues: { email: '', role: 'agent', expires_in_hours: 72 } });
+  const mutation = useMutation({ mutationFn: createTenantInvitation, onSuccess() { toast.success('Invitation sent.'); onCreated(); }, onError(error) { toast.error(getApiErrorMessage(error, 'Invitation could not be created.')); } });
+  return <Modal title="Invite team member" description="The recipient will receive a single-use account setup link." onClose={onClose}><form className="space-y-4" noValidate onSubmit={form.handleSubmit((values) => mutation.mutate({ ...values, expires_in_hours: Number(values.expires_in_hours) } as InvitationFormValues))}><Field label="Email address" htmlFor="invite_email" error={form.formState.errors.email?.message}><Input id="invite_email" type="email" autoComplete="email" {...form.register('email')} /></Field><div className="grid gap-4 sm:grid-cols-2"><Field label="Role" htmlFor="invite_role" error={form.formState.errors.role?.message}><select id="invite_role" className={cn(selectClassName, 'h-10 w-full px-3 text-sm')} {...form.register('role')}>{currentRole === 'owner' && <option value="admin">Admin</option>}<option value="agent">Agent</option><option value="viewer">Viewer</option></select></Field><Field label="Expires in" htmlFor="invite_expiry" error={form.formState.errors.expires_in_hours?.message}><select id="invite_expiry" className={cn(selectClassName, 'h-10 w-full px-3 text-sm')} {...form.register('expires_in_hours')}><option value="24">24 hours</option><option value="72">3 days</option><option value="168">7 days</option></select></Field></div><div className="flex justify-end gap-2 border-t pt-4"><Button type="button" size="sm" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" size="sm" disabled={mutation.isPending}>{mutation.isPending && <LoaderCircle className="size-4 animate-spin" />}Send invitation</Button></div></form></Modal>;
+}
+
+function ConfirmationDialog({ confirmation, pending, onClose, onConfirm }: { confirmation: Exclude<Confirmation, null>; pending: boolean; onClose: () => void; onConfirm: () => void }) { const ownership = confirmation.type === 'ownership'; return <Modal title={ownership ? 'Transfer company ownership?' : 'Deactivate member access?'} description={ownership ? `${confirmation.member.full_name} will become the owner and your role will change to administrator. Both sessions will be revoked.` : `${confirmation.member.full_name} will immediately lose access and all active sessions will be revoked.`} onClose={onClose}><div className="flex justify-end gap-2"><Button size="sm" variant="ghost" onClick={onClose}>Cancel</Button><Button size="sm" variant={ownership ? 'default' : 'destructive'} disabled={pending} onClick={onConfirm}>{pending && <LoaderCircle className="size-4 animate-spin" />}{ownership ? 'Transfer ownership' : 'Deactivate member'}</Button></div></Modal>; }
+function Modal({ title, description, onClose, children }: { title: string; description: string; onClose: () => void; children: React.ReactNode }) { return <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="team-modal-title"><div className="w-full max-w-lg rounded-lg border bg-surface shadow-2xl"><div className="flex items-start justify-between gap-3 border-b p-5"><div><h2 id="team-modal-title" className="text-base font-semibold">{title}</h2><p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p></div><Button size="icon-sm" variant="ghost" aria-label="Close dialog" onClick={onClose}><X className="size-4" /></Button></div><div className="p-5">{children}</div></div></div>; }
+function Summary({ icon: Icon, label, value, healthy, warning }: { icon: typeof UsersRound; label: string; value: string; healthy?: boolean; warning?: boolean }) { return <Card><CardContent className="flex items-center gap-3 p-4"><span className={cn('grid size-9 place-items-center rounded-md', healthy ? 'bg-success-soft text-success' : warning ? 'bg-warning-soft text-warning' : 'bg-primary-soft text-primary')}><Icon className="size-4.5" /></span><div><p className="text-[0.6875rem] text-muted-foreground">{label}</p><p className="mt-0.5 text-lg font-semibold">{value}</p></div></CardContent></Card>; }
+function Field({ label, htmlFor, error, children }: { label: string; htmlFor: string; error?: string; children: React.ReactNode }) { return <div className="space-y-2"><Label htmlFor={htmlFor}>{label}</Label>{children}{error && <p className="text-xs text-danger">{error}</p>}</div>; }
+function PanelLoading() { return <div className="h-72 animate-pulse bg-surface-muted/40" />; }
+function PanelError({ message }: { message: string }) { return <div role="alert" className="m-4 rounded-md border border-danger/25 bg-danger-soft p-4 text-xs text-danger">{message}</div>; }
+function EmptyState({ title, description }: { title: string; description: string }) { return <div className="py-12 text-center"><ShieldCheck className="mx-auto size-7 text-muted-foreground" /><p className="mt-3 text-sm font-semibold">{title}</p><p className="mt-1 text-xs text-muted-foreground">{description}</p></div>; }
+function tabClass(active: boolean) { return cn('h-7 rounded-sm px-3 text-xs font-semibold transition-colors', active ? 'bg-primary text-white' : 'text-muted-foreground hover:text-foreground'); }
+function initials(name: string) { return name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase(); }
+function roleLabel(role: string) { return role.replace(/^./, (letter) => letter.toUpperCase()); }
+function isPendingInvitation(invitation: TenantInvitation) { return invitation.status === 'pending' && new Date(invitation.expires_at).getTime() > Date.now(); }

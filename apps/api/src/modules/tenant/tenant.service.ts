@@ -117,6 +117,9 @@ export class TenantService {
   }
 
   static async createInvitation(tenantId: string, dto: CreateInvitationDto, context: AuditContext) {
+    if (context.actorRole === 'admin' && dto.role === 'admin') {
+      throw new Error('Only an owner can invite company administrators.');
+    }
     const rawToken = crypto.randomBytes(32).toString('base64url');
     const tokenHash = this.hashToken(rawToken);
     const expiresAt = new Date(Date.now() + dto.expires_in_hours * 60 * 60 * 1000);
@@ -153,6 +156,9 @@ export class TenantService {
     const rawToken = crypto.randomBytes(32).toString('base64url');
     const tokenHash = this.hashToken(rawToken);
     const invitation = await withTenantContext(tenantId, async (sql: any) => {
+      const current = await sql`SELECT role FROM tenant_invitations WHERE id = ${invitationId} AND tenant_id = ${tenantId} AND status = 'pending' FOR UPDATE`;
+      if (!current.length) throw new Error('Pending invitation was not found.');
+      if (context.actorRole === 'admin' && current[0].role === 'admin') throw new Error('Only an owner can manage administrator invitations.');
       const rows = await sql`
         UPDATE tenant_invitations SET token_hash = ${tokenHash}, expires_at = CURRENT_TIMESTAMP + INTERVAL '72 hours',
           updated_at = CURRENT_TIMESTAMP
@@ -169,6 +175,9 @@ export class TenantService {
 
   static async revokeInvitation(tenantId: string, invitationId: string, context: AuditContext) {
     return withTenantContext(tenantId, async (sql: any) => {
+      const current = await sql`SELECT role FROM tenant_invitations WHERE id = ${invitationId} AND tenant_id = ${tenantId} AND status = 'pending' FOR UPDATE`;
+      if (!current.length) throw new Error('Pending invitation was not found.');
+      if (context.actorRole === 'admin' && current[0].role === 'admin') throw new Error('Only an owner can manage administrator invitations.');
       const rows = await sql`
         UPDATE tenant_invitations SET status = 'revoked', revoked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
         WHERE id = ${invitationId} AND tenant_id = ${tenantId} AND status = 'pending'
@@ -221,6 +230,9 @@ export class TenantService {
       if (!target) throw new Error('Company member was not found.');
       if (memberId === context.actorId && (dto.is_active === false || (dto.role && dto.role !== target.role))) {
         throw new Error('You cannot deactivate yourself or change your own role.');
+      }
+      if (dto.role === 'owner' && target.role !== 'owner') {
+        throw new Error('Use the ownership transfer workflow to assign a new company owner.');
       }
       if (context.actorRole === 'admin' && (target.role === 'owner' || dto.role === 'owner' || dto.role === 'admin')) {
         throw new Error('Only an owner can manage owners or administrators.');

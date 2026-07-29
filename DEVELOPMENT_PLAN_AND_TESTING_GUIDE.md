@@ -162,7 +162,7 @@ Complete the end-user account security lifecycle before business data ingestion:
 
 ## Module 2.7: Incremental Dashboard & API Testing UI
 
-**Status: IN PROGRESS** — Parts 1, 2, and 3 are complete. Part 3 passed code, local BFF, Google OAuth, and transactional-email acceptance.
+**Status: IN PROGRESS** — Parts 1 through 4 are complete. Authentication, account security, tenant administration, Google OAuth, transactional email, and tenant API-key workflows passed acceptance.
 
 ### 2.7.1 Development Goals
 Develop the dashboard alongside backend modules so authentication, tenant administration, and platform administration can be tested through real user workflows before the full Module 8 product UI.
@@ -195,8 +195,26 @@ The vulnerable UUID chain was removed by upgrading `google-auth-library` to 10.9
 - [x] Real Google OAuth acceptance using matching API/dashboard Web Client IDs and an authorized local JavaScript origin.
 - [x] Real transactional-email acceptance covering delivered email-verification and password-reset links through Resend.
 
-### 2.7.6 Next Part
-After provider acceptance, Part 4 builds company settings, entitlements, members, invitations, ownership controls, and API-key management against the Module 2.5 APIs.
+### 2.7.6 Part 4 Tenant Administration
+- [x] Role-aware company profile, industry, timezone, and locale settings with signed session-profile refresh after updates.
+- [x] Live plan details, capability visibility, and user, API-key, document, and storage entitlement meters.
+- [x] Secure tenant BFF routes and isolated live acceptance covering reads, updates, persistence, tenant rendering, and cleanup.
+- [x] Member directory, search, pagination, role controls, activation, and deactivation.
+- [x] Invitation creation, resend, revocation, public acceptance, token non-exposure, and reuse rejection.
+- [x] Atomic ownership transfer with explicit confirmation, session invalidation, and forced re-login.
+- [x] Owner/admin API-key inventory, permission-scoped creation, one-time secret display, secure-storage acknowledgement, prefix-only listing, status visibility, and revocation.
+- [x] API-key acceptance covering BFF creation/listing/revocation, raw-secret non-exposure after creation, direct API authentication, revoked-key rejection, production build, and Module 2.5 regression.
+
+### 2.7.7 Part 5 Platform Administration
+- [x] Isolated platform login, mandatory TOTP MFA, superadmin-only profile establishment, and logout.
+- [x] Dedicated HttpOnly platform cookies, signed display profile, refresh rotation, protected layout, and complete tenant-session separation.
+- [x] Live acceptance covering challenge/token non-exposure, invalid MFA rejection, protected routing, refresh rotation, logout cleanup, support-role denial, and isolated test-admin cleanup.
+- [ ] Tenant search, pagination, and tenant detail workspace.
+- [ ] Plan changes and tenant suspension/reactivation with explicit reason and confirmation.
+- [ ] Administrative audit-log search and filtering.
+
+### 2.7.8 Next Slice
+Build the platform tenant directory and tenant-detail workspace against the existing Module 2.5 control-plane APIs.
 
 ---
 
@@ -299,7 +317,7 @@ Build the real-time WebSocket infrastructure enabling human agents to monitor li
 
 ## 📌 Module 8: Business Admin Dashboard (Next.js 16+)
 
-**Status: IN PROGRESS** — the frontend foundation is complete through Module 2.7 Part 1; product feature screens remain pending.
+**Status: IN PROGRESS** — the shared frontend foundation and authentication, account-security, and tenant-administration screens are complete through Module 2.7 Part 4; later product feature screens remain pending.
 
 ### 8.1 Development Goals
 Build the complete Next.js admin dashboard where business owners manage knowledge files, customize widget styles, review chat logs, view leads, and monitor API usage costs.

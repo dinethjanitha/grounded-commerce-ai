@@ -10,7 +10,7 @@ describe('AppShell', () => {
     render(<AppShell><h1>Workspace content</h1></AppShell>);
     expect(screen.getByRole('heading', { name: 'Workspace content' })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Overview' })[0]).toHaveAttribute('aria-current', 'page');
-    expect(screen.getAllByText('Company')[0]?.closest('[aria-disabled="true"]')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Company' })[0]).toHaveAttribute('href', '/dashboard/company');
   });
 
   it('opens and closes mobile navigation accessibly', async () => {

@@ -33,6 +33,10 @@
     "verify:module2.7:part2": "npm run dashboard:verify",
     "verify:module2.7:part3:code": "npm run build --workspace=packages/shared && npm run typecheck --workspace=apps/api && npm run dashboard:verify",
     "module2.7:part3:bff": "npm run test:auth-live --workspace=apps/dashboard",
+    "module2.7:part4:company:bff": "npm run test:company-live --workspace=apps/dashboard",
+    "module2.7:part4:team:bff": "npm run test:team-live --workspace=apps/dashboard",
+    "module2.7:part4:api-keys:bff": "npm run test:api-keys-live --workspace=apps/dashboard",
+    "module2.7:part5:auth:bff": "npm run test:platform-auth-live --workspace=apps/dashboard",
     "verify:module2.7:part3": "npm run verify:module2.6 && npm run verify:module2.7:part3:code && npm run module2.7:part3:bff",
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present"

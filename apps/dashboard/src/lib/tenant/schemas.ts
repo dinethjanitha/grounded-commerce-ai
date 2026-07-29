@@ -12,3 +12,30 @@ export const companySettingsSchema = z.object({
 });
 
 export type CompanySettingsFormValues = z.infer<typeof companySettingsSchema>;
+
+export const invitationFormSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email('Enter a valid email address.')),
+  role: z.enum(['admin', 'agent', 'viewer']),
+  expires_in_hours: z.coerce.number().int().min(1).max(168),
+});
+
+export type InvitationFormValues = z.infer<typeof invitationFormSchema>;
+export type InvitationFormInput = z.input<typeof invitationFormSchema>;
+
+export const invitationAcceptanceSchema = z.object({
+  full_name: z.string().trim().min(2, 'Enter your full name.').max(255),
+  password: z.string().min(12, 'Use at least 12 characters.').regex(/[A-Za-z]/, 'Include at least one letter.').regex(/[0-9]/, 'Include at least one number.'),
+  confirm_password: z.string(),
+}).refine((values) => values.password === values.confirm_password, {
+  path: ['confirm_password'], message: 'Passwords do not match.',
+});
+
+export type InvitationAcceptanceValues = z.infer<typeof invitationAcceptanceSchema>;
+
+export const apiKeyFormSchema = z.object({
+  name: z.string().trim().min(2, 'Key name must contain at least 2 characters.').max(100),
+  permissions: z.array(z.enum(['chat:read', 'chat:write', 'config:read'])).min(1, 'Select at least one permission.'),
+  expires_in_days: z.number().int().min(1).max(365),
+});
+
+export type ApiKeyFormValues = z.infer<typeof apiKeyFormSchema>;
