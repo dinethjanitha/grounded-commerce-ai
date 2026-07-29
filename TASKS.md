@@ -80,7 +80,7 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Part 2 - Design system and layouts**: Build reusable application/auth layouts, navigation, responsive shell, light/dark theme tokens, and core UI primitives.
 - [x] **Part 3 - Authentication and account security UI**: Registration, password login, Google credential exchange, verification, recovery, MFA login/setup/disable, protected sessions, password changes, and security-event screens are implemented and provider-tested.
 - [x] **Part 4 - Tenant administration UI**: Company settings, entitlements, members, invitations, ownership, and API-key management are complete.
-- [ ] **Part 5 - Platform administration UI**: Isolated superadmin login/MFA and the protected platform shell are complete; tenant lifecycle/plan controls and audit-log screens remain.
+- [ ] **Part 5 - Platform administration UI**: Superadmin authentication, protected shell, tenant directory, and tenant details are complete; lifecycle/plan controls and audit-log screens remain.
 - [x] *Part 1 verification*: `npm run verify:module2.7:part1` passes TypeScript, ESLint, Vitest, and the Next.js production build.
 - [x] *Part 2 verification*: `npm run verify:module2.7:part2` passes typed-route generation, TypeScript, ESLint, component interaction tests, and the optimized Next.js production build for `/dashboard` and `/login`.
 - [x] *Part 3 code verification*: `npm run verify:module2.7:part3:code` passes shared/API type safety, 11 dashboard tests, lint, and the production build with all authentication and account-security BFF routes.
@@ -90,6 +90,7 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] *Part 4 team slice*: Member search/pagination, role and lifecycle controls, invitation create/resend/revoke/accept, atomic ownership transfer, browser-safe invitation responses, API authorization hardening, production build, and isolated live acceptance pass.
 - [x] *Part 4 API-key slice*: Owner/admin API-key inventory, permission-scoped creation, one-time secret handling, prefix-only storage display, revocation confirmation, 20 dashboard tests, production build, direct API authentication acceptance, revoked-key rejection, and Module 2.5 regression pass.
 - [x] *Part 5 authentication slice*: Separate platform cookies and refresh rotation, mandatory TOTP MFA, superadmin-only console access, protected layout, logout, 22 dashboard tests, production build, isolated live BFF acceptance, support-role rejection, and Module 2.5 regression pass.
+- [x] *Part 5 tenant-directory slice*: Searchable/paginated tenant inventory, operational status and usage fields, read-only tenant details, suspension context, protected BFF routes, 25 dashboard tests, production build, isolated live tenant search/detail/404 acceptance, and Module 2.5 regression pass.
 - [ ] *Known upstream dependency risk*: Next.js 16.2.12 currently embeds advisory-affected PostCSS 8.4.31 and Sharp 0.34.5. Do not run `npm audit fix --force`; npm proposes an unsafe downgrade to Next.js 9. Recheck when a patched stable Next.js release is available, and do not process untrusted CSS or enable unnecessary image transformations in the meantime.
 
 ---

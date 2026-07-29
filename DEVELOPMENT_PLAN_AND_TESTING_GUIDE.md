@@ -209,12 +209,13 @@ The vulnerable UUID chain was removed by upgrading `google-auth-library` to 10.9
 - [x] Isolated platform login, mandatory TOTP MFA, superadmin-only profile establishment, and logout.
 - [x] Dedicated HttpOnly platform cookies, signed display profile, refresh rotation, protected layout, and complete tenant-session separation.
 - [x] Live acceptance covering challenge/token non-exposure, invalid MFA rejection, protected routing, refresh rotation, logout cleanup, support-role denial, and isolated test-admin cleanup.
-- [ ] Tenant search, pagination, and tenant detail workspace.
+- [x] Tenant search, pagination, status/plan visibility, and read-only tenant detail workspace with usage, settings, and suspension context.
+- [x] Isolated live acceptance covering tenant search, exact detail resolution, missing-tenant handling, protected page rendering, and test-tenant cleanup.
 - [ ] Plan changes and tenant suspension/reactivation with explicit reason and confirmation.
 - [ ] Administrative audit-log search and filtering.
 
 ### 2.7.8 Next Slice
-Build the platform tenant directory and tenant-detail workspace against the existing Module 2.5 control-plane APIs.
+Add guarded tenant plan changes and suspension/reactivation with required reasons, explicit confirmation, immediate state refresh, and audit verification.
 
 ---
 

@@ -81,6 +81,7 @@ async function main() {
   const sql = postgres(process.env.MIGRATION_DATABASE_URL, { max: 1 });
   const redis = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 1 });
   let adminId;
+  let tenantId;
   try {
     await clearPlatformAuthRateLimits(redis);
     const passwordHash = await bcrypt.hash(password, 12);
@@ -90,10 +91,18 @@ async function main() {
       RETURNING id
     `;
     adminId = rows[0].id;
+    const tenantRows = await sql`
+      INSERT INTO tenants (name, domain, vertical, plan_tier, monthly_message_quota, settings, custom_branding)
+      VALUES ('Platform Directory Acceptance', ${`platform-directory-${suffix}.example.test`}, 'services', 'pro', 10000, ${sql.json({ timezone: 'Asia/Colombo', locale: 'en-GB' })}, ${sql.json({})})
+      RETURNING id
+    `;
+    tenantId = tenantRows[0].id;
 
     const protectedBeforeLogin = await request('GET', '/platform', undefined, { redirect: 'manual' });
     assert.equal(protectedBeforeLogin.response.status, 307, 'Unauthenticated platform access was not redirected.');
     assert.equal(protectedBeforeLogin.response.headers.get('location'), '/platform/login', 'Unauthenticated platform access redirected to the wrong page.');
+    const protectedApiBeforeLogin = await request('GET', '/api/bff/platform/tenants');
+    assert.equal(protectedApiBeforeLogin.response.status, 401, 'Unauthenticated tenant-directory BFF access was accepted.');
 
     const login = await request('POST', '/api/bff/platform/auth/login', { email, password });
     assert.equal(login.response.status, 200, `Platform login failed: ${JSON.stringify(login.body)}`);
@@ -118,9 +127,27 @@ async function main() {
     assert.equal(session.response.status, 200, 'Platform session resolution failed.');
     assert.equal(session.body.admin.id, adminId, 'Platform session resolved the wrong administrator.');
 
+    const tenantList = await request('GET', `/api/bff/platform/tenants?search=${encodeURIComponent(`platform-directory-${suffix}`)}&page=1&limit=20`);
+    assert.equal(tenantList.response.status, 200, `Platform tenant search failed through the BFF: ${JSON.stringify(tenantList.body)}`);
+    assert.equal(tenantList.body.total, 1, 'Platform tenant search did not isolate the acceptance tenant.');
+    assert.equal(tenantList.body.tenants[0].id, tenantId, 'Platform tenant search returned the wrong tenant.');
+    assert.equal(tenantList.body.tenants[0].plan_tier, 'pro', 'Platform tenant search returned the wrong plan.');
+
+    const tenantDetail = await request('GET', `/api/bff/platform/tenants/${tenantId}`);
+    assert.equal(tenantDetail.response.status, 200, `Platform tenant detail failed through the BFF: ${JSON.stringify(tenantDetail.body)}`);
+    assert.equal(tenantDetail.body.tenant.domain, `platform-directory-${suffix}.example.test`, 'Platform tenant detail returned the wrong company.');
+    assert.equal(tenantDetail.body.tenant.settings.timezone, 'Asia/Colombo', 'Platform tenant detail omitted workspace settings.');
+    assert.equal(Number(tenantDetail.body.tenant.active_api_key_count), 0, 'Platform tenant detail returned the wrong API-key usage.');
+    const missingTenant = await request('GET', `/api/bff/platform/tenants/${crypto.randomUUID()}`);
+    assert.equal(missingTenant.response.status, 404, 'A missing tenant did not return 404 through the BFF.');
+
     const platformPage = await request('GET', '/platform');
     assert.equal(platformPage.response.status, 200, 'Authenticated platform page failed.');
     assert.match(platformPage.body, new RegExp(email), 'The protected platform page did not render the administrator identity.');
+    const tenantDirectoryPage = await request('GET', '/platform/tenants');
+    assert.equal(tenantDirectoryPage.response.status, 200, 'The protected tenant directory page failed.');
+    const tenantDetailPage = await request('GET', `/platform/tenants/${tenantId}`);
+    assert.equal(tenantDetailPage.response.status, 200, 'The protected tenant detail page failed.');
 
     const oldRefresh = cookies.get('ai_saas_platform_refresh');
     cookies.delete('ai_saas_platform_access');
@@ -141,8 +168,9 @@ async function main() {
     assert.equal(supportVerification.response.status, 403, 'A support-role account established a superadmin console session.');
     assert.equal([...cookies.keys()].some((name) => name.startsWith('ai_saas_platform_')), false, 'Rejected support access retained platform cookies.');
 
-    console.log('Dashboard platform-auth BFF acceptance verification passed.');
+    console.log('Dashboard platform-auth and read-only tenant-directory BFF acceptance verification passed.');
   } finally {
+    if (tenantId) await sql`DELETE FROM tenants WHERE id = ${tenantId}`.catch(() => undefined);
     if (adminId) await sql`DELETE FROM platform_admins WHERE id = ${adminId}`.catch(() => undefined);
     await sql.end();
     redis.disconnect();

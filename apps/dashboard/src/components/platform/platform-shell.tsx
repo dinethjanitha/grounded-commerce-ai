@@ -1,5 +1,6 @@
-import { Gauge, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
+import { PlatformNavigation } from './platform-navigation';
 import { PlatformLogoutButton } from './platform-logout-button';
 import type { PlatformProfile } from '@/lib/platform/types';
 
@@ -11,9 +12,7 @@ export function PlatformShell({ profile, children }: Readonly<{ profile: Platfor
           <span className="grid size-9 place-items-center rounded-md bg-primary text-primary-foreground"><ShieldCheck className="size-4.5" aria-hidden="true" /></span>
           <span><span className="block text-sm font-bold">AI SaaS</span><span className="block text-[0.6875rem] text-sidebar-muted-foreground">Control Plane</span></span>
         </Link>
-        <nav className="mt-8" aria-label="Platform navigation">
-          <Link href="/platform" aria-current="page" className="flex h-9 items-center gap-3 rounded-md bg-sidebar-accent px-3 text-xs font-semibold text-sidebar-accent-foreground"><Gauge className="size-4" aria-hidden="true" /> Overview</Link>
-        </nav>
+        <PlatformNavigation />
         <div className="mt-auto border-t border-sidebar-border pt-4">
           <p className="truncate px-2 text-xs font-semibold">{profile.admin.email}</p>
           <p className="mt-1 px-2 text-[0.625rem] uppercase text-sidebar-muted-foreground">Superadmin</p>
@@ -24,6 +23,7 @@ export function PlatformShell({ profile, children }: Readonly<{ profile: Platfor
           <div><p className="text-sm font-semibold">Platform Control Plane</p><p className="text-[0.6875rem] text-muted-foreground lg:hidden">{profile.admin.email}</p></div>
           <PlatformLogoutButton />
         </header>
+        <div className="border-b bg-surface px-3 py-2 lg:hidden"><PlatformNavigation mobile /></div>
         <main className="p-4 sm:p-6 lg:p-8">{children}</main>
       </div>
     </div>
