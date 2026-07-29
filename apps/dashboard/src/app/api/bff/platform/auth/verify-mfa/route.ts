@@ -18,7 +18,7 @@ export async function POST(request: Request) {
         method: 'POST', body: JSON.stringify({ refresh_token: tokens.refresh_token }), headers: forwardedRequestHeaders(request),
       }).catch(() => undefined);
       await clearPlatformCookies();
-      return Response.json({ error: 'Superadmin access is required.' }, { status: 403 });
+      return Response.json({ error: 'Platform administrator access is required.' }, { status: 403 });
     }
     await setPlatformAuthCookies(tokens, profile);
     return Response.json(profile);

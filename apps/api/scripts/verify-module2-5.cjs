@@ -35,8 +35,8 @@ async function verify() {
   let server;
 
   try {
-    const applied = await adminSql`SELECT name FROM schema_migrations WHERE name IN ('0003_tenant_control_plane.sql', '0004_platform_session_hardening.sql')`;
-    assert(applied.length === 2, 'Module 2.5 migrations are not fully applied.');
+    const applied = await adminSql`SELECT name FROM schema_migrations WHERE name IN ('0003_tenant_control_plane.sql', '0004_platform_session_hardening.sql', '0006_tenant_lifecycle_guards.sql')`;
+    assert(applied.length === 3, 'Module 2.5 migrations are not fully applied.');
     const platformHash = await bcrypt.hash(platformPassword, 12);
     const platformRows = await adminSql`
       INSERT INTO platform_admins (email, password_hash, full_name, role, mfa_secret)
@@ -156,8 +156,16 @@ async function verify() {
     const newOwnerLogin = await request('POST', '/api/v1/auth/login', { body: { email: memberEmail, password } });
     assert(newOwnerLogin.response.status === 200 && newOwnerLogin.body.user.role === 'owner', 'New owner could not authenticate with the owner role.');
 
+    const closeTenant = await request('POST', `/api/v1/platform/tenants/${tenantId}/status`, { headers: { Authorization: `Bearer ${platformAccess}` }, body: { status: 'closed', reason: 'Acceptance test terminal closure' } });
+    assert(closeTenant.response.status === 200 && closeTenant.body.tenant.status === 'closed', 'Tenant terminal closure failed.');
+    const reopenClosed = await request('POST', `/api/v1/platform/tenants/${tenantId}/status`, { headers: { Authorization: `Bearer ${platformAccess}` }, body: { status: 'active', reason: 'Forbidden tenant reopen' } });
+    assert(reopenClosed.response.status === 400, 'A closed tenant was reactivated.');
+    const replanClosed = await request('POST', `/api/v1/platform/tenants/${tenantId}/plan`, { headers: { Authorization: `Bearer ${platformAccess}` }, body: { plan_tier: 'starter', reason: 'Forbidden closed-tenant plan change' } });
+    assert(replanClosed.response.status === 400, 'A closed tenant plan was changed.');
+
     const audits = await request('GET', `/api/v1/platform/audit-logs?tenant_id=${tenantId}&limit=100`, { headers: { Authorization: `Bearer ${platformAccess}` } });
     assert(audits.response.status === 200 && audits.body.audit_logs.some((entry) => entry.action === 'tenant.suspended'), 'Platform audit log is missing suspension action.');
+    assert(audits.body.audit_logs.some((entry) => entry.action === 'tenant.closed'), 'Platform audit log is missing terminal closure action.');
     assert(audits.body.audit_logs.some((entry) => entry.action === 'member.updated'), 'Tenant audit log is missing member action.');
     assert(audits.body.audit_logs.some((entry) => entry.action === 'ownership.transferred'), 'Tenant audit log is missing ownership transfer.');
 
@@ -178,7 +186,10 @@ async function verify() {
     if (tenantIds.length || platformAdminId) {
       await adminSql`DELETE FROM audit_logs WHERE tenant_id = ANY(${tenantIds}) OR actor_id = ${platformAdminId || null}`.catch(() => undefined);
       for (const tenantId of tenantIds) await adminSql`DELETE FROM tenants WHERE id = ${tenantId}`.catch(() => undefined);
-      if (platformAdminId) await adminSql`DELETE FROM platform_admins WHERE id = ${platformAdminId}`.catch(() => undefined);
+      if (platformAdminId) await adminSql`
+        UPDATE platform_admins SET is_active = FALSE, auth_version = auth_version + 1
+        WHERE id = ${platformAdminId}
+      `.catch(() => undefined);
     }
     await clearRateLimits(redis).catch(() => undefined);
     if (server) await new Promise((resolve) => server.close(resolve));

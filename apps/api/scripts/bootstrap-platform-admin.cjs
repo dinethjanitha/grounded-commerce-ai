@@ -40,6 +40,7 @@ async function bootstrap() {
       await sql`
         UPDATE platform_admins SET password_hash = ${passwordHash}, full_name = ${fullName},
           mfa_secret = ${mfaSecret}, is_active = TRUE, auth_version = auth_version + 1,
+          mfa_reset_required = FALSE,
           updated_at = CURRENT_TIMESTAMP WHERE id = ${existing[0].id}
       `;
       console.log(`Updated platform administrator ${email}.`);

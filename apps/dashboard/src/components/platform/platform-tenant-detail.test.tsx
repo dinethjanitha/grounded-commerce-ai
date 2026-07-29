@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { beforeEach, vi } from 'vitest';
-import { getPlatformTenant, type PlatformTenantDetail } from '@/lib/platform/client';
+import { getPlatformTenant, getPlatformTenantAuditLogs, type PlatformTenantDetail } from '@/lib/platform/client';
 import { PlatformTenantDetailWorkspace } from './platform-tenant-detail';
 
 vi.mock('@/lib/platform/client', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/lib/platform/client')>();
-  return { ...original, getPlatformTenant: vi.fn() };
+  return { ...original, getPlatformTenant: vi.fn(), getPlatformTenantAuditLogs: vi.fn(), changePlatformTenantPlan: vi.fn(), changePlatformTenantStatus: vi.fn() };
 });
 
 const tenant: PlatformTenantDetail = {
@@ -18,7 +18,7 @@ const tenant: PlatformTenantDetail = {
 };
 
 describe('PlatformTenantDetailWorkspace', () => {
-  beforeEach(() => { vi.clearAllMocks(); vi.mocked(getPlatformTenant).mockResolvedValue(tenant); });
+  beforeEach(() => { vi.clearAllMocks(); vi.mocked(getPlatformTenant).mockResolvedValue(tenant); vi.mocked(getPlatformTenantAuditLogs).mockResolvedValue({ audit_logs: [], page: 1, limit: 10, total: 0 }); });
 
   it('renders tenant identity, usage, settings, and suspension context', async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

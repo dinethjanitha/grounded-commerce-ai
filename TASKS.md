@@ -11,7 +11,7 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Module 2: Authentication, Tenant Registry & Security API** (6/6 Tasks Completed - ✅ COMPLETED)
 - [x] **Module 2.5: Tenant Control Plane & Platform Administration** (7/7 Tasks Completed - ✅ COMPLETED)
 - [x] **Module 2.6: Account Security, Recovery & User MFA** (6/6 Tasks Completed - ✅ COMPLETED)
-- [ ] **Module 2.7: Incremental Dashboard & API Testing UI** (4/5 Parts Completed)
+- [x] **Module 2.7: Incremental Dashboard & API Testing UI** (5/5 Parts Completed - COMPLETED)
 - [ ] **Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking** (0/5 Tasks Completed)
 - [ ] **Module 4: High-Accuracy RAG Engine, Sales Prompts & Cost Metering** (0/5 Tasks Completed)
 - [ ] **Module 5: Embeddable Web Sales Widget (Shadow DOM SDK)** (0/5 Tasks Completed)
@@ -49,11 +49,11 @@ This file is the **permanent task tracking document** for the project. Tasks are
 ## 📌 Module 2.5: Tenant Control Plane & Platform Administration
 *Status*: ✅ **COMPLETED**
 
-- [x] **Task 2.5.1**: Add tenant lifecycle, plan entitlement, invitation, platform-admin, session, and audit-log schema through immutable migrations `0003_tenant_control_plane.sql` and `0004_platform_session_hardening.sql`.
+- [x] **Task 2.5.1**: Add tenant lifecycle, plan entitlement, invitation, platform-admin, session, and audit-log schema through immutable migrations `0003`, `0004`, `0006`, `0007`, and `0008`.
 - [x] **Task 2.5.2**: Enforce live tenant status, user status, role, plan, and authorization-version checks for JWT, refresh-token, and API-key authentication.
 - [x] **Task 2.5.3**: Implement tenant profile, settings, entitlement usage, paginated member, and invitation-management APIs.
 - [x] **Task 2.5.4**: Implement owner/admin/agent/viewer authorization, final-owner protection, atomic ownership transfer, deactivation, and immediate session revocation.
-- [x] **Task 2.5.5**: Implement isolated platform-superadmin authentication with mandatory TOTP MFA, separate JWTs, refresh rotation, logout, and CLI-only bootstrap.
+- [x] **Task 2.5.5**: Implement isolated platform authentication with mandatory TOTP MFA, separate JWTs, refresh rotation, logout, CLI bootstrap for first/recovery root access, and invitation-based staff enrollment.
 - [x] **Task 2.5.6**: Implement platform tenant search/detail, plan changes, suspension/reactivation, API-key/session blocking, and administrative audit-log access.
 - [x] **Task 2.5.7**: Add forced RLS for invitations/audit logs and cumulative live acceptance tests.
 - [x] *Verification*: `npm run verify:module2.5` passes Modules 1 and 2 plus tenant CRUD, entitlements, invitations, member controls, ownership transfer, MFA platform administration, suspension/recovery, audit logging, and database-level cross-tenant isolation.
@@ -74,13 +74,13 @@ This file is the **permanent task tracking document** for the project. Tasks are
 ---
 
 ## Module 2.7: Incremental Dashboard & API Testing UI
-*Status*: IN PROGRESS (Parts 1, 2, 3, and 4 completed)
+*Status*: COMPLETED (Parts 1 through 5 completed)
 
 - [x] **Part 1 - Frontend foundation**: Upgrade the dashboard to Next.js 16.2.12 and React 19, configure Tailwind CSS 4, Axios, TanStack Query, forms, validation, UI utilities, charts, notifications, unit tests, accessibility/E2E tooling, and a browser-safe shared-package entry point.
 - [x] **Part 2 - Design system and layouts**: Build reusable application/auth layouts, navigation, responsive shell, light/dark theme tokens, and core UI primitives.
 - [x] **Part 3 - Authentication and account security UI**: Registration, password login, Google credential exchange, verification, recovery, MFA login/setup/disable, protected sessions, password changes, and security-event screens are implemented and provider-tested.
 - [x] **Part 4 - Tenant administration UI**: Company settings, entitlements, members, invitations, ownership, and API-key management are complete.
-- [ ] **Part 5 - Platform administration UI**: Superadmin authentication, protected shell, tenant directory, and tenant details are complete; lifecycle/plan controls and audit-log screens remain.
+- [x] **Part 5 - Platform administration UI**: Role-aware platform authentication, tenant operations, superadmin-only staff UMS, protected enrollment/MFA recovery, and the full searchable audit workspace are complete.
 - [x] *Part 1 verification*: `npm run verify:module2.7:part1` passes TypeScript, ESLint, Vitest, and the Next.js production build.
 - [x] *Part 2 verification*: `npm run verify:module2.7:part2` passes typed-route generation, TypeScript, ESLint, component interaction tests, and the optimized Next.js production build for `/dashboard` and `/login`.
 - [x] *Part 3 code verification*: `npm run verify:module2.7:part3:code` passes shared/API type safety, 11 dashboard tests, lint, and the production build with all authentication and account-security BFF routes.
@@ -89,8 +89,11 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] *Part 4 company slice*: Role-aware company profile/settings and entitlement usage UI, secure BFF routes, signed profile-cookie refresh, 14 dashboard tests, production build, and isolated live tenant acceptance pass.
 - [x] *Part 4 team slice*: Member search/pagination, role and lifecycle controls, invitation create/resend/revoke/accept, atomic ownership transfer, browser-safe invitation responses, API authorization hardening, production build, and isolated live acceptance pass.
 - [x] *Part 4 API-key slice*: Owner/admin API-key inventory, permission-scoped creation, one-time secret handling, prefix-only storage display, revocation confirmation, 20 dashboard tests, production build, direct API authentication acceptance, revoked-key rejection, and Module 2.5 regression pass.
-- [x] *Part 5 authentication slice*: Separate platform cookies and refresh rotation, mandatory TOTP MFA, superadmin-only console access, protected layout, logout, 22 dashboard tests, production build, isolated live BFF acceptance, support-role rejection, and Module 2.5 regression pass.
+- [x] *Part 5 authentication slice*: Separate platform cookies and refresh rotation, mandatory TOTP MFA, role-aware console access, protected layout, logout, live BFF acceptance, and Module 2.5 regression pass.
 - [x] *Part 5 tenant-directory slice*: Searchable/paginated tenant inventory, operational status and usage fields, read-only tenant details, suspension context, protected BFF routes, 25 dashboard tests, production build, isolated live tenant search/detail/404 acceptance, and Module 2.5 regression pass.
+- [x] *Part 5 tenant-lifecycle slice*: Reason-required plan and status controls, domain-confirmed terminal closure, immutable database guards, tenant-scoped recent audit activity, 28 dashboard tests, production build, live JWT/refresh/API-key invalidation and recovery acceptance, closed-tenant bypass rejection, and Module 2.5 regression pass.
+- [x] *Part 5 platform-staff UMS slice*: Superadmin-only staff inventory/invitations, superadmin/admin/support roles, single-use activation, password and TOTP enrollment, role/status changes, protected MFA recovery, immediate session invalidation, final-superadmin/self-action guards, immutable accounts, durable email delivery records, and live authorization/audit acceptance.
+- [x] *Part 5 audit workspace slice*: Server-side tenant/actor/action/text filtering, pagination, resolved actor and tenant context, reason/request metadata, before/after state inspection, role-aware navigation, component coverage, live BFF acceptance, and production build.
 - [ ] *Known upstream dependency risk*: Next.js 16.2.12 currently embeds advisory-affected PostCSS 8.4.31 and Sharp 0.34.5. Do not run `npm audit fix --force`; npm proposes an unsafe downgrade to Next.js 9. Recheck when a patched stable Next.js release is available, and do not process untrusted CSS or enable unnecessary image transformations in the meantime.
 
 ---

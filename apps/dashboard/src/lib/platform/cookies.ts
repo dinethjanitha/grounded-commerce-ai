@@ -22,8 +22,8 @@ function decodeJwtPayload(token: string) {
 
 export function platformProfileFromToken(token: string): PlatformProfile | null {
   const payload = decodeJwtPayload(token);
-  if (!payload || typeof payload.platformAdminId !== 'string' || typeof payload.email !== 'string' || payload.role !== 'superadmin') return null;
-  return { admin: { id: payload.platformAdminId, email: payload.email, role: 'superadmin' } };
+  if (!payload || typeof payload.platformAdminId !== 'string' || typeof payload.email !== 'string' || !['superadmin', 'admin', 'support'].includes(String(payload.role))) return null;
+  return { admin: { id: payload.platformAdminId, email: payload.email, role: payload.role as PlatformProfile['admin']['role'] } };
 }
 
 function encodeProfile(profile: PlatformProfile, refreshToken: string) {
@@ -40,7 +40,7 @@ function decodeProfile(value: string, refreshToken: string): PlatformProfile | n
     const supplied = Buffer.from(suppliedSignature, 'base64url');
     if (expected.length !== supplied.length || !crypto.timingSafeEqual(expected, supplied)) return null;
     const profile = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as PlatformProfile;
-    return profile.admin?.role === 'superadmin' ? profile : null;
+    return ['superadmin', 'admin', 'support'].includes(profile.admin?.role) ? profile : null;
   } catch {
     return null;
   }

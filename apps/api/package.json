@@ -12,6 +12,7 @@
     "module2:verify": "npm run build && node scripts/verify-module2.cjs",
     "module2.5:verify": "npm run build && node scripts/verify-module2-5.cjs",
     "module2.6:verify": "npm run build && node scripts/verify-module2-6.cjs",
+    "platform-ums:verify": "npm run build && node scripts/verify-platform-ums.cjs",
     "platform-admin:bootstrap": "node scripts/bootstrap-platform-admin.cjs"
   },
   "dependencies": {

@@ -2,7 +2,7 @@ export interface PlatformProfile {
   admin: {
     id: string;
     email: string;
-    role: 'superadmin';
+    role: 'superadmin' | 'admin' | 'support';
   };
 }
 

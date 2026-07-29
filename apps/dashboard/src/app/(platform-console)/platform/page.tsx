@@ -5,14 +5,13 @@ import { getPlatformProfile } from '@/lib/platform/cookies';
 
 export const metadata = { title: 'Platform control plane' };
 
-const states = [
-  { icon: ShieldCheck, label: 'Session', value: 'Active', tone: 'bg-success-soft text-success' },
-  { icon: KeyRound, label: 'MFA policy', value: 'Required', tone: 'bg-warning-soft text-warning' },
-  { icon: UserRoundCheck, label: 'Access role', value: 'Superadmin', tone: 'bg-primary-soft text-primary' },
-];
-
 export default async function PlatformOverviewPage() {
   const profile = await getPlatformProfile();
+  const states = [
+    { icon: ShieldCheck, label: 'Session', value: 'Active', tone: 'bg-success-soft text-success' },
+    { icon: KeyRound, label: 'MFA policy', value: 'Required', tone: 'bg-warning-soft text-warning' },
+    { icon: UserRoundCheck, label: 'Access role', value: profile?.admin.role || 'Unknown', tone: 'bg-primary-soft text-primary' },
+  ];
   return (
     <div className="space-y-6">
       <PageHeader eyebrow="Platform operations" title="Control plane" description="Administrative access is active for this session." />

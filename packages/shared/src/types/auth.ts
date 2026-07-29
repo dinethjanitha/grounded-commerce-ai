@@ -127,6 +127,51 @@ export const platformTenantPlanSchema = z.object({
 });
 export type PlatformTenantPlanDto = z.infer<typeof platformTenantPlanSchema>;
 
+export const platformAdminRoleSchema = z.enum(['superadmin', 'admin', 'support']);
+export type PlatformAdminRole = z.infer<typeof platformAdminRoleSchema>;
+
+export const platformAdminIdSchema = z.string().uuid('Platform administrator ID must be a valid UUID');
+export const platformAdminInvitationIdSchema = z.string().uuid('Platform invitation ID must be a valid UUID');
+
+export const createPlatformAdminInvitationSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+  full_name: z.string().trim().min(2).max(255),
+  role: platformAdminRoleSchema,
+  expires_in_hours: z.number().int().min(1).max(168).default(72),
+});
+export type CreatePlatformAdminInvitationDto = z.infer<typeof createPlatformAdminInvitationSchema>;
+
+export const updatePlatformAdminSchema = z.object({
+  role: platformAdminRoleSchema.optional(),
+  is_active: z.boolean().optional(),
+  reason: z.string().trim().min(3).max(1000),
+}).refine((value) => value.role !== undefined || value.is_active !== undefined, 'A role or status change is required');
+export type UpdatePlatformAdminDto = z.infer<typeof updatePlatformAdminSchema>;
+
+export const platformAdminReasonSchema = z.object({
+  reason: z.string().trim().min(3).max(1000),
+});
+
+export const acceptPlatformAdminInvitationSchema = z.object({
+  token: z.string().min(32),
+  password: z.string().min(16).regex(/[A-Za-z]/).regex(/[0-9]/),
+  code: z.string().regex(/^\d{6}$/),
+});
+export type AcceptPlatformAdminInvitationDto = z.infer<typeof acceptPlatformAdminInvitationSchema>;
+
+export const completePlatformAdminMfaResetSchema = z.object({
+  token: z.string().min(32),
+  code: z.string().regex(/^\d{6}$/),
+});
+export type CompletePlatformAdminMfaResetDto = z.infer<typeof completePlatformAdminMfaResetSchema>;
+
+export const platformAuditQuerySchema = paginationSchema.extend({
+  tenant_id: z.preprocess((value) => value === '' ? undefined : value, z.string().uuid().optional()),
+  actor_type: z.preprocess((value) => value === '' ? undefined : value, z.enum(['tenant_user', 'platform_admin', 'system']).optional()),
+  action: z.string().trim().max(100).default(''),
+});
+export type PlatformAuditQueryDto = z.infer<typeof platformAuditQuerySchema>;
+
 export const tokenVerificationSchema = z.object({ token: z.string().min(32) });
 export const forgotPasswordSchema = z.object({ email: z.string().trim().toLowerCase().email() });
 export const resetPasswordSchema = z.object({
@@ -176,7 +221,7 @@ export interface ApiKeyContext {
 export interface PlatformJwtPayload {
   platformAdminId: string;
   email: string;
-  role: string;
+  role: PlatformAdminRole;
   authVersion: number;
   tokenType: 'platform_access' | 'platform_refresh' | 'mfa_challenge';
   jti: string;

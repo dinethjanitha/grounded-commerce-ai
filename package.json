@@ -38,6 +38,9 @@
     "module2.7:part4:api-keys:bff": "npm run test:api-keys-live --workspace=apps/dashboard",
     "module2.7:part5:auth:bff": "npm run test:platform-auth-live --workspace=apps/dashboard",
     "module2.7:part5:tenants:bff": "npm run test:platform-tenants-live --workspace=apps/dashboard",
+    "module2.7:part5:lifecycle:bff": "npm run test:platform-lifecycle-live --workspace=apps/dashboard",
+    "module2.7:part5:ums": "npm run platform-ums:verify --workspace=apps/api",
+    "verify:module2.7:part5": "npm run build --workspace=packages/shared && npm run typecheck --workspace=apps/api && npm run dashboard:verify && npm run module2.7:part5:ums",
     "verify:module2.7:part3": "npm run verify:module2.6 && npm run verify:module2.7:part3:code && npm run module2.7:part3:bff",
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present"

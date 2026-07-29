@@ -128,7 +128,7 @@ Provide the production control plane required before tenant-owned documents are 
 ### 2.5.4 API Groups
 * Tenant management: `/api/v1/tenant`, `/api/v1/tenant/entitlements`, `/api/v1/tenant/members`, and `/api/v1/tenant/invitations`.
 * Platform administration: `/api/v1/platform/auth/*`, `/api/v1/platform/tenants/*`, and `/api/v1/platform/audit-logs`.
-* Platform administrators are created or rotated only through `npm run platform-admin:bootstrap -- --email=... --name=...`, with `PLATFORM_ADMIN_PASSWORD` supplied from a trusted secret source.
+* Use `npm run platform-admin:bootstrap -- --email=... --name=...` only for first/recovery root access, with `PLATFORM_ADMIN_PASSWORD` supplied from a trusted secret source. Additional platform staff are enrolled through superadmin-issued single-use invitations.
 
 ---
 
@@ -206,16 +206,19 @@ The vulnerable UUID chain was removed by upgrading `google-auth-library` to 10.9
 - [x] API-key acceptance covering BFF creation/listing/revocation, raw-secret non-exposure after creation, direct API authentication, revoked-key rejection, production build, and Module 2.5 regression.
 
 ### 2.7.7 Part 5 Platform Administration
-- [x] Isolated platform login, mandatory TOTP MFA, superadmin-only profile establishment, and logout.
+- [x] Isolated platform login, mandatory TOTP MFA, role-aware platform identity establishment, and logout.
 - [x] Dedicated HttpOnly platform cookies, signed display profile, refresh rotation, protected layout, and complete tenant-session separation.
-- [x] Live acceptance covering challenge/token non-exposure, invalid MFA rejection, protected routing, refresh rotation, logout cleanup, support-role denial, and isolated test-admin cleanup.
+- [x] Live acceptance covering challenge/token non-exposure, invalid MFA rejection, protected routing, refresh rotation, logout cleanup, and superadmin/admin/support authorization boundaries.
 - [x] Tenant search, pagination, status/plan visibility, and read-only tenant detail workspace with usage, settings, and suspension context.
 - [x] Isolated live acceptance covering tenant search, exact detail resolution, missing-tenant handling, protected page rendering, and test-tenant cleanup.
-- [ ] Plan changes and tenant suspension/reactivation with explicit reason and confirmation.
-- [ ] Administrative audit-log search and filtering.
+- [x] Reason-required plan changes, suspension/reactivation, domain-confirmed terminal closure, immediate state refresh, and tenant-scoped recent audit activity.
+- [x] Immutable terminal-state database guards preventing closed-tenant reactivation, closed-tenant plan changes, and no-op authorization-version churn.
+- [x] Live lifecycle acceptance covering JWT/refresh invalidation, login blocking, API-key revocation, safe reactivation, terminal closure, direct bypass rejection, audit reasons, and isolated cleanup.
+- [x] Superadmin-only platform staff UMS with single-use invitations, password setup, mandatory MFA enrollment, role/status controls, protected MFA recovery, immediate session invalidation, self-action safeguards, final-superadmin protection, and no hard deletion.
+- [x] Administrative audit-log workspace with tenant lookup, server-side actor/action/text filtering, pagination, resolved actor/tenant context, reasons, request metadata, and before/after state inspection.
 
 ### 2.7.8 Next Slice
-Add guarded tenant plan changes and suspension/reactivation with required reasons, explicit confirmation, immediate state refresh, and audit verification.
+Module 2.7 is complete. Proceed to Module 3 knowledge ingestion while continuing to use the dashboard for incremental API acceptance.
 
 ---
 
@@ -318,7 +321,7 @@ Build the real-time WebSocket infrastructure enabling human agents to monitor li
 
 ## 📌 Module 8: Business Admin Dashboard (Next.js 16+)
 
-**Status: IN PROGRESS** — the shared frontend foundation and authentication, account-security, and tenant-administration screens are complete through Module 2.7 Part 4; later product feature screens remain pending.
+**Status: IN PROGRESS** — the shared frontend foundation plus authentication, account security, tenant administration, and platform administration screens are complete through Module 2.7 Part 5; later product feature screens remain pending.
 
 ### 8.1 Development Goals
 Build the complete Next.js admin dashboard where business owners manage knowledge files, customize widget styles, review chat logs, view leads, and monitor API usage costs.
