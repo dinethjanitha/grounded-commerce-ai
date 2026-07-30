@@ -2,7 +2,8 @@ import { Request, Response, Router } from 'express';
 import {
   acceptPlatformAdminInvitationSchema, completePlatformAdminMfaResetSchema,
   createPlatformAdminInvitationSchema, paginationSchema, platformAdminIdSchema, platformAuditQuerySchema,
-  platformAdminInvitationIdSchema, platformAdminReasonSchema, platformLoginSchema,
+  platformAdminInvitationIdSchema, platformAdminReasonSchema, platformChangePasswordSchema,
+  platformForgotPasswordSchema, platformLoginSchema, platformResetPasswordSchema, platformSessionIdSchema,
   platformMfaSchema, platformTenantPlanSchema, platformTenantStatusSchema,
   refreshTokenSchema, tenantIdSchema, tokenVerificationSchema, updatePlatformAdminSchema,
 } from '@ai-saas/shared';
@@ -12,17 +13,17 @@ import { PlatformService } from './platform.service.js';
 
 export const platformRouter = Router();
 function fail(res: Response, error: unknown, status = 400) { res.status(status).json({ error: (error as Error).message || 'Platform operation failed.' }); }
-function context(req: PlatformRequest) { return { adminId: req.platformAdmin!.platformAdminId, ipAddress: req.ip, requestId: String(req.header('X-Request-ID') || '') }; }
-function publicContext(req: Request) { return { ipAddress: req.ip, requestId: String(req.header('X-Request-ID') || '') }; }
+function context(req: PlatformRequest) { return { adminId: req.platformAdmin!.platformAdminId, ipAddress: req.ip, userAgent: req.header('User-Agent'), requestId: String(req.header('X-Request-ID') || '') }; }
+function publicContext(req: Request) { return { ipAddress: req.ip, userAgent: req.header('User-Agent'), requestId: String(req.header('X-Request-ID') || '') }; }
 
 platformRouter.post('/auth/login', platformAuthRateLimiter, async (req: Request, res: Response) => {
-  try { res.json(await PlatformService.login(platformLoginSchema.parse(req.body))); } catch (error) { fail(res, error, 401); }
+  try { res.json(await PlatformService.login(platformLoginSchema.parse(req.body), publicContext(req))); } catch (error) { fail(res, error, 401); }
 });
 platformRouter.post('/auth/verify-mfa', platformAuthRateLimiter, async (req: Request, res: Response) => {
-  try { const dto = platformMfaSchema.parse(req.body); res.json(await PlatformService.verifyMfa(dto.challenge_token, dto.code)); } catch (error) { fail(res, error, 401); }
+  try { const dto = platformMfaSchema.parse(req.body); res.json(await PlatformService.verifyMfa(dto.challenge_token, dto.code, publicContext(req))); } catch (error) { fail(res, error, 401); }
 });
 platformRouter.post('/auth/refresh', platformAuthRateLimiter, async (req: Request, res: Response) => {
-  try { const dto = refreshTokenSchema.parse(req.body); res.json(await PlatformService.refresh(dto.refresh_token)); } catch (error) { fail(res, error, 401); }
+  try { const dto = refreshTokenSchema.parse(req.body); res.json(await PlatformService.refresh(dto.refresh_token, publicContext(req))); } catch (error) { fail(res, error, 401); }
 });
 platformRouter.post('/auth/logout', platformAuthRateLimiter, async (req: Request, res: Response) => {
   try { const dto = refreshTokenSchema.parse(req.body); await PlatformService.logout(dto.refresh_token); res.status(204).send(); } catch (error) { fail(res, error, 401); }
@@ -39,8 +40,32 @@ platformRouter.get('/auth/mfa-reset', platformAuthRateLimiter, async (req: Reque
 platformRouter.post('/auth/mfa-reset', platformAuthRateLimiter, async (req: Request, res: Response) => {
   try { res.json({ admin: await PlatformService.completeAdministratorMfaReset(completePlatformAdminMfaResetSchema.parse(req.body), publicContext(req)) }); } catch (error) { fail(res, error); }
 });
+platformRouter.post('/auth/forgot-password', platformAuthRateLimiter, async (req: Request, res: Response) => {
+  try { res.status(202).json(await PlatformService.forgotPassword(platformForgotPasswordSchema.parse(req.body).email, publicContext(req))); } catch (error) { fail(res, error); }
+});
+platformRouter.post('/auth/reset-password', platformAuthRateLimiter, async (req: Request, res: Response) => {
+  try { const dto = platformResetPasswordSchema.parse(req.body); await PlatformService.resetPassword(dto.token, dto.password, publicContext(req)); res.status(204).send(); } catch (error) { fail(res, error); }
+});
 
 platformRouter.use(authenticatePlatformAdmin);
+platformRouter.get('/security/profile', async (req: PlatformRequest, res: Response) => {
+  try { res.json(await PlatformService.getSecurityProfile(req.platformAdmin!.platformAdminId)); } catch (error) { fail(res, error, 404); }
+});
+platformRouter.post('/security/change-password', async (req: PlatformRequest, res: Response) => {
+  try { const dto = platformChangePasswordSchema.parse(req.body); await PlatformService.changePassword(req.platformAdmin!.platformAdminId, dto.current_password, dto.new_password, publicContext(req)); res.status(204).send(); } catch (error) { fail(res, error); }
+});
+platformRouter.get('/security/sessions', async (req: PlatformRequest, res: Response) => {
+  try { res.json({ sessions: await PlatformService.listSessions(req.platformAdmin!.platformAdminId) }); } catch (error) { fail(res, error); }
+});
+platformRouter.delete('/security/sessions/:sessionId', async (req: PlatformRequest, res: Response) => {
+  try { res.json({ session: await PlatformService.revokeSession(req.platformAdmin!.platformAdminId, platformSessionIdSchema.parse(req.params.sessionId), publicContext(req)) }); } catch (error) { fail(res, error, 404); }
+});
+platformRouter.post('/security/logout-all', async (req: PlatformRequest, res: Response) => {
+  try { await PlatformService.logoutAllSessions(req.platformAdmin!.platformAdminId, publicContext(req)); res.status(204).send(); } catch (error) { fail(res, error); }
+});
+platformRouter.get('/security/events', async (req: PlatformRequest, res: Response) => {
+  try { res.json({ events: await PlatformService.listSecurityEvents(req.platformAdmin!.platformAdminId) }); } catch (error) { fail(res, error); }
+});
 platformRouter.get('/tenants', requirePlatformRole('superadmin', 'admin', 'support'), async (req: PlatformRequest, res: Response) => {
   try { res.json(await PlatformService.listTenants(req.platformAdmin!.platformAdminId, paginationSchema.parse(req.query))); } catch (error) { fail(res, error); }
 });

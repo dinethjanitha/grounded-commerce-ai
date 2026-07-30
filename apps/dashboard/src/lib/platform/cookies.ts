@@ -7,10 +7,18 @@ export const platformCookieNames = {
   refresh: 'ai_saas_platform_refresh',
   profile: 'ai_saas_platform_profile',
   mfaChallenge: 'ai_saas_platform_mfa_challenge',
+  csrf: 'ai_saas_platform_csrf',
 } as const;
 
 const secure = process.env.NODE_ENV === 'production';
 const baseOptions = { httpOnly: true, secure, sameSite: 'strict' as const, path: '/' };
+const csrfOptions = { httpOnly: false, secure, sameSite: 'strict' as const, path: '/' };
+
+function ensureCsrfCookie(store: Awaited<ReturnType<typeof cookies>>) {
+  if (!store.get(platformCookieNames.csrf)?.value) {
+    store.set(platformCookieNames.csrf, crypto.randomBytes(32).toString('base64url'), { ...csrfOptions, maxAge: 24 * 60 * 60 });
+  }
+}
 
 function decodeJwtPayload(token: string) {
   try {
@@ -51,6 +59,7 @@ export async function setPlatformAuthCookies(tokens: PlatformTokenPair, profile:
   store.set(platformCookieNames.access, tokens.access_token, { ...baseOptions, maxAge: 15 * 60 });
   store.set(platformCookieNames.refresh, tokens.refresh_token, { ...baseOptions, maxAge: 7 * 24 * 60 * 60 });
   store.set(platformCookieNames.profile, encodeProfile(profile, tokens.refresh_token), { ...baseOptions, maxAge: 7 * 24 * 60 * 60 });
+  ensureCsrfCookie(store);
   store.delete(platformCookieNames.mfaChallenge);
 }
 
@@ -62,6 +71,7 @@ export async function rotatePlatformTokenCookies(tokens: PlatformTokenPair) {
   store.set(platformCookieNames.access, tokens.access_token, { ...baseOptions, maxAge: 15 * 60 });
   store.set(platformCookieNames.refresh, tokens.refresh_token, { ...baseOptions, maxAge: 7 * 24 * 60 * 60 });
   if (profile) store.set(platformCookieNames.profile, encodeProfile(profile, tokens.refresh_token), { ...baseOptions, maxAge: 7 * 24 * 60 * 60 });
+  ensureCsrfCookie(store);
 }
 
 export async function setPlatformMfaChallengeCookie(challengeToken: string) {
@@ -79,6 +89,13 @@ export async function getPlatformAccessToken() {
 
 export async function getPlatformRefreshToken() {
   return (await cookies()).get(platformCookieNames.refresh)?.value;
+}
+
+export async function getPlatformRefreshSessionJti() {
+  const token = await getPlatformRefreshToken();
+  if (!token) return null;
+  const payload = decodeJwtPayload(token);
+  return typeof payload?.jti === 'string' ? payload.jti : null;
 }
 
 export async function getPlatformMfaChallengeToken() {

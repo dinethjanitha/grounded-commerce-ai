@@ -261,7 +261,10 @@ async function verifyModule2() {
 
     console.log('Module 2 authentication and security verification passed.');
   } finally {
-    if (tenantId) await adminSql`DELETE FROM tenants WHERE id = ${tenantId}`;
+    if (tenantId) await adminSql.begin(async (sql) => {
+      await sql`SELECT set_config('app.security_record_maintenance', 'on', true)`;
+      await sql`DELETE FROM tenants WHERE id = ${tenantId}`;
+    });
     await clearRateLimits(redis).catch(() => undefined);
     if (server) await new Promise((resolve) => server.close(resolve));
     await Promise.all([

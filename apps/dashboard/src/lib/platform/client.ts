@@ -2,7 +2,8 @@ import { dashboardApi } from '@/lib/api/axios-client';
 import type {
   PlatformActivationValues, PlatformAdministratorChangeValues, PlatformAdministratorInvitationValues,
   PlatformLoginFormValues, PlatformMfaFormValues, PlatformMfaRecoveryValues,
-  PlatformPlanChangeValues, PlatformStatusChangeValues,
+  PlatformChangePasswordValues, PlatformPasswordRecoveryRequestValues, PlatformPlanChangeValues,
+  PlatformResetPasswordValues, PlatformStatusChangeValues,
 } from './schemas';
 import type { PlatformProfile } from './types';
 
@@ -97,6 +98,37 @@ export interface PlatformEnrollmentContext {
   expires_at: string;
 }
 
+export interface PlatformSecurityProfile {
+  password_changed_at: string | null;
+  failed_login_attempts: number;
+  locked_until: string | null;
+  mfa_required: true;
+  mfa_reset_required: boolean;
+}
+
+export interface PlatformSession {
+  id: string;
+  is_current: boolean;
+  created_at: string;
+  last_used_at: string | null;
+  expires_at: string;
+  revoked_at: string | null;
+  ip_address: string | null;
+  user_agent: string | null;
+  device_name: string | null;
+}
+
+export interface PlatformSecurityEvent {
+  id: string;
+  event_type: string;
+  success: boolean;
+  ip_address: string | null;
+  user_agent: string | null;
+  request_id: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
 export async function platformLogin(values: PlatformLoginFormValues) {
   return (await dashboardApi.post<{ mfa_required: true }>('/platform/auth/login', values)).data;
 }
@@ -189,4 +221,36 @@ export async function getPlatformMfaRecovery(token: string) {
 
 export async function completePlatformMfaRecovery(token: string, values: PlatformMfaRecoveryValues) {
   return (await dashboardApi.post<{ admin: PlatformAdministrator }>('/platform/auth/mfa-reset', { token, code: values.code })).data.admin;
+}
+
+export async function requestPlatformPasswordReset(values: PlatformPasswordRecoveryRequestValues) {
+  return (await dashboardApi.post<{ accepted: true; reset_token?: string }>('/platform/auth/forgot-password', values)).data;
+}
+
+export async function resetPlatformPassword(token: string, values: PlatformResetPasswordValues) {
+  await dashboardApi.post('/platform/auth/reset-password', { token, password: values.password });
+}
+
+export async function getPlatformSecurityProfile() {
+  return (await dashboardApi.get<PlatformSecurityProfile>('/platform/security/profile')).data;
+}
+
+export async function changePlatformPassword(values: PlatformChangePasswordValues) {
+  await dashboardApi.post('/platform/security/change-password', { current_password: values.current_password, new_password: values.new_password });
+}
+
+export async function getPlatformSessions() {
+  return (await dashboardApi.get<{ sessions: PlatformSession[] }>('/platform/security/sessions')).data.sessions;
+}
+
+export async function revokePlatformSession(sessionId: string) {
+  return (await dashboardApi.delete<{ current_session_revoked: boolean }>(`/platform/security/sessions/${encodeURIComponent(sessionId)}`)).data;
+}
+
+export async function logoutAllPlatformSessions() {
+  await dashboardApi.post('/platform/security/logout-all');
+}
+
+export async function getPlatformSecurityEvents() {
+  return (await dashboardApi.get<{ events: PlatformSecurityEvent[] }>('/platform/security/events')).data.events;
 }

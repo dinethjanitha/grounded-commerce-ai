@@ -23,6 +23,15 @@ function quoteLiteral(value) {
   return `'${String(value).replace(/'/g, "''")}'`;
 }
 
+function encryptedSecret(value, encryptionKey) {
+  if (!value || value.split('.').length === 3) return value;
+  const key = crypto.createHash('sha256').update(encryptionKey).digest();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+  return `${iv.toString('base64url')}.${cipher.getAuthTag().toString('base64url')}.${encrypted.toString('base64url')}`;
+}
+
 async function migrate() {
   const migrationDatabaseUrl = requireEnvironment('MIGRATION_DATABASE_URL');
   const applicationDatabaseUrl = new URL(requireEnvironment('DATABASE_URL'));
@@ -39,6 +48,14 @@ async function migrate() {
 
   if (applicationRole.toLowerCase() === 'postgres') {
     throw new Error('The application database role must not be the postgres superuser.');
+  }
+
+  if (process.env.NODE_ENV === 'production' && !process.env.MFA_ENCRYPTION_KEY) {
+    throw new Error('MFA_ENCRYPTION_KEY is required for production migrations.');
+  }
+  const encryptionKey = process.env.MFA_ENCRYPTION_KEY || process.env.JWT_SECRET;
+  if (!encryptionKey || encryptionKey.length < 32) {
+    throw new Error('MFA_ENCRYPTION_KEY or JWT_SECRET with at least 32 characters is required to encrypt platform secrets.');
   }
 
   const adminSql = postgres(migrationDatabaseUrl, { max: 1 });
@@ -109,6 +126,22 @@ async function migrate() {
     }
 
     await adminSql.begin(async (sql) => {
+      const locations = [
+        ['platform_admins', await sql`SELECT id, mfa_secret FROM platform_admins`],
+        ['platform_admin_invitations', await sql`SELECT id, mfa_secret FROM platform_admin_invitations`],
+        ['platform_admin_mfa_resets', await sql`SELECT id, mfa_secret FROM platform_admin_mfa_resets`],
+      ];
+      for (const [table, rows] of locations) {
+        for (const row of rows) {
+          const protectedValue = encryptedSecret(row.mfa_secret, encryptionKey);
+          if (protectedValue !== row.mfa_secret) {
+            await sql.unsafe(`UPDATE ${quoteIdentifier(table)} SET mfa_secret = $1 WHERE id = $2`, [protectedValue, row.id]);
+          }
+        }
+      }
+    });
+
+    await adminSql.begin(async (sql) => {
 
       await sql.unsafe(`REVOKE ALL ON SCHEMA public FROM ${roleIdentifier}`);
       await sql.unsafe(`GRANT USAGE ON SCHEMA public TO ${roleIdentifier}`);
@@ -119,9 +152,10 @@ async function migrate() {
         'tenants, users, documents, conversations, messages, api_keys, usage_logs, refresh_tokens, ' +
         'plan_entitlements, tenant_invitations, platform_admins, platform_refresh_tokens, ' +
         'platform_mfa_challenges, platform_admin_invitations, platform_admin_mfa_resets, ' +
-        'platform_email_outbox, audit_logs, auth_tokens, auth_events, email_outbox ' +
+        'platform_email_outbox, platform_auth_tokens, email_outbox ' +
         `TO ${roleIdentifier}`
       );
+      await sql.unsafe(`GRANT SELECT, INSERT ON TABLE audit_logs, auth_events, platform_auth_events TO ${roleIdentifier}`);
       await sql.unsafe(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${roleIdentifier}`);
       await sql.unsafe(
         `GRANT EXECUTE ON FUNCTION get_auth_user_by_email(TEXT) TO ${roleIdentifier}`
@@ -146,6 +180,10 @@ async function migrate() {
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION platform_search_audit_logs(UUID, TEXT, TEXT, TEXT, INTEGER, INTEGER) TO ${roleIdentifier}`);
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION platform_write_staff_audit(TEXT, TEXT, UUID, JSONB, JSONB, TEXT, TEXT, TEXT) TO ${roleIdentifier}`);
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION platform_write_identity_audit(UUID, TEXT, JSONB, JSONB, TEXT, TEXT) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION claim_tenant_email_outbox(INTEGER) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION complete_tenant_email_outbox(UUID, BOOLEAN, TEXT, TEXT) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION claim_platform_email_outbox(INTEGER) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION complete_platform_email_outbox(UUID, BOOLEAN, TEXT, TEXT) TO ${roleIdentifier}`);
     });
 
     const roles = await adminSql`
@@ -169,6 +207,8 @@ async function migrate() {
 }
 
 migrate().catch((error) => {
-  console.error('Database migration failed:', error.message);
+  console.error('Database migration failed:', error.message || error.code || 'Unknown migration error.');
+  if (error.detail) console.error('Detail:', error.detail);
+  if (error.where) console.error('Where:', error.where);
   process.exit(1);
 });

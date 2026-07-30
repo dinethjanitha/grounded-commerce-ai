@@ -1,6 +1,6 @@
 'use client';
 
-import { Building2, FileClock, Gauge, UsersRound } from 'lucide-react';
+import { Building2, FileClock, Gauge, ShieldCheck, UsersRound } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
@@ -10,6 +10,7 @@ const items = [
   { href: '/platform/tenants', label: 'Tenants', icon: Building2, exact: false },
   { href: '/platform/audit-logs', label: 'Audit log', icon: FileClock, exact: false, hiddenForSupport: true },
   { href: '/platform/administrators', label: 'Administrators', icon: UsersRound, exact: false, superadminOnly: true },
+  { href: '/platform/security', label: 'Security', icon: ShieldCheck, exact: false },
 ] as const;
 
 export function PlatformNavigation({ role, mobile = false }: { role: 'superadmin' | 'admin' | 'support'; mobile?: boolean }) {

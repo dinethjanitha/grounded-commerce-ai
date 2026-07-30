@@ -49,3 +49,21 @@ export const platformMfaRecoverySchema = z.object({
   code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code from your authenticator app.'),
 });
 export type PlatformMfaRecoveryValues = z.infer<typeof platformMfaRecoverySchema>;
+
+export const platformPasswordRecoveryRequestSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email('Enter a valid administrator email address.')),
+});
+export type PlatformPasswordRecoveryRequestValues = z.infer<typeof platformPasswordRecoveryRequestSchema>;
+
+export const platformResetPasswordSchema = z.object({
+  password: z.string().min(16, 'Use at least 16 characters.').regex(/[A-Za-z]/, 'Include a letter.').regex(/[0-9]/, 'Include a number.'),
+  confirm_password: z.string(),
+}).refine((value) => value.password === value.confirm_password, { path: ['confirm_password'], message: 'Passwords do not match.' });
+export type PlatformResetPasswordValues = z.infer<typeof platformResetPasswordSchema>;
+
+export const platformChangePasswordSchema = z.object({
+  current_password: z.string().min(1, 'Enter your current password.'),
+  new_password: z.string().min(16, 'Use at least 16 characters.').regex(/[A-Za-z]/, 'Include a letter.').regex(/[0-9]/, 'Include a number.'),
+  confirm_password: z.string(),
+}).refine((value) => value.new_password === value.confirm_password, { path: ['confirm_password'], message: 'Passwords do not match.' });
+export type PlatformChangePasswordValues = z.infer<typeof platformChangePasswordSchema>;

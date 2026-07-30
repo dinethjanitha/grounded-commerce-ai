@@ -286,7 +286,10 @@ async function main() {
 
     console.log('Dashboard platform-auth, tenant-directory, and tenant-lifecycle BFF acceptance verification passed.');
   } finally {
-    if (tenantId) await sql`DELETE FROM tenants WHERE id = ${tenantId}`.catch(() => undefined);
+    if (tenantId) await sql.begin(async (tx) => {
+      await tx`SELECT set_config('app.security_record_maintenance', 'on', true)`;
+      await tx`DELETE FROM tenants WHERE id = ${tenantId}`;
+    }).catch(() => undefined);
     if (adminId || supportId) await sql`
       UPDATE platform_admins SET is_active = FALSE, auth_version = auth_version + 1
       WHERE id = ANY(${[adminId, supportId].filter(Boolean)})

@@ -76,6 +76,10 @@ export const envSchema = z.object({
   WHATSAPP_VERIFY_TOKEN: z.string().optional(),
   WHATSAPP_API_TOKEN: z.string().optional(),
   WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+}).superRefine((value, context) => {
+  if (value.NODE_ENV === 'production' && !value.MFA_ENCRYPTION_KEY) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['MFA_ENCRYPTION_KEY'], message: 'MFA_ENCRYPTION_KEY is required in production' });
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;

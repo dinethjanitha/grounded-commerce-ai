@@ -152,6 +152,22 @@ export const platformAdminReasonSchema = z.object({
   reason: z.string().trim().min(3).max(1000),
 });
 
+export const platformForgotPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email(),
+});
+
+export const platformResetPasswordSchema = z.object({
+  token: z.string().min(32),
+  password: z.string().min(16).regex(/[A-Za-z]/).regex(/[0-9]/),
+});
+
+export const platformChangePasswordSchema = z.object({
+  current_password: z.string().min(1),
+  new_password: z.string().min(16).regex(/[A-Za-z]/).regex(/[0-9]/),
+});
+
+export const platformSessionIdSchema = z.string().uuid('Platform session ID must be a valid UUID');
+
 export const acceptPlatformAdminInvitationSchema = z.object({
   token: z.string().min(32),
   password: z.string().min(16).regex(/[A-Za-z]/).regex(/[0-9]/),
@@ -225,6 +241,7 @@ export interface PlatformJwtPayload {
   authVersion: number;
   tokenType: 'platform_access' | 'platform_refresh' | 'mfa_challenge';
   jti: string;
+  sessionJti?: string;
 }
 
 /**

@@ -17,5 +17,6 @@ describe('PlatformNavigation', () => {
     expect(screen.queryByRole('link', { name: 'Administrators' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Audit log' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Tenants' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Security' })).toBeInTheDocument();
   });
 });

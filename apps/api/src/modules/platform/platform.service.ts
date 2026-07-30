@@ -8,24 +8,100 @@ import {
   TokenPair, UpdatePlatformAdminDto, withTenantContext,
 } from '@ai-saas/shared';
 import { env } from '../../config/env.js';
+import { decryptSecret, encryptSecret } from '../../security/secret-encryption.js';
 import { generateTotpSecret, verifyTotpCode } from '../../security/totp.js';
 import { PlatformEmailService } from './platform-email.service.js';
 
-interface PlatformAuditContext { adminId: string; ipAddress?: string; requestId?: string; }
+interface PlatformAuditContext { adminId: string; ipAddress?: string; userAgent?: string; requestId?: string; }
+type PlatformSecurityContext = Omit<PlatformAuditContext, 'adminId'>;
+
+const DUMMY_PLATFORM_PASSWORD_HASH = bcrypt.hashSync('invalid-platform-password', 12);
 
 export class PlatformService {
   private static accessSecret() { return env.PLATFORM_JWT_SECRET || env.JWT_SECRET; }
   private static refreshSecret() { return env.PLATFORM_JWT_REFRESH_SECRET || env.JWT_REFRESH_SECRET; }
   private static hash(token: string) { return crypto.createHash('sha256').update(token).digest('hex'); }
 
-  static async login(dto: PlatformLoginDto) {
+  private static readSecret(value: string) {
+    try { return decryptSecret(value); } catch {
+      if (/^[A-Z2-7]+$/.test(value)) return value;
+      throw new Error('Protected platform secret could not be decrypted.');
+    }
+  }
+
+  private static describeDevice(userAgent?: string) {
+    if (!userAgent) return null;
+    if (/mobile|android|iphone/i.test(userAgent)) return 'Mobile browser';
+    if (/windows/i.test(userAgent)) return 'Windows browser';
+    if (/macintosh|mac os/i.test(userAgent)) return 'Mac browser';
+    return 'Web browser';
+  }
+
+  private static async securityEvent(
+    adminId: string | null, eventType: string, success: boolean,
+    context: PlatformSecurityContext = {}, metadata: Record<string, unknown> = {}, sql: any = getDbClient(),
+  ) {
+    await sql`
+      INSERT INTO platform_auth_events
+        (platform_admin_id, event_type, success, ip_address, user_agent, request_id, metadata)
+      VALUES (${adminId}, ${eventType}, ${success}, ${context.ipAddress || null},
+        ${context.userAgent || null}, ${context.requestId || null}, ${sql.json(metadata)})
+    `;
+  }
+
+  private static async recordLoginFailure(adminId: string, eventType: string, context: PlatformSecurityContext) {
     const sql = getDbClient();
-    const rows = await sql`SELECT id, email, password_hash, role, mfa_secret, is_active, auth_version, mfa_reset_required FROM platform_admins WHERE LOWER(email) = LOWER(${dto.email}) LIMIT 1`;
+    await sql.begin(async (tx: any) => {
+      const rows = await tx`
+        UPDATE platform_admins SET
+          failed_login_attempts = CASE WHEN locked_until IS NOT NULL AND locked_until <= CURRENT_TIMESTAMP
+            THEN 1 ELSE failed_login_attempts + 1 END,
+          locked_until = CASE WHEN locked_until IS NOT NULL AND locked_until <= CURRENT_TIMESTAMP
+            THEN NULL WHEN failed_login_attempts + 1 >= 5
+            THEN CURRENT_TIMESTAMP + INTERVAL '15 minutes' ELSE locked_until END,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = ${adminId}
+        RETURNING failed_login_attempts, locked_until
+      `;
+      await this.securityEvent(adminId, eventType, false, context, {
+        failed_login_attempts: Number(rows[0]?.failed_login_attempts || 0),
+        locked: Boolean(rows[0]?.locked_until),
+      }, tx);
+    });
+  }
+
+  static async login(dto: PlatformLoginDto, context: PlatformSecurityContext = {}) {
+    const sql = getDbClient();
+    const rows = await sql`
+      SELECT id, email, password_hash, role, mfa_secret, is_active, auth_version,
+        mfa_reset_required, failed_login_attempts, locked_until
+      FROM platform_admins WHERE LOWER(email) = LOWER(${dto.email}) LIMIT 1
+    `;
     const admin = rows[0];
-    if (!admin || !admin.is_active || !(await bcrypt.compare(dto.password, admin.password_hash))) {
+    if (!admin) {
+      await bcrypt.compare(dto.password, DUMMY_PLATFORM_PASSWORD_HASH);
+      await this.securityEvent(null, 'login.password', false, context);
       throw new Error('Invalid platform administrator credentials.');
     }
-    if (admin.mfa_reset_required) throw new Error('MFA recovery must be completed before sign-in.');
+    if (!admin.is_active) {
+      await bcrypt.compare(dto.password, admin.password_hash);
+      await this.securityEvent(admin.id, 'login.password', false, context, { inactive: true });
+      throw new Error('Invalid platform administrator credentials.');
+    }
+    if (admin.locked_until && new Date(admin.locked_until).getTime() > Date.now()) {
+      await bcrypt.compare(dto.password, admin.password_hash);
+      await this.securityEvent(admin.id, 'login.blocked', false, context, { locked_until: admin.locked_until });
+      throw new Error('Platform account is temporarily locked. Use password recovery or try again later.');
+    }
+    if (!(await bcrypt.compare(dto.password, admin.password_hash))) {
+      await this.recordLoginFailure(admin.id, 'login.password', context);
+      throw new Error('Invalid platform administrator credentials.');
+    }
+    if (admin.mfa_reset_required) {
+      await this.securityEvent(admin.id, 'login.blocked', false, context, { mfa_reset_required: true });
+      throw new Error('MFA recovery must be completed before sign-in.');
+    }
+    await this.securityEvent(admin.id, 'login.password', true, context);
     const challengeJti = crypto.randomUUID();
     const challenge = jwt.sign({
       platformAdminId: admin.id, email: admin.email, role: admin.role,
@@ -40,26 +116,47 @@ export class PlatformService {
     return { mfa_required: true, challenge_token: challenge };
   }
 
-  static async verifyMfa(challengeToken: string, code: string): Promise<TokenPair> {
+  static async verifyMfa(challengeToken: string, code: string, context: PlatformSecurityContext = {}): Promise<TokenPair> {
     let decoded: PlatformJwtPayload;
     try {
       decoded = jwt.verify(challengeToken, this.accessSecret(), {
         algorithms: ['HS256'], issuer: env.PLATFORM_JWT_ISSUER, audience: env.PLATFORM_JWT_AUDIENCE,
       }) as PlatformJwtPayload;
       if (decoded.tokenType !== 'mfa_challenge') throw new Error('Wrong token type.');
-    } catch { throw new Error('MFA challenge is invalid or expired.'); }
+    } catch {
+      await this.securityEvent(null, 'login.mfa', false, context, { invalid_challenge: true });
+      throw new Error('MFA challenge is invalid or expired.');
+    }
     const sql = getDbClient();
     const result = await sql.begin(async (tx: any) => {
       const rows = await tx`
-        SELECT a.id, a.email, a.role, a.mfa_secret, a.is_active, a.auth_version, c.id AS challenge_id
+        SELECT a.id, a.email, a.role, a.mfa_secret, a.is_active, a.auth_version,
+          a.locked_until, c.id AS challenge_id
         FROM platform_mfa_challenges c JOIN platform_admins a ON a.id = c.platform_admin_id
         WHERE c.platform_admin_id = ${decoded.platformAdminId} AND c.jti = ${decoded.jti}
           AND c.used_at IS NULL AND c.expires_at > CURRENT_TIMESTAMP
         FOR UPDATE
       `;
       const admin = rows[0];
-      if (!admin || !admin.is_active || Number(admin.auth_version) !== decoded.authVersion || !verifyTotpCode(admin.mfa_secret, code)) {
-        return { status: 'invalid' as const };
+      const locked = admin?.locked_until && new Date(admin.locked_until).getTime() > Date.now();
+      if (!admin || !admin.is_active || locked || Number(admin.auth_version) !== decoded.authVersion) {
+        return { status: 'invalid' as const, adminId: admin?.id || null };
+      }
+      if (!verifyTotpCode(this.readSecret(admin.mfa_secret), code)) {
+        const failed = await tx`
+          UPDATE platform_admins SET
+            failed_login_attempts = CASE WHEN locked_until IS NOT NULL AND locked_until <= CURRENT_TIMESTAMP
+              THEN 1 ELSE failed_login_attempts + 1 END,
+            locked_until = CASE WHEN locked_until IS NOT NULL AND locked_until <= CURRENT_TIMESTAMP
+              THEN NULL WHEN failed_login_attempts + 1 >= 5
+              THEN CURRENT_TIMESTAMP + INTERVAL '15 minutes' ELSE locked_until END,
+            updated_at = CURRENT_TIMESTAMP WHERE id = ${admin.id}
+          RETURNING failed_login_attempts, locked_until
+        `;
+        await this.securityEvent(admin.id, 'login.mfa', false, context, {
+          failed_login_attempts: Number(failed[0].failed_login_attempts), locked: Boolean(failed[0].locked_until),
+        }, tx);
+        return { status: 'invalid' as const, adminId: admin.id };
       }
       const pair = this.buildPair(admin);
       await tx`UPDATE platform_mfa_challenges SET used_at = CURRENT_TIMESTAMP WHERE id = ${admin.challenge_id}`;
@@ -67,14 +164,23 @@ export class PlatformService {
         INSERT INTO platform_refresh_tokens (platform_admin_id, token_hash, jti, expires_at)
         VALUES (${admin.id}, ${pair.refreshHash}, ${pair.refreshJti}, ${pair.refreshExpiresAt})
       `;
-      await tx`UPDATE platform_admins SET last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ${admin.id}`;
+      await tx`
+        UPDATE platform_refresh_tokens SET ip_address = ${context.ipAddress || null},
+          user_agent = ${context.userAgent || null}, device_name = ${this.describeDevice(context.userAgent)}
+        WHERE platform_admin_id = ${admin.id} AND jti = ${pair.refreshJti}
+      `;
+      await tx`
+        UPDATE platform_admins SET last_login_at = CURRENT_TIMESTAMP, failed_login_attempts = 0,
+          locked_until = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ${admin.id}
+      `;
+      await this.securityEvent(admin.id, 'login.mfa', true, context, {}, tx);
       return { status: 'ok' as const, pair };
     });
     if (result.status !== 'ok') throw new Error('MFA verification failed.');
     return { access_token: result.pair.access_token, refresh_token: result.pair.refresh_token };
   }
 
-  static async refresh(rawToken: string): Promise<TokenPair> {
+  static async refresh(rawToken: string, context: PlatformSecurityContext = {}): Promise<TokenPair> {
     const decoded = this.verifyRefresh(rawToken);
     const sql = getDbClient();
     const result = await sql.begin(async (tx: any) => {
@@ -92,8 +198,13 @@ export class PlatformService {
         return { status: 'reuse' as const };
       }
       const pair = this.buildPair(session);
-      await tx`UPDATE platform_refresh_tokens SET revoked_at = CURRENT_TIMESTAMP, replaced_by_jti = ${pair.refreshJti} WHERE id = ${session.id}`;
-      await tx`INSERT INTO platform_refresh_tokens (platform_admin_id, token_hash, jti, expires_at) VALUES (${session.admin_id}, ${pair.refreshHash}, ${pair.refreshJti}, ${pair.refreshExpiresAt})`;
+      await tx`UPDATE platform_refresh_tokens SET revoked_at = CURRENT_TIMESTAMP, replaced_by_jti = ${pair.refreshJti}, last_used_at = CURRENT_TIMESTAMP WHERE id = ${session.id}`;
+      await tx`
+        INSERT INTO platform_refresh_tokens
+          (platform_admin_id, token_hash, jti, expires_at, ip_address, user_agent, device_name)
+        VALUES (${session.admin_id}, ${pair.refreshHash}, ${pair.refreshJti}, ${pair.refreshExpiresAt},
+          ${context.ipAddress ?? null}, ${context.userAgent ?? null}, ${this.describeDevice(context.userAgent)})
+      `;
       return { status: 'ok' as const, pair };
     });
     if (result.status !== 'ok') throw new Error('Platform refresh-token reuse detected. All platform sessions were revoked.');
@@ -110,8 +221,8 @@ export class PlatformService {
     const identity = { platformAdminId: admin.admin_id || admin.id, email: admin.email, role: admin.role, authVersion: Number(admin.auth_version) };
     const refreshJti = crypto.randomUUID();
     const options = { algorithm: 'HS256' as const, issuer: env.PLATFORM_JWT_ISSUER, audience: env.PLATFORM_JWT_AUDIENCE };
-    const accessToken = jwt.sign({ ...identity, tokenType: 'platform_access', jti: crypto.randomUUID() }, this.accessSecret(), { ...options, expiresIn: env.PLATFORM_JWT_EXPIRES_IN as jwt.SignOptions['expiresIn'] });
-    const refreshToken = jwt.sign({ ...identity, tokenType: 'platform_refresh', jti: refreshJti }, this.refreshSecret(), { ...options, expiresIn: env.PLATFORM_JWT_REFRESH_EXPIRES_IN as jwt.SignOptions['expiresIn'] });
+    const accessToken = jwt.sign({ ...identity, tokenType: 'platform_access', jti: crypto.randomUUID(), sessionJti: refreshJti }, this.accessSecret(), { ...options, expiresIn: env.PLATFORM_JWT_EXPIRES_IN as jwt.SignOptions['expiresIn'] });
+    const refreshToken = jwt.sign({ ...identity, tokenType: 'platform_refresh', jti: refreshJti, sessionJti: refreshJti }, this.refreshSecret(), { ...options, expiresIn: env.PLATFORM_JWT_REFRESH_EXPIRES_IN as jwt.SignOptions['expiresIn'] });
     const payload = jwt.decode(refreshToken) as jwt.JwtPayload;
     return { access_token: accessToken, refresh_token: refreshToken, refreshJti, refreshHash: this.hash(refreshToken), refreshExpiresAt: new Date(payload.exp! * 1000) };
   }
@@ -188,6 +299,7 @@ export class PlatformService {
     const rawToken = crypto.randomBytes(32).toString('base64url');
     const tokenHash = this.hash(rawToken);
     const mfaSecret = generateTotpSecret();
+    const protectedMfaSecret = encryptSecret(mfaSecret);
     const expiresAt = new Date(Date.now() + dto.expires_in_hours * 60 * 60 * 1000);
     const invitation: any = await this.platformQuery(context.adminId, async (sql) => {
       if (!(await sql`SELECT platform_admin_has_role(ARRAY['superadmin']::TEXT[]) AS allowed`)[0]?.allowed) {
@@ -203,7 +315,7 @@ export class PlatformService {
         const rows = await sql`
           INSERT INTO platform_admin_invitations
             (email, full_name, role, token_hash, mfa_secret, invited_by, expires_at)
-          VALUES (${dto.email}, ${dto.full_name}, ${dto.role}, ${tokenHash}, ${mfaSecret}, ${context.adminId}, ${expiresAt})
+          VALUES (${dto.email}, ${dto.full_name}, ${dto.role}, ${tokenHash}, ${protectedMfaSecret}, ${context.adminId}, ${expiresAt})
           RETURNING id, email, full_name, role, status, invited_by, expires_at, created_at
         `;
         await this.auditStaff(sql, context, 'platform_admin.invited', 'platform_admin_invitation', rows[0].id, null, rows[0], 'Platform administrator invitation created.');
@@ -222,9 +334,10 @@ export class PlatformService {
     const rawToken = crypto.randomBytes(32).toString('base64url');
     const tokenHash = this.hash(rawToken);
     const mfaSecret = generateTotpSecret();
+    const protectedMfaSecret = encryptSecret(mfaSecret);
     const invitation: any = await this.platformQuery(context.adminId, async (sql) => {
       const rows = await sql`
-        UPDATE platform_admin_invitations SET token_hash = ${tokenHash}, mfa_secret = ${mfaSecret},
+        UPDATE platform_admin_invitations SET token_hash = ${tokenHash}, mfa_secret = ${protectedMfaSecret},
           expires_at = CURRENT_TIMESTAMP + INTERVAL '72 hours', updated_at = CURRENT_TIMESTAMP
         WHERE id = ${invitationId} AND status = 'pending' AND expires_at > CURRENT_TIMESTAMP
           AND platform_admin_has_role(ARRAY['superadmin']::TEXT[])
@@ -268,12 +381,13 @@ export class PlatformService {
       if (invitation?.status === 'pending') await sql`UPDATE platform_admin_invitations SET status = 'expired', updated_at = CURRENT_TIMESTAMP WHERE id = ${invitation.id}`;
       throw new Error('Platform administrator invitation is invalid or expired.');
     }
+    const mfaSecret = this.readSecret(invitation.mfa_secret);
     return {
       email: invitation.email,
       full_name: invitation.full_name,
       role: invitation.role,
-      mfa_secret: invitation.mfa_secret,
-      otpauth_url: this.otpAuthUrl(invitation.email, invitation.mfa_secret),
+      mfa_secret: mfaSecret,
+      otpauth_url: this.otpAuthUrl(invitation.email, mfaSecret),
       expires_at: invitation.expires_at,
     };
   }
@@ -290,12 +404,12 @@ export class PlatformService {
       if (!invitation || invitation.status !== 'pending' || new Date(invitation.expires_at).getTime() <= Date.now()) {
         throw new Error('Platform administrator invitation is invalid or expired.');
       }
-      if (!verifyTotpCode(invitation.mfa_secret, dto.code)) throw new Error('MFA verification failed.');
+      if (!verifyTotpCode(this.readSecret(invitation.mfa_secret), dto.code)) throw new Error('MFA verification failed.');
       const existing = await tx`SELECT id FROM platform_admins WHERE LOWER(email) = LOWER(${invitation.email}) LIMIT 1`;
       if (existing.length) throw new Error('A platform administrator with that email already exists.');
       const admins = await tx`
-        INSERT INTO platform_admins (email, password_hash, full_name, role, mfa_secret)
-        VALUES (${invitation.email}, ${passwordHash}, ${invitation.full_name}, ${invitation.role}, ${invitation.mfa_secret})
+        INSERT INTO platform_admins (email, password_hash, full_name, role, mfa_secret, password_changed_at)
+        VALUES (${invitation.email}, ${passwordHash}, ${invitation.full_name}, ${invitation.role}, ${invitation.mfa_secret}, CURRENT_TIMESTAMP)
         RETURNING id, email, full_name, role, is_active, created_at
       `;
       await tx`
@@ -306,6 +420,7 @@ export class PlatformService {
         ${admins[0].id}, 'platform_admin.invitation_accepted', ${tx.json({ invitation_id: invitation.id })},
         ${tx.json(admins[0])}, ${request.ipAddress || ''}, ${request.requestId || ''}
       )`;
+      await this.securityEvent(admins[0].id, 'account.activated', true, request, { invitation_id: invitation.id }, tx);
       return admins[0];
     });
   }
@@ -341,6 +456,7 @@ export class PlatformService {
     const rawToken = crypto.randomBytes(32).toString('base64url');
     const tokenHash = this.hash(rawToken);
     const mfaSecret = generateTotpSecret();
+    const protectedMfaSecret = encryptSecret(mfaSecret);
     const target: any = await this.platformQuery(context.adminId, async (sql) => {
       if (!(await sql`SELECT platform_admin_has_role(ARRAY['superadmin']::TEXT[]) AS allowed`)[0]?.allowed) throw new Error('Superadmin access is required.');
       const targets = await sql`
@@ -355,7 +471,7 @@ export class PlatformService {
       await sql`
         INSERT INTO platform_admin_mfa_resets
           (platform_admin_id, token_hash, mfa_secret, requested_by, expires_at)
-        VALUES (${targetId}, ${tokenHash}, ${mfaSecret}, ${context.adminId}, CURRENT_TIMESTAMP + INTERVAL '1 hour')
+        VALUES (${targetId}, ${tokenHash}, ${protectedMfaSecret}, ${context.adminId}, CURRENT_TIMESTAMP + INTERVAL '1 hour')
       `;
       await sql`
         UPDATE platform_admins SET mfa_reset_required = TRUE, auth_version = auth_version + 1,
@@ -364,6 +480,7 @@ export class PlatformService {
       await sql`UPDATE platform_refresh_tokens SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP) WHERE platform_admin_id = ${targetId} AND revoked_at IS NULL`;
       await sql`UPDATE platform_mfa_challenges SET used_at = COALESCE(used_at, CURRENT_TIMESTAMP) WHERE platform_admin_id = ${targetId} AND used_at IS NULL`;
       await this.auditStaff(sql, context, 'platform_admin.mfa_reset_requested', 'platform_admin', targetId, targets[0], { ...targets[0], mfa_reset_required: true }, reason);
+      await this.securityEvent(targetId, 'mfa.recovery_requested', true, context, { requested_by: context.adminId }, sql);
       return targets[0];
     });
     const link = `${process.env.APP_WEB_URL || 'http://localhost:3000'}/platform/recover-mfa?token=${encodeURIComponent(rawToken)}`;
@@ -382,11 +499,12 @@ export class PlatformService {
     if (!reset || reset.status !== 'pending' || !reset.is_active || new Date(reset.expires_at).getTime() <= Date.now()) {
       throw new Error('Platform MFA recovery link is invalid or expired.');
     }
+    const mfaSecret = this.readSecret(reset.mfa_secret);
     return {
       email: reset.email,
       full_name: reset.full_name,
-      mfa_secret: reset.mfa_secret,
-      otpauth_url: this.otpAuthUrl(reset.email, reset.mfa_secret),
+      mfa_secret: mfaSecret,
+      otpauth_url: this.otpAuthUrl(reset.email, mfaSecret),
       expires_at: reset.expires_at,
     };
   }
@@ -404,9 +522,10 @@ export class PlatformService {
       if (!reset || reset.status !== 'pending' || !reset.is_active || new Date(reset.expires_at).getTime() <= Date.now()) {
         throw new Error('Platform MFA recovery link is invalid or expired.');
       }
-      if (!verifyTotpCode(reset.mfa_secret, dto.code)) throw new Error('MFA verification failed.');
+      if (!verifyTotpCode(this.readSecret(reset.mfa_secret), dto.code)) throw new Error('MFA verification failed.');
       const admins = await tx`
         UPDATE platform_admins SET mfa_secret = ${reset.mfa_secret}, mfa_reset_required = FALSE,
+          failed_login_attempts = 0, locked_until = NULL,
           auth_version = auth_version + 1, updated_at = CURRENT_TIMESTAMP
         WHERE id = ${reset.platform_admin_id}
         RETURNING id, email, full_name, role, is_active, mfa_reset_required, updated_at
@@ -417,8 +536,147 @@ export class PlatformService {
         ${reset.platform_admin_id}, 'platform_admin.mfa_reset_completed', ${tx.json({ mfa_reset_required: true })},
         ${tx.json(admins[0])}, ${request.ipAddress || ''}, ${request.requestId || ''}
       )`;
+      await this.securityEvent(reset.platform_admin_id, 'mfa.recovery_completed', true, request, {}, tx);
       return admins[0];
     });
+  }
+
+  static async forgotPassword(email: string, context: PlatformSecurityContext) {
+    const sql = getDbClient();
+    const rows = await sql`
+      SELECT id, email, is_active FROM platform_admins WHERE LOWER(email) = LOWER(${email}) LIMIT 1
+    `;
+    const admin = rows[0];
+    if (!admin?.is_active) {
+      await this.securityEvent(admin?.id || null, 'password.reset_requested', false, context);
+      return { accepted: true };
+    }
+    const rawToken = crypto.randomBytes(32).toString('base64url');
+    await sql.begin(async (tx: any) => {
+      await tx`
+        UPDATE platform_auth_tokens SET used_at = COALESCE(used_at, CURRENT_TIMESTAMP)
+        WHERE platform_admin_id = ${admin.id} AND purpose = 'password_reset' AND used_at IS NULL
+      `;
+      await tx`
+        INSERT INTO platform_auth_tokens (platform_admin_id, purpose, token_hash, expires_at)
+        VALUES (${admin.id}, 'password_reset', ${this.hash(rawToken)}, CURRENT_TIMESTAMP + INTERVAL '1 hour')
+      `;
+      await this.securityEvent(admin.id, 'password.reset_requested', true, context, {}, tx);
+    });
+    const link = `${env.APP_WEB_URL}/platform/reset-password?token=${encodeURIComponent(rawToken)}`;
+    const delivery = await PlatformEmailService.queue(admin.email, 'platform_password_reset', link);
+    return {
+      accepted: true,
+      delivery_status: delivery.status,
+      ...(env.NODE_ENV !== 'production' ? { reset_token: rawToken } : {}),
+    };
+  }
+
+  static async resetPassword(rawToken: string, password: string, context: PlatformSecurityContext) {
+    const passwordHash = await bcrypt.hash(password, 12);
+    const sql = getDbClient();
+    await sql.begin(async (tx: any) => {
+      const rows = await tx`
+        SELECT t.id, t.platform_admin_id, t.expires_at, t.used_at, a.is_active
+        FROM platform_auth_tokens t JOIN platform_admins a ON a.id = t.platform_admin_id
+        WHERE t.token_hash = ${this.hash(rawToken)} AND t.purpose = 'password_reset' FOR UPDATE
+      `;
+      const token = rows[0];
+      if (!token || token.used_at || !token.is_active || new Date(token.expires_at).getTime() <= Date.now()) {
+        throw new Error('Platform password-reset token is invalid or expired.');
+      }
+      await tx`
+        UPDATE platform_admins SET password_hash = ${passwordHash}, password_changed_at = CURRENT_TIMESTAMP,
+          failed_login_attempts = 0, locked_until = NULL, auth_version = auth_version + 1,
+          updated_at = CURRENT_TIMESTAMP WHERE id = ${token.platform_admin_id}
+      `;
+      await tx`UPDATE platform_auth_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = ${token.id}`;
+      await tx`
+        UPDATE platform_refresh_tokens SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP)
+        WHERE platform_admin_id = ${token.platform_admin_id} AND revoked_at IS NULL
+      `;
+      await this.securityEvent(token.platform_admin_id, 'password.reset_completed', true, context, {}, tx);
+    });
+  }
+
+  static async changePassword(
+    adminId: string, currentPassword: string, newPassword: string, context: PlatformSecurityContext,
+  ) {
+    const sql = getDbClient();
+    const rows = await sql`SELECT password_hash FROM platform_admins WHERE id = ${adminId} AND is_active = TRUE`;
+    if (!rows[0] || !(await bcrypt.compare(currentPassword, rows[0].password_hash))) {
+      await this.securityEvent(adminId, 'password.change', false, context);
+      throw new Error('Current password is incorrect.');
+    }
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    await sql.begin(async (tx: any) => {
+      await tx`
+        UPDATE platform_admins SET password_hash = ${passwordHash}, password_changed_at = CURRENT_TIMESTAMP,
+          auth_version = auth_version + 1, failed_login_attempts = 0, locked_until = NULL,
+          updated_at = CURRENT_TIMESTAMP WHERE id = ${adminId}
+      `;
+      await tx`
+        UPDATE platform_refresh_tokens SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP)
+        WHERE platform_admin_id = ${adminId} AND revoked_at IS NULL
+      `;
+      await this.securityEvent(adminId, 'password.change', true, context, {}, tx);
+    });
+  }
+
+  static async getSecurityProfile(adminId: string) {
+    const sql = getDbClient();
+    const rows = await sql`
+      SELECT password_changed_at, failed_login_attempts, locked_until, mfa_reset_required
+      FROM platform_admins WHERE id = ${adminId}
+    `;
+    if (!rows[0]) throw new Error('Platform administrator was not found.');
+    return {
+      password_changed_at: rows[0].password_changed_at,
+      failed_login_attempts: Number(rows[0].failed_login_attempts),
+      locked_until: rows[0].locked_until,
+      mfa_required: true,
+      mfa_reset_required: Boolean(rows[0].mfa_reset_required),
+    };
+  }
+
+  static async listSessions(adminId: string) {
+    const sql = getDbClient();
+    return sql`
+      SELECT id, jti, created_at, last_used_at, expires_at, revoked_at,
+        ip_address, user_agent, device_name
+      FROM platform_refresh_tokens WHERE platform_admin_id = ${adminId}
+      ORDER BY created_at DESC LIMIT 100
+    `;
+  }
+
+  static async revokeSession(adminId: string, sessionId: string, context: PlatformSecurityContext) {
+    const sql = getDbClient();
+    const rows = await sql`
+      UPDATE platform_refresh_tokens SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP)
+      WHERE id = ${sessionId} AND platform_admin_id = ${adminId} AND revoked_at IS NULL
+      RETURNING id, jti
+    `;
+    if (!rows.length) throw new Error('Active platform session was not found.');
+    await this.securityEvent(adminId, 'session.revoked', true, context, { session_id: sessionId });
+    return rows[0];
+  }
+
+  static async logoutAllSessions(adminId: string, context: PlatformSecurityContext) {
+    const sql = getDbClient();
+    const rows = await sql`
+      UPDATE platform_refresh_tokens SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP)
+      WHERE platform_admin_id = ${adminId} AND revoked_at IS NULL RETURNING id
+    `;
+    await this.securityEvent(adminId, 'session.logout_all', true, context, { revoked_sessions: rows.length });
+  }
+
+  static async listSecurityEvents(adminId: string) {
+    const sql = getDbClient();
+    return sql`
+      SELECT id, event_type, success, ip_address, user_agent, request_id, metadata, created_at
+      FROM platform_auth_events WHERE platform_admin_id = ${adminId}
+      ORDER BY created_at DESC LIMIT 100
+    `;
   }
 
   static async listTenants(adminId: string, pagination: PaginationDto) {

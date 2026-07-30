@@ -218,7 +218,26 @@ The vulnerable UUID chain was removed by upgrading `google-auth-library` to 10.9
 - [x] Administrative audit-log workspace with tenant lookup, server-side actor/action/text filtering, pagination, resolved actor/tenant context, reasons, request metadata, and before/after state inspection.
 
 ### 2.7.8 Next Slice
-Module 2.7 is complete. Proceed to Module 3 knowledge ingestion while continuing to use the dashboard for incremental API acceptance.
+Module 2.7 is complete. Module 2.8 production security hardening was implemented before starting Module 3.
+
+### 2.8 Production Security Hardening
+
+Implementation now includes encrypted platform MFA/invitation/recovery secrets, database-enforced append-only security records, platform password recovery/change, device-aware sessions with immediate revocation, lockout and security events, durable email retries, and browser BFF origin/CSRF/security-header protection. The platform console exposes recovery pages and a security workspace for every platform role.
+
+Static verification passes: shared and API builds, API/dashboard typechecks, ESLint, 35 Vitest tests, environment validation, and the optimized Next.js build.
+
+Database acceptance requires local infrastructure:
+
+1. Add a stable random `MFA_ENCRYPTION_KEY` with at least 32 characters to the root `.env`. Store the production value in the deployment secret manager. Do not rotate it without re-encrypting existing secrets.
+2. Start PostgreSQL and Redis with `npm.cmd run docker:up`.
+3. Apply migration `0009_production_security_hardening.sql` with `npm.cmd run db:migrate`.
+4. Run `npm.cmd run module2.8:verify`.
+5. Run the cumulative regressions before release: `npm.cmd run module2.6:verify`, `npm.cmd run module2.7:part5:ums`, and the platform BFF acceptance commands.
+
+The Module 2.8 live verifier covers expired lockout reset, five-attempt lockout, password reset and token reuse rejection, password change, two-device inventory, individual session invalidation, logout-all, encrypted database values, append-only event rejection, and email retry scheduling.
+
+### 2.8.1 Next Slice
+After migration and live acceptance pass, proceed to Module 3 knowledge ingestion while continuing to use the dashboard for incremental API acceptance.
 
 ---
 

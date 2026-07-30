@@ -39,7 +39,10 @@ async function verifyAuthRlsFlow() {
 
     console.log('Authentication flow passed with enforced tenant RLS.');
   } finally {
-    await adminSql`DELETE FROM tenants WHERE domain = ${domain}`;
+    await adminSql.begin(async (sql) => {
+      await sql`SELECT set_config('app.security_record_maintenance', 'on', true)`;
+      await sql`DELETE FROM tenants WHERE domain = ${domain}`;
+    });
     await Promise.all([adminSql.end(), closeDbClient()]);
   }
 }

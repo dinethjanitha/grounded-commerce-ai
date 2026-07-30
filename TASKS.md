@@ -12,6 +12,7 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Module 2.5: Tenant Control Plane & Platform Administration** (7/7 Tasks Completed - ✅ COMPLETED)
 - [x] **Module 2.6: Account Security, Recovery & User MFA** (6/6 Tasks Completed - ✅ COMPLETED)
 - [x] **Module 2.7: Incremental Dashboard & API Testing UI** (5/5 Parts Completed - COMPLETED)
+- [ ] **Module 2.8: Production Security Hardening** (Implementation completed; database acceptance pending)
 - [ ] **Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking** (0/5 Tasks Completed)
 - [ ] **Module 4: High-Accuracy RAG Engine, Sales Prompts & Cost Metering** (0/5 Tasks Completed)
 - [ ] **Module 5: Embeddable Web Sales Widget (Shadow DOM SDK)** (0/5 Tasks Completed)
@@ -95,6 +96,23 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] *Part 5 platform-staff UMS slice*: Superadmin-only staff inventory/invitations, superadmin/admin/support roles, single-use activation, password and TOTP enrollment, role/status changes, protected MFA recovery, immediate session invalidation, final-superadmin/self-action guards, immutable accounts, durable email delivery records, and live authorization/audit acceptance.
 - [x] *Part 5 audit workspace slice*: Server-side tenant/actor/action/text filtering, pagination, resolved actor and tenant context, reason/request metadata, before/after state inspection, role-aware navigation, component coverage, live BFF acceptance, and production build.
 - [ ] *Known upstream dependency risk*: Next.js 16.2.12 currently embeds advisory-affected PostCSS 8.4.31 and Sharp 0.34.5. Do not run `npm audit fix --force`; npm proposes an unsafe downgrade to Next.js 9. Recheck when a patched stable Next.js release is available, and do not process untrusted CSS or enable unnecessary image transformations in the meantime.
+
+---
+
+## Module 2.8: Production Security Hardening
+*Status*: IMPLEMENTED - database-backed acceptance pending
+
+- [x] **Task 2.8.1**: Encrypt platform administrator, invitation, and MFA-recovery TOTP secrets at rest with AES-256-GCM and migrate legacy plaintext values.
+- [x] **Task 2.8.2**: Enforce append-only audit, tenant-auth-event, and platform-auth-event records with database triggers and restricted application-role grants.
+- [x] **Task 2.8.3**: Add enumeration-safe platform password recovery, single-use reset tokens, authenticated password changes, and full session invalidation.
+- [x] **Task 2.8.4**: Add platform device/session inventory, current-session detection, individual revocation, logout-all, and immediate access-token invalidation.
+- [x] **Task 2.8.5**: Add five-attempt platform password/MFA lockout, fresh failure windows after lock expiry, and administrator security-event history.
+- [x] **Task 2.8.6**: Add a durable tenant/platform email retry worker with database claiming, stale-lock recovery, bounded exponential delay, and provider failure persistence.
+- [x] **Task 2.8.7**: Add BFF same-origin and CSRF mutation protection, CSP, HSTS, referrer/permissions policies, and platform recovery/security UI.
+- [x] *Static verification*: Shared/API builds, API and dashboard typechecks, ESLint, 35 dashboard tests, environment validation, and the Next.js production build pass.
+- [ ] *Database acceptance*: Configure `MFA_ENCRYPTION_KEY`, start PostgreSQL/Redis, run `npm.cmd run db:migrate`, then run `npm.cmd run module2.8:verify`. This verifies lockout, recovery-token reuse rejection, password/session invalidation, device metadata, encrypted secrets, append-only events, and email retry scheduling.
+
+**Production credential requirement**: Add a random `MFA_ENCRYPTION_KEY` of at least 32 characters to the root `.env` and production secret manager before applying migration `0009`. It is currently missing locally. Keep it stable after migration; changing it without a controlled re-encryption process makes existing MFA secrets unreadable.
 
 ---
 

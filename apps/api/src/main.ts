@@ -1,9 +1,11 @@
 import { assertDatabaseRoleIsRlsSafe } from '@ai-saas/shared';
 import { app } from './app.js';
 import { env } from './config/env.js';
+import { EmailDeliveryWorker } from './modules/account/email-delivery.worker.js';
 
 async function startServer(): Promise<void> {
   await assertDatabaseRoleIsRlsSafe();
+  EmailDeliveryWorker.start();
 
   app.listen(env.PORT, () => {
     console.log(`🚀 Node.js Backend API running on port ${env.PORT} [${env.NODE_ENV}]`);

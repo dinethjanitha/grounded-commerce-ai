@@ -211,7 +211,10 @@ async function main() {
     await request('POST', '/api/bff/auth/logout');
     console.log('Dashboard BFF authentication, tenant-profile, team-management, and API-key acceptance verification passed.');
   } finally {
-    await sql`DELETE FROM tenants WHERE domain = ${domain}`.catch(() => undefined);
+    await sql.begin(async (tx) => {
+      await tx`SELECT set_config('app.security_record_maintenance', 'on', true)`;
+      await tx`DELETE FROM tenants WHERE domain = ${domain}`;
+    }).catch(() => undefined);
     await sql.end();
   }
 }

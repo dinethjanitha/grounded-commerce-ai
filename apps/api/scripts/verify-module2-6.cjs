@@ -128,7 +128,10 @@ async function verify() {
 
     console.log('Module 2.6 account security and recovery verification passed.');
   } finally {
-    if (tenantId) await adminSql`DELETE FROM tenants WHERE id = ${tenantId}`.catch(() => undefined);
+    if (tenantId) await adminSql.begin(async (sql) => {
+      await sql`SELECT set_config('app.security_record_maintenance', 'on', true)`;
+      await sql`DELETE FROM tenants WHERE id = ${tenantId}`;
+    }).catch(() => undefined);
     await clearRateLimits(redis).catch(() => undefined);
     if (server) await new Promise((resolve) => server.close(resolve));
     await Promise.all([adminSql.end(), appSql.end(), redis.quit().catch(() => redis.disconnect()), closeDbClient(), closeRateLimiterRedis()]);

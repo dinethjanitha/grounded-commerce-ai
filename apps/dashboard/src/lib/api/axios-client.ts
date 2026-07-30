@@ -7,6 +7,22 @@ export const dashboardApi = axios.create({
   headers: { Accept: 'application/json' },
 });
 
+function cookieValue(name: string) {
+  if (typeof document === 'undefined') return undefined;
+  const prefix = `${name}=`;
+  return document.cookie.split(';').map((value) => value.trim()).find((value) => value.startsWith(prefix))?.slice(prefix.length);
+}
+
+dashboardApi.interceptors.request.use((config) => {
+  const method = String(config.method || 'get').toUpperCase();
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+    const platform = String(config.url || '').startsWith('/platform/');
+    const token = cookieValue(platform ? 'ai_saas_platform_csrf' : 'ai_saas_csrf');
+    if (token) config.headers.set('X-CSRF-Token', decodeURIComponent(token));
+  }
+  return config;
+});
+
 dashboardApi.interceptors.response.use(
   (response) => response,
   (error: unknown) => {

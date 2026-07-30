@@ -20,6 +20,16 @@ function base32(bytes) {
   return output;
 }
 
+function encryptSecret(value) {
+  const configuredKey = process.env.MFA_ENCRYPTION_KEY || process.env.JWT_SECRET;
+  if (!configuredKey || configuredKey.length < 32) throw new Error('MFA_ENCRYPTION_KEY or JWT_SECRET with at least 32 characters is required.');
+  const key = crypto.createHash('sha256').update(configuredKey).digest();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+  return `${iv.toString('base64url')}.${cipher.getAuthTag().toString('base64url')}.${encrypted.toString('base64url')}`;
+}
+
 async function bootstrap() {
   if (!process.env.MIGRATION_DATABASE_URL) throw new Error('MIGRATION_DATABASE_URL is required.');
   const email = argument('email')?.trim().toLowerCase();
@@ -32,6 +42,7 @@ async function bootstrap() {
   }
   if (!fullName || fullName.length < 2) throw new Error('Use --name="Platform Administrator".');
   const mfaSecret = suppliedSecret || base32(crypto.randomBytes(20));
+  const protectedMfaSecret = encryptSecret(mfaSecret);
   const passwordHash = await bcrypt.hash(password, 12);
   const sql = postgres(process.env.MIGRATION_DATABASE_URL, { max: 1 });
   try {
@@ -39,15 +50,16 @@ async function bootstrap() {
     if (existing.length) {
       await sql`
         UPDATE platform_admins SET password_hash = ${passwordHash}, full_name = ${fullName},
-          mfa_secret = ${mfaSecret}, is_active = TRUE, auth_version = auth_version + 1,
+          mfa_secret = ${protectedMfaSecret}, is_active = TRUE, auth_version = auth_version + 1,
           mfa_reset_required = FALSE,
+          failed_login_attempts = 0, locked_until = NULL, password_changed_at = CURRENT_TIMESTAMP,
           updated_at = CURRENT_TIMESTAMP WHERE id = ${existing[0].id}
       `;
       console.log(`Updated platform administrator ${email}.`);
     } else {
       await sql`
         INSERT INTO platform_admins (email, password_hash, full_name, role, mfa_secret)
-        VALUES (${email}, ${passwordHash}, ${fullName}, 'superadmin', ${mfaSecret})
+        VALUES (${email}, ${passwordHash}, ${fullName}, 'superadmin', ${protectedMfaSecret})
       `;
       console.log(`Created platform administrator ${email}.`);
     }

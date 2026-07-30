@@ -7,10 +7,18 @@ export const authCookieNames = {
   refresh: 'ai_saas_refresh',
   profile: 'ai_saas_profile',
   mfaChallenge: 'ai_saas_mfa_challenge',
+  csrf: 'ai_saas_csrf',
 } as const;
 
 const secure = process.env.NODE_ENV === 'production';
 const baseOptions = { httpOnly: true, secure, sameSite: 'lax' as const, path: '/' };
+const csrfOptions = { httpOnly: false, secure, sameSite: 'lax' as const, path: '/' };
+
+function ensureCsrfCookie(store: Awaited<ReturnType<typeof cookies>>) {
+  if (!store.get(authCookieNames.csrf)?.value) {
+    store.set(authCookieNames.csrf, crypto.randomBytes(32).toString('base64url'), { ...csrfOptions, maxAge: 7 * 24 * 60 * 60 });
+  }
+}
 
 function encodeProfile(profile: AuthProfile, refreshToken: string) {
   const payload = Buffer.from(JSON.stringify(profile), 'utf8').toString('base64url');
@@ -36,6 +44,7 @@ export async function setAuthCookies(result: AuthResponse) {
   store.set(authCookieNames.access, result.access_token, { ...baseOptions, maxAge: 15 * 60 });
   store.set(authCookieNames.refresh, result.refresh_token, { ...baseOptions, maxAge: 7 * 24 * 60 * 60 });
   store.set(authCookieNames.profile, encodeProfile({ tenant: result.tenant, user: result.user }, result.refresh_token), { ...baseOptions, maxAge: 7 * 24 * 60 * 60 });
+  ensureCsrfCookie(store);
   store.delete(authCookieNames.mfaChallenge);
 }
 
@@ -47,6 +56,7 @@ export async function rotateTokenCookies(accessToken: string, refreshToken: stri
   store.set(authCookieNames.access, accessToken, { ...baseOptions, maxAge: 15 * 60 });
   store.set(authCookieNames.refresh, refreshToken, { ...baseOptions, maxAge: 7 * 24 * 60 * 60 });
   if (profile) store.set(authCookieNames.profile, encodeProfile(profile, refreshToken), { ...baseOptions, maxAge: 7 * 24 * 60 * 60 });
+  ensureCsrfCookie(store);
 }
 
 export async function setMfaChallengeCookie(challengeToken: string) {

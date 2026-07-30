@@ -211,7 +211,10 @@ async function verify() {
 
     console.log('Platform administrator UMS verification passed.');
   } finally {
-    if (tenantId) await adminSql`DELETE FROM tenants WHERE id = ${tenantId}`.catch(() => undefined);
+    if (tenantId) await adminSql.begin(async (sql) => {
+      await sql`SELECT set_config('app.security_record_maintenance', 'on', true)`;
+      await sql`DELETE FROM tenants WHERE id = ${tenantId}`;
+    }).catch(() => undefined);
     if (platformIds.length) await adminSql`UPDATE platform_admins SET is_active = FALSE, auth_version = auth_version + 1 WHERE id = ANY(${platformIds})`.catch(() => undefined);
     if (rootId) await adminSql`UPDATE platform_admins SET is_active = FALSE, auth_version = auth_version + 1 WHERE id = ${rootId}`.catch(() => undefined);
     if (platformIds.length) await adminSql`DELETE FROM platform_admin_mfa_resets WHERE platform_admin_id = ANY(${platformIds})`.catch(() => undefined);

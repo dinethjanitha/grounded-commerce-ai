@@ -184,8 +184,11 @@ async function verify() {
     console.log('Module 2.5 tenant control-plane verification passed.');
   } finally {
     if (tenantIds.length || platformAdminId) {
-      await adminSql`DELETE FROM audit_logs WHERE tenant_id = ANY(${tenantIds}) OR actor_id = ${platformAdminId || null}`.catch(() => undefined);
-      for (const tenantId of tenantIds) await adminSql`DELETE FROM tenants WHERE id = ${tenantId}`.catch(() => undefined);
+      await adminSql.begin(async (sql) => {
+        await sql`SELECT set_config('app.security_record_maintenance', 'on', true)`;
+        await sql`DELETE FROM audit_logs WHERE tenant_id = ANY(${tenantIds}) OR actor_id = ${platformAdminId || null}`;
+        for (const tenantId of tenantIds) await sql`DELETE FROM tenants WHERE id = ${tenantId}`;
+      }).catch(() => undefined);
       if (platformAdminId) await adminSql`
         UPDATE platform_admins SET is_active = FALSE, auth_version = auth_version + 1
         WHERE id = ${platformAdminId}
