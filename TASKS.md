@@ -13,7 +13,7 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Module 2.6: Account Security, Recovery & User MFA** (6/6 Tasks Completed - ✅ COMPLETED)
 - [x] **Module 2.7: Incremental Dashboard & API Testing UI** (5/5 Parts Completed - COMPLETED)
 - [x] **Module 2.8: Production Security Hardening** (7/7 Tasks Completed - COMPLETED)
-- [ ] **Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking** (1/6 Tasks Completed - lifecycle foundation in progress)
+- [ ] **Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking** (2/6 Tasks Completed - ingestion foundation in progress)
 - [ ] **Module 4: High-Accuracy RAG Engine, Sales Prompts & Cost Metering** (0/5 Tasks Completed)
 - [ ] **Module 5: Embeddable Web Sales Widget (Shadow DOM SDK)** (0/5 Tasks Completed)
 - [ ] **Module 6: Meta WhatsApp Business Cloud API Integration** (0/5 Tasks Completed)
@@ -120,12 +120,13 @@ This file is the **permanent task tracking document** for the project. Tasks are
 *Status*: 🟡 **IN PROGRESS** - lifecycle foundation implemented; ingestion/indexing pending
 
 - [x] **Task 3.0**: Add tenant-isolated, versioned knowledge items with draft/published/archived lifecycle, immutable revisions, audit events, and index/delete job records (`0010_knowledge_lifecycle.sql`). Add owner/admin API routes and dashboard workspace for create, edit, publish, archive, filtering, and review.
+- [x] **Task 3.1**: Harden the FastAPI RAG service with validated configuration, internal API-key authentication, request IDs, JSON logs, liveness/readiness endpoints, and deterministic FAQ/product/article/policy chunk preview contracts with containerized tests.
 
-- [ ] **Task 3.1**: Build Python FastAPI microservice structure (`apps/rag-service`).
-- [ ] **Task 3.2**: Build CSV Product Catalog Auto-Header Normalizer (Maps varying CSV headers into standard product schema with images, prices, buy links).
-- [ ] **Task 3.3**: Build FAQ Parser (Question-Answer paired chunker).
-- [ ] **Task 3.4**: Build PDF/DOCX Policy Parser (Hierarchical section chunker).
-- [ ] **Task 3.5**: Build Embedding & Vector Upload Pipeline (`text-embedding-3-small` -> Qdrant with `tenant_id` payload).
+- [x] **Task 3.2**: Build secure file upload/storage registration and idempotent document ingestion jobs. Added immutable migration `0011_secure_document_ingestion.sql`, private S3-compatible presigned uploads (MinIO/R2/S3), owner/admin and plan quota enforcement, filename/MIME/signature/size/checksum validation, tenant+checksum idempotency, verification-before-ready processing, ingestion job status/stage/progress/error fields, RLS/grants, secure BFF routes, and dashboard upload progress UI. Code verification passes; live acceptance requires Docker/PostgreSQL/MinIO runtime.
+- [ ] **Task 3.3**: Build CSV Product Catalog Auto-Header Normalizer (Maps varying CSV headers into standard product schema with images, prices, buy links).
+- [ ] **Task 3.4**: Build FAQ Parser (Question-Answer paired chunker).
+- [ ] **Task 3.5**: Build PDF/DOCX Policy Parser (Hierarchical section chunker).
+- [ ] **Task 3.6**: Build Embedding & Vector Upload Pipeline (`text-embedding-3-small` -> Qdrant with `tenant_id` payload).
 - [ ] *Verification*: Upload test product catalog CSV and verify structured Qdrant vector indexing filtered by tenant.
 
 ---

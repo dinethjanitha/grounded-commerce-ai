@@ -214,3 +214,10 @@ export async function publishKnowledgeItem(itemId: string) {
 export async function archiveKnowledgeItem(itemId: string) {
   return (await dashboardApi.post<{ item: KnowledgeItem }>(`/tenant/knowledge/${encodeURIComponent(itemId)}/archive`)).data.item;
 }
+
+export async function initiateDocumentUpload(input: { filename: string; mime_type: string; size_bytes: number; checksum_sha256: string }) {
+  return (await dashboardApi.post<{ document: { id: string; status: string }; upload_url: string | null; idempotent: boolean }>('/tenant/documents/upload-init', input)).data;
+}
+export async function completeDocumentUpload(document_id: string) {
+  return (await dashboardApi.post<{ document: { id: string; status: string }; job: { status: string; stage: string; progress: number } }>('/tenant/documents/upload-complete', { document_id })).data;
+}

@@ -76,6 +76,11 @@ export const envSchema = z.object({
   WHATSAPP_VERIFY_TOKEN: z.string().optional(),
   WHATSAPP_API_TOKEN: z.string().optional(),
   WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+  S3_ENDPOINT: z.string().url().optional().or(z.literal('')),
+  S3_BUCKET_NAME: z.string().min(3).default('saas-knowledge-uploads'),
+  S3_ACCESS_KEY_ID: z.string().optional().or(z.literal('')),
+  S3_SECRET_ACCESS_KEY: z.string().optional().or(z.literal('')),
+  S3_REGION: z.string().min(1).default('us-east-1'),
 }).superRefine((value, context) => {
   if (value.NODE_ENV === 'production' && !value.MFA_ENCRYPTION_KEY) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['MFA_ENCRYPTION_KEY'], message: 'MFA_ENCRYPTION_KEY is required in production' });

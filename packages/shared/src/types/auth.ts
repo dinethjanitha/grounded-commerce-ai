@@ -102,6 +102,16 @@ export const knowledgeListQuerySchema = z.object({
   kind: knowledgeKindSchema.optional(),
   status: knowledgeStatusSchema.optional(),
 });
+
+export const documentUploadInitSchema = z.object({
+  filename: z.string().trim().min(1).max(255).refine((v) => !/[\\/\0]/.test(v), 'Filename contains an invalid path character.'),
+  mime_type: z.string().trim().toLowerCase().min(1).max(120),
+  size_bytes: z.coerce.number().int().positive().max(52428800),
+  checksum_sha256: z.string().regex(/^[a-f0-9]{64}$/, 'Checksum must be a SHA-256 hex digest.'),
+});
+export type DocumentUploadInitDto = z.infer<typeof documentUploadInitSchema>;
+export const documentIdSchema = z.string().uuid('Document ID must be a valid UUID');
+export const documentUploadCompleteSchema = z.object({ document_id: documentIdSchema });
 export type KnowledgeListQuery = z.infer<typeof knowledgeListQuerySchema>;
 
 export const paginationSchema = z.object({

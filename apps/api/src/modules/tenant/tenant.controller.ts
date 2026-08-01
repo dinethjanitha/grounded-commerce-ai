@@ -3,11 +3,13 @@ import {
   acceptInvitationSchema, createInvitationSchema, invitationIdSchema, memberIdSchema,
   createKnowledgeItemSchema, knowledgeIdSchema, knowledgeListQuerySchema, paginationSchema,
   tenantUpdateSchema, updateKnowledgeItemSchema, updateMemberSchema,
+  documentUploadInitSchema, documentUploadCompleteSchema,
 } from '@ai-saas/shared';
 import { authenticateJwt, AuthenticatedRequest, requireRoles } from '../../middleware/auth.middleware.js';
 import { publicAuthRateLimiter, tenantRateLimiter } from '../../middleware/rate-limiter.middleware.js';
 import { TenantService } from './tenant.service.js';
 import { KnowledgeService } from '../knowledge/knowledge.service.js';
+import { DocumentService } from '../documents/document.service.js';
 
 export const tenantRouter = Router();
 
@@ -57,6 +59,16 @@ tenantRouter.get('/knowledge', async (req: AuthenticatedRequest, res: Response) 
 tenantRouter.post('/knowledge', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
   try { res.status(201).json({ item: await KnowledgeService.create(req.tenantId!, createKnowledgeItemSchema.parse(req.body), knowledgeContext(req)) }); }
   catch (error) { sendError(res, error, 'Knowledge item creation failed.'); }
+});
+
+tenantRouter.post('/documents/upload-init', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.status(201).json(await DocumentService.initiate(req.tenantId!, documentUploadInitSchema.parse(req.body))); }
+  catch (error) { sendError(res, error, 'Document upload could not be initiated.'); }
+});
+
+tenantRouter.post('/documents/upload-complete', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json(await DocumentService.complete(req.tenantId!, documentUploadCompleteSchema.parse(req.body).document_id)); }
+  catch (error) { sendError(res, error, 'Document upload could not be completed.'); }
 });
 
 tenantRouter.get('/knowledge/:itemId', async (req: AuthenticatedRequest, res: Response) => {

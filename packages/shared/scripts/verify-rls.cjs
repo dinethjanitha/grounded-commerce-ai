@@ -42,13 +42,22 @@ async function verifyRls() {
     const policyTables = await adminSql`
       SELECT relname, relrowsecurity, relforcerowsecurity
       FROM pg_class
-      WHERE relname IN ('tenants', 'users', 'documents', 'conversations', 'messages', 'api_keys', 'usage_logs', 'refresh_tokens')
+      WHERE relname IN ('tenants', 'users', 'documents', 'conversations', 'messages', 'api_keys', 'usage_logs', 'refresh_tokens', 'document_ingestion_jobs')
     `;
     if (
-      policyTables.length !== 8 ||
+      policyTables.length !== 9 ||
       policyTables.some((table) => !table.relrowsecurity || !table.relforcerowsecurity)
     ) {
       throw new Error('One or more tenant tables do not have ENABLE RLS and FORCE RLS.');
+    }
+    const acl = await appSql`
+      SELECT has_table_privilege(current_user, 'document_ingestion_jobs', 'SELECT') AS can_select,
+             has_table_privilege(current_user, 'document_ingestion_jobs', 'INSERT') AS can_insert,
+             has_table_privilege(current_user, 'document_ingestion_jobs', 'UPDATE') AS can_update,
+             has_table_privilege(current_user, 'document_ingestion_jobs', 'DELETE') AS can_delete
+    `;
+    if (!acl[0]?.can_select || !acl[0]?.can_insert || !acl[0]?.can_update || acl[0]?.can_delete) {
+      throw new Error('Document ingestion job ACL is not least-privilege compliant.');
     }
 
     [tenantA] = await adminSql`

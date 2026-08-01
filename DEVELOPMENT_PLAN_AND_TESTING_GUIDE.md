@@ -250,6 +250,9 @@ Build a versioned, reviewable knowledge workflow first, then parse raw PDFs, DOC
 
 ### 3.2 Functional Checklist
 - [x] **Knowledge lifecycle foundation**: Tenant-isolated knowledge items, immutable revisions, draft/published/archived states, audit records, and queued index/delete jobs exposed through owner/admin APIs and the dashboard workspace.
+- [x] **Ingestion service foundation**: Internal-only FastAPI service with strict environment validation, API-key authentication, request IDs, JSON request logs, liveness/readiness endpoints, and containerized tests.
+- [x] **Domain chunk preview contracts**: FAQ pairs remain intact, products remain one structured chunk per item, and article/policy chunks preserve section headings with deterministic IDs and content hashes.
+- [x] **Secure upload and job registration**: Register tenant-scoped documents, enforce plan limits/checksums, store objects privately through presigned S3-compatible uploads, verify object metadata/signatures before processing, and enqueue idempotent ingestion work in `document_ingestion_jobs`.
 - [ ] **CSV Auto-Header Normalizer**: Flexible column mapper that detects varying CSV headers (`Title`/`Item Name`, `Price`/`Cost`, `Stock`/`Inventory`) and normalizes them into standard product schema.
 - [ ] **FAQ Parser**: Parses Question & Answer pairs and preserves intact Q&A chunks.
 - [ ] **PDF/DOCX Policy Parser**: Hierarchical chunker preserving document section headings.
@@ -261,6 +264,8 @@ Build a versioned, reviewable knowledge workflow first, then parse raw PDFs, DOC
   * Ingest Document X for `Tenant A` and Document Y for `Tenant B`.
   * Perform vector search with filter `tenant_id == Tenant A`.
   * **Expected Result**: 100% of returned vectors belong to `Tenant A`. 0 vectors from `Tenant B`.
+
+* **Task 3.2 acceptance**: `npm.cmd run build --workspace=apps/api` and `npm.cmd run dashboard:verify` pass. Live migration/RLS/ACL and MinIO upload lifecycle must be run with Docker Desktop and PostgreSQL available (`npm.cmd run db:migrate`, `npm.cmd run db:verify-rls`, then initiate PUT, complete, and verify the queued ingestion job). Containerized RAG verification remains `npm.cmd run verify:module3.1`.
 
 ---
 

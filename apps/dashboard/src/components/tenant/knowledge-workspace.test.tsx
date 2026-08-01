@@ -29,7 +29,7 @@ describe('KnowledgeWorkspace', () => {
   it('creates a manual draft through the knowledge editor', async () => {
     const user = userEvent.setup();
     renderWorkspace();
-    await user.click(screen.getAllByRole('button', { name: /add knowledge/i })[0]);
+    await user.click(screen.getAllByRole('button', { name: /add knowledge/i })[0]!);
     await user.type(screen.getByLabelText('Title'), 'Returns policy');
     await user.type(screen.getByLabelText('Content'), 'Returns are accepted within 14 days.');
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
