@@ -1,11 +1,13 @@
 import { Request, Response, Router } from 'express';
 import {
   acceptInvitationSchema, createInvitationSchema, invitationIdSchema, memberIdSchema,
-  paginationSchema, tenantUpdateSchema, updateMemberSchema,
+  createKnowledgeItemSchema, knowledgeIdSchema, knowledgeListQuerySchema, paginationSchema,
+  tenantUpdateSchema, updateKnowledgeItemSchema, updateMemberSchema,
 } from '@ai-saas/shared';
 import { authenticateJwt, AuthenticatedRequest, requireRoles } from '../../middleware/auth.middleware.js';
 import { publicAuthRateLimiter, tenantRateLimiter } from '../../middleware/rate-limiter.middleware.js';
 import { TenantService } from './tenant.service.js';
+import { KnowledgeService } from '../knowledge/knowledge.service.js';
 
 export const tenantRouter = Router();
 
@@ -41,6 +43,40 @@ tenantRouter.patch('/', requireRoles('owner', 'admin'), async (req: Authenticate
 
 tenantRouter.get('/entitlements', async (req: AuthenticatedRequest, res: Response) => {
   res.json({ entitlements: await TenantService.getEntitlements(req.tenantId!) });
+});
+
+function knowledgeContext(req: AuthenticatedRequest) {
+  return { actorId: req.user!.userId, ipAddress: req.ip, requestId: String(req.header('X-Request-ID') || '') };
+}
+
+tenantRouter.get('/knowledge', async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json(await KnowledgeService.list(req.tenantId!, knowledgeListQuerySchema.parse(req.query))); }
+  catch (error) { sendError(res, error, 'Knowledge listing failed.'); }
+});
+
+tenantRouter.post('/knowledge', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.status(201).json({ item: await KnowledgeService.create(req.tenantId!, createKnowledgeItemSchema.parse(req.body), knowledgeContext(req)) }); }
+  catch (error) { sendError(res, error, 'Knowledge item creation failed.'); }
+});
+
+tenantRouter.get('/knowledge/:itemId', async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json(await KnowledgeService.get(req.tenantId!, knowledgeIdSchema.parse(req.params.itemId))); }
+  catch (error) { sendError(res, error, 'Knowledge item could not be loaded.'); }
+});
+
+tenantRouter.patch('/knowledge/:itemId', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json(await KnowledgeService.update(req.tenantId!, knowledgeIdSchema.parse(req.params.itemId), updateKnowledgeItemSchema.parse(req.body), knowledgeContext(req)) ); }
+  catch (error) { sendError(res, error, 'Knowledge item update failed.'); }
+});
+
+tenantRouter.post('/knowledge/:itemId/publish', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ item: await KnowledgeService.publish(req.tenantId!, knowledgeIdSchema.parse(req.params.itemId), knowledgeContext(req)) }); }
+  catch (error) { sendError(res, error, 'Knowledge publication failed.'); }
+});
+
+tenantRouter.post('/knowledge/:itemId/archive', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ item: await KnowledgeService.archive(req.tenantId!, knowledgeIdSchema.parse(req.params.itemId), knowledgeContext(req)) }); }
+  catch (error) { sendError(res, error, 'Knowledge archive failed.'); }
 });
 
 tenantRouter.get('/members', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {

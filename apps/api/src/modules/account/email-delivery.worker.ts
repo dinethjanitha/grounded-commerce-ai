@@ -67,23 +67,23 @@ export class EmailDeliveryWorker {
     const sql = getDbClient();
     let processed = 0;
     try {
-      const tenantItems = await sql`SELECT * FROM claim_tenant_email_outbox(${limit})`;
-      const platformItems = await sql`SELECT * FROM claim_platform_email_outbox(${limit})`;
+      const tenantItems = await sql`SELECT * FROM claim_tenant_email_outbox(${limit}::integer)`;
+      const platformItems = await sql`SELECT * FROM claim_platform_email_outbox(${limit}::integer)`;
       for (const item of tenantItems) {
         try {
           const result = await deliverTransactionalEmail(item.recipient, item.template, item.payload);
-          await sql`SELECT complete_tenant_email_outbox(${item.id}, TRUE, ${result.id || null}, NULL)`;
+          await sql`SELECT complete_tenant_email_outbox(${item.id}::uuid, TRUE, ${result.id || null}::text, NULL::text)`;
         } catch (error) {
-          await sql`SELECT complete_tenant_email_outbox(${item.id}, FALSE, NULL, ${(error as Error).message})`;
+          await sql`SELECT complete_tenant_email_outbox(${item.id}::uuid, FALSE, NULL::text, ${(error as Error).message}::text)`;
         }
         processed += 1;
       }
       for (const item of platformItems) {
         try {
           const result = await deliverTransactionalEmail(item.recipient, item.template, item.payload);
-          await sql`SELECT complete_platform_email_outbox(${item.id}, TRUE, ${result.id || null}, NULL)`;
+          await sql`SELECT complete_platform_email_outbox(${item.id}::uuid, TRUE, ${result.id || null}::text, NULL::text)`;
         } catch (error) {
-          await sql`SELECT complete_platform_email_outbox(${item.id}, FALSE, NULL, ${(error as Error).message})`;
+          await sql`SELECT complete_platform_email_outbox(${item.id}::uuid, FALSE, NULL::text, ${(error as Error).message}::text)`;
         }
         processed += 1;
       }

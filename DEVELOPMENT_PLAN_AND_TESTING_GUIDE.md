@@ -226,7 +226,7 @@ Implementation now includes encrypted platform MFA/invitation/recovery secrets, 
 
 Static verification passes: shared and API builds, API/dashboard typechecks, ESLint, 35 Vitest tests, environment validation, and the optimized Next.js build.
 
-Database acceptance requires local infrastructure:
+Database acceptance passed locally. The completed procedure is:
 
 1. Add a stable random `MFA_ENCRYPTION_KEY` with at least 32 characters to the root `.env`. Store the production value in the deployment secret manager. Do not rotate it without re-encrypting existing secrets.
 2. Start PostgreSQL and Redis with `npm.cmd run docker:up`.
@@ -234,19 +234,22 @@ Database acceptance requires local infrastructure:
 4. Run `npm.cmd run module2.8:verify`.
 5. Run the cumulative regressions before release: `npm.cmd run module2.6:verify`, `npm.cmd run module2.7:part5:ums`, and the platform BFF acceptance commands.
 
-The Module 2.8 live verifier covers expired lockout reset, five-attempt lockout, password reset and token reuse rejection, password change, two-device inventory, individual session invalidation, logout-all, encrypted database values, append-only event rejection, and email retry scheduling.
+The Module 2.8 live verifier passes and covers expired lockout reset, five-attempt lockout, password reset and token reuse rejection, password change, two-device inventory, individual session invalidation, logout-all, encrypted database values, append-only event rejection, and email retry scheduling.
 
 ### 2.8.1 Next Slice
-After migration and live acceptance pass, proceed to Module 3 knowledge ingestion while continuing to use the dashboard for incremental API acceptance.
+Module 2.8 is complete. Proceed with Module 3 knowledge ingestion while continuing to use the dashboard for incremental API acceptance.
 
 ---
 
 ## 📌 Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking
 
+**Status: IN PROGRESS** - the versioned tenant knowledge lifecycle and dashboard/API acceptance slice is implemented. Parser, storage, worker, embedding, and Qdrant indexing remain ahead.
+
 ### 3.1 Development Goals
-Build the Python FastAPI microservice that parses raw PDFs, DOCX, CSV product catalogs/menus, and FAQs into domain-specific vector embeddings in Qdrant tagged with `tenant_id`.
+Build a versioned, reviewable knowledge workflow first, then parse raw PDFs, DOCX, CSV product catalogs/menus, and FAQs into domain-specific vector embeddings in Qdrant tagged with `tenant_id`.
 
 ### 3.2 Functional Checklist
+- [x] **Knowledge lifecycle foundation**: Tenant-isolated knowledge items, immutable revisions, draft/published/archived states, audit records, and queued index/delete jobs exposed through owner/admin APIs and the dashboard workspace.
 - [ ] **CSV Auto-Header Normalizer**: Flexible column mapper that detects varying CSV headers (`Title`/`Item Name`, `Price`/`Cost`, `Stock`/`Inventory`) and normalizes them into standard product schema.
 - [ ] **FAQ Parser**: Parses Question & Answer pairs and preserves intact Q&A chunks.
 - [ ] **PDF/DOCX Policy Parser**: Hierarchical chunker preserving document section headings.

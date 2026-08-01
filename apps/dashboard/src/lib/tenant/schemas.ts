@@ -32,6 +32,18 @@ export const invitationAcceptanceSchema = z.object({
 
 export type InvitationAcceptanceValues = z.infer<typeof invitationAcceptanceSchema>;
 
+export const knowledgeCreateSchema = z.object({
+  kind: z.enum(['product', 'faq', 'policy', 'article']),
+  title: z.string().trim().min(2, 'Enter a title.').max(255),
+  content: z.string().trim().min(1, 'Enter the knowledge content.').max(500_000),
+  language: z.string().trim().regex(/^[A-Za-z]{2}(?:-[A-Za-z]{2})?$/, 'Use a valid language code.'),
+  tags: z.array(z.string().trim().min(1).max(40)).max(20),
+  structured_data: z.record(z.string(), z.unknown()),
+});
+export type KnowledgeCreateValues = z.infer<typeof knowledgeCreateSchema>;
+export const knowledgeUpdateSchema = knowledgeCreateSchema.partial().refine((value) => Object.keys(value).length > 0, 'Enter at least one field to update.');
+export type KnowledgeUpdateValues = z.infer<typeof knowledgeUpdateSchema>;
+
 export const apiKeyFormSchema = z.object({
   name: z.string().trim().min(2, 'Key name must contain at least 2 characters.').max(100),
   permissions: z.array(z.enum(['chat:read', 'chat:write', 'config:read'])).min(1, 'Select at least one permission.'),

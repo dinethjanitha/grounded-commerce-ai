@@ -1,5 +1,5 @@
 import { dashboardApi } from '@/lib/api/axios-client';
-import type { ApiKeyFormValues, CompanySettingsFormValues, InvitationAcceptanceValues, InvitationFormValues } from './schemas';
+import type { ApiKeyFormValues, CompanySettingsFormValues, InvitationAcceptanceValues, InvitationFormValues, KnowledgeCreateValues, KnowledgeUpdateValues } from './schemas';
 
 export type TenantRole = 'owner' | 'admin' | 'agent' | 'viewer';
 export type ApiKeyPermission = 'chat:read' | 'chat:write' | 'config:read';
@@ -73,6 +73,55 @@ export interface TenantEntitlements {
   current_storage_bytes: number | string;
 }
 
+export type KnowledgeKind = 'product' | 'faq' | 'policy' | 'article';
+export type KnowledgeStatus = 'draft' | 'published' | 'archived';
+
+export interface KnowledgeItem {
+  id: string;
+  tenant_id: string;
+  kind: KnowledgeKind;
+  source_type: 'manual' | 'upload' | 'connector';
+  language: string;
+  status: KnowledgeStatus;
+  current_version: number | string;
+  published_version: number | string | null;
+  tags: string[];
+  metadata: Record<string, unknown>;
+  title: string;
+  content_preview?: string;
+  job_status?: 'queued' | 'processing' | 'completed' | 'failed' | null;
+  job_stage?: string | null;
+  job_progress?: number | string | null;
+  created_at: string;
+  updated_at: string;
+  published_at: string | null;
+}
+
+export interface KnowledgeVersion {
+  id: string;
+  version: number | string;
+  title: string;
+  content: string;
+  structured_data: Record<string, unknown>;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface KnowledgeJob {
+  id: string;
+  version_id: string | null;
+  job_type: 'index' | 'delete';
+  status: 'queued' | 'processing' | 'completed' | 'failed';
+  stage: string;
+  progress: number | string;
+  attempts: number | string;
+  error_code: string | null;
+  error_message: string | null;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
 export async function getTenantProfile() {
   return (await dashboardApi.get<{ tenant: TenantProfile }>('/tenant')).data.tenant;
 }
@@ -140,4 +189,28 @@ export async function createTenantApiKey(values: ApiKeyFormValues) {
 
 export async function revokeTenantApiKey(apiKeyId: string) {
   await dashboardApi.delete(`/tenant/api-keys/${encodeURIComponent(apiKeyId)}`);
+}
+
+export async function getKnowledgeItems(filters: { page?: number; search?: string; kind?: KnowledgeKind; status?: KnowledgeStatus } = {}) {
+  return (await dashboardApi.get<{ items: KnowledgeItem[]; page: number; limit: number; total: number }>('/tenant/knowledge', { params: { page: filters.page || 1, limit: 20, search: filters.search || undefined, kind: filters.kind || undefined, status: filters.status || undefined } })).data;
+}
+
+export async function getKnowledgeItem(itemId: string) {
+  return (await dashboardApi.get<{ item: KnowledgeItem; versions: KnowledgeVersion[]; jobs: KnowledgeJob[] }>(`/tenant/knowledge/${encodeURIComponent(itemId)}`)).data;
+}
+
+export async function createKnowledgeItem(values: KnowledgeCreateValues) {
+  return (await dashboardApi.post<{ item: KnowledgeItem }>('/tenant/knowledge', values)).data.item;
+}
+
+export async function updateKnowledgeItem(itemId: string, values: KnowledgeUpdateValues) {
+  return (await dashboardApi.patch<{ item: KnowledgeItem; version: KnowledgeVersion }>(`/tenant/knowledge/${encodeURIComponent(itemId)}`, values)).data;
+}
+
+export async function publishKnowledgeItem(itemId: string) {
+  return (await dashboardApi.post<{ item: KnowledgeItem }>(`/tenant/knowledge/${encodeURIComponent(itemId)}/publish`)).data.item;
+}
+
+export async function archiveKnowledgeItem(itemId: string) {
+  return (await dashboardApi.post<{ item: KnowledgeItem }>(`/tenant/knowledge/${encodeURIComponent(itemId)}/archive`)).data.item;
 }

@@ -23,8 +23,30 @@ function quoteLiteral(value) {
   return `'${String(value).replace(/'/g, "''")}'`;
 }
 
-function encryptedSecret(value, encryptionKey) {
-  if (!value || value.split('.').length === 3) return value;
+function decryptSecret(value, encryptionKey) {
+  const [iv, tag, encrypted] = String(value).split('.');
+  if (!iv || !tag || !encrypted) throw new Error('Encrypted secret is invalid.');
+  const key = crypto.createHash('sha256').update(encryptionKey).digest();
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url'));
+  decipher.setAuthTag(Buffer.from(tag, 'base64url'));
+  return Buffer.concat([
+    decipher.update(Buffer.from(encrypted, 'base64url')),
+    decipher.final(),
+  ]).toString('utf8');
+}
+
+function encryptedSecret(value, encryptionKey, legacyEncryptionKey) {
+  if (!value) return value;
+  if (value.split('.').length === 3) {
+    try {
+      decryptSecret(value, encryptionKey);
+      return value;
+    } catch (currentKeyError) {
+      if (!legacyEncryptionKey || legacyEncryptionKey === encryptionKey) throw currentKeyError;
+      const plaintext = decryptSecret(value, legacyEncryptionKey);
+      value = plaintext;
+    }
+  }
   const key = crypto.createHash('sha256').update(encryptionKey).digest();
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
@@ -133,7 +155,7 @@ async function migrate() {
       ];
       for (const [table, rows] of locations) {
         for (const row of rows) {
-          const protectedValue = encryptedSecret(row.mfa_secret, encryptionKey);
+          const protectedValue = encryptedSecret(row.mfa_secret, encryptionKey, process.env.JWT_SECRET);
           if (protectedValue !== row.mfa_secret) {
             await sql.unsafe(`UPDATE ${quoteIdentifier(table)} SET mfa_secret = $1 WHERE id = $2`, [protectedValue, row.id]);
           }
@@ -149,12 +171,14 @@ async function migrate() {
       await sql.unsafe(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${roleIdentifier}`);
       await sql.unsafe(
         `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE ` +
-        'tenants, users, documents, conversations, messages, api_keys, usage_logs, refresh_tokens, ' +
+        'tenants, users, documents, conversations, messages, api_keys, usage_logs, refresh_tokens, auth_tokens, ' +
         'plan_entitlements, tenant_invitations, platform_admins, platform_refresh_tokens, ' +
         'platform_mfa_challenges, platform_admin_invitations, platform_admin_mfa_resets, ' +
-        'platform_email_outbox, platform_auth_tokens, email_outbox ' +
+        'platform_email_outbox, platform_auth_tokens, email_outbox, ' +
+        'knowledge_items, knowledge_item_versions, knowledge_jobs ' +
         `TO ${roleIdentifier}`
       );
+      await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE knowledge_item_versions FROM ${roleIdentifier}`);
       await sql.unsafe(`GRANT SELECT, INSERT ON TABLE audit_logs, auth_events, platform_auth_events TO ${roleIdentifier}`);
       await sql.unsafe(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${roleIdentifier}`);
       await sql.unsafe(

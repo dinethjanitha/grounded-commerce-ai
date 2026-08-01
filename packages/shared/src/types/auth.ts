@@ -72,6 +72,38 @@ export const tenantUpdateSchema = z.object({
 }).refine((value) => Object.keys(value).length > 0, 'At least one field must be provided');
 export type TenantUpdateDto = z.infer<typeof tenantUpdateSchema>;
 
+export const knowledgeKindSchema = z.enum(['product', 'faq', 'policy', 'article']);
+export const knowledgeStatusSchema = z.enum(['draft', 'published', 'archived']);
+export const knowledgeIdSchema = z.string().uuid('Knowledge item ID must be a valid UUID');
+
+const knowledgeTitle = z.string().trim().min(2, 'A knowledge title is required.').max(255);
+const knowledgeContent = z.string().trim().min(1, 'Knowledge content is required.').max(500_000);
+
+export const createKnowledgeItemSchema = z.object({
+  kind: knowledgeKindSchema,
+  title: knowledgeTitle,
+  content: knowledgeContent,
+  language: z.string().trim().regex(/^[A-Za-z]{2}(?:-[A-Za-z]{2})?$/, 'Use a valid language code.').default('en'),
+  tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+  structured_data: z.record(z.unknown()).default({}),
+});
+export type CreateKnowledgeItemDto = z.infer<typeof createKnowledgeItemSchema>;
+
+export const updateKnowledgeItemSchema = createKnowledgeItemSchema.partial().refine(
+  (value) => Object.keys(value).length > 0,
+  'At least one knowledge field must be provided.'
+);
+export type UpdateKnowledgeItemDto = z.infer<typeof updateKnowledgeItemSchema>;
+
+export const knowledgeListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  search: z.string().trim().max(255).default(''),
+  kind: knowledgeKindSchema.optional(),
+  status: knowledgeStatusSchema.optional(),
+});
+export type KnowledgeListQuery = z.infer<typeof knowledgeListQuerySchema>;
+
 export const paginationSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),

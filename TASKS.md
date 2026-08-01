@@ -12,8 +12,8 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Module 2.5: Tenant Control Plane & Platform Administration** (7/7 Tasks Completed - ✅ COMPLETED)
 - [x] **Module 2.6: Account Security, Recovery & User MFA** (6/6 Tasks Completed - ✅ COMPLETED)
 - [x] **Module 2.7: Incremental Dashboard & API Testing UI** (5/5 Parts Completed - COMPLETED)
-- [ ] **Module 2.8: Production Security Hardening** (Implementation completed; database acceptance pending)
-- [ ] **Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking** (0/5 Tasks Completed)
+- [x] **Module 2.8: Production Security Hardening** (7/7 Tasks Completed - COMPLETED)
+- [ ] **Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking** (1/6 Tasks Completed - lifecycle foundation in progress)
 - [ ] **Module 4: High-Accuracy RAG Engine, Sales Prompts & Cost Metering** (0/5 Tasks Completed)
 - [ ] **Module 5: Embeddable Web Sales Widget (Shadow DOM SDK)** (0/5 Tasks Completed)
 - [ ] **Module 6: Meta WhatsApp Business Cloud API Integration** (0/5 Tasks Completed)
@@ -100,7 +100,7 @@ This file is the **permanent task tracking document** for the project. Tasks are
 ---
 
 ## Module 2.8: Production Security Hardening
-*Status*: IMPLEMENTED - database-backed acceptance pending
+*Status*: COMPLETED - database-backed acceptance passed
 
 - [x] **Task 2.8.1**: Encrypt platform administrator, invitation, and MFA-recovery TOTP secrets at rest with AES-256-GCM and migrate legacy plaintext values.
 - [x] **Task 2.8.2**: Enforce append-only audit, tenant-auth-event, and platform-auth-event records with database triggers and restricted application-role grants.
@@ -110,14 +110,16 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Task 2.8.6**: Add a durable tenant/platform email retry worker with database claiming, stale-lock recovery, bounded exponential delay, and provider failure persistence.
 - [x] **Task 2.8.7**: Add BFF same-origin and CSRF mutation protection, CSP, HSTS, referrer/permissions policies, and platform recovery/security UI.
 - [x] *Static verification*: Shared/API builds, API and dashboard typechecks, ESLint, 35 dashboard tests, environment validation, and the Next.js production build pass.
-- [ ] *Database acceptance*: Configure `MFA_ENCRYPTION_KEY`, start PostgreSQL/Redis, run `npm.cmd run db:migrate`, then run `npm.cmd run module2.8:verify`. This verifies lockout, recovery-token reuse rejection, password/session invalidation, device metadata, encrypted secrets, append-only events, and email retry scheduling.
+- [x] *Database acceptance*: Migration `0009` and `npm.cmd run module2.8:verify` pass, covering lockout, recovery-token reuse rejection, password/session invalidation, device metadata, encrypted secrets, append-only events, and email retry scheduling.
 
-**Production credential requirement**: Add a random `MFA_ENCRYPTION_KEY` of at least 32 characters to the root `.env` and production secret manager before applying migration `0009`. It is currently missing locally. Keep it stable after migration; changing it without a controlled re-encryption process makes existing MFA secrets unreadable.
+**Production credential requirement**: A stable random `MFA_ENCRYPTION_KEY` of at least 32 characters is configured locally. Store a separate production value in the deployment secret manager and do not rotate it without re-encrypting existing secrets.
 
 ---
 
 ## 📌 Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking
-*Status*: ⏸️ **NOT STARTED**
+*Status*: 🟡 **IN PROGRESS** - lifecycle foundation implemented; ingestion/indexing pending
+
+- [x] **Task 3.0**: Add tenant-isolated, versioned knowledge items with draft/published/archived lifecycle, immutable revisions, audit events, and index/delete job records (`0010_knowledge_lifecycle.sql`). Add owner/admin API routes and dashboard workspace for create, edit, publish, archive, filtering, and review.
 
 - [ ] **Task 3.1**: Build Python FastAPI microservice structure (`apps/rag-service`).
 - [ ] **Task 3.2**: Build CSV Product Catalog Auto-Header Normalizer (Maps varying CSV headers into standard product schema with images, prices, buy links).
