@@ -17,6 +17,9 @@ function assertFormat(input: DocumentUploadInitDto) {
   const ext = extension(input.filename);
   const format = formats[ext];
   if (!format || !format.mime.includes(input.mime_type)) throw new Error('Unsupported file format or MIME type.');
+  if (input.import_kind === 'catalog' && ext !== 'csv') throw new Error('Catalog imports require a CSV file.');
+  if (input.import_kind === 'faq' && !['csv', 'txt', 'md'].includes(ext)) throw new Error('FAQ imports require CSV, TXT, or Markdown.');
+  if (input.import_kind === 'document' && !['pdf', 'docx', 'txt', 'md'].includes(ext)) throw new Error('Document imports require PDF, DOCX, TXT, or Markdown.');
   return ext;
 }
 function objectSignature(ext: string, mime: string, data: Buffer) {

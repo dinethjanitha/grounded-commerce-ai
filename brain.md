@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
 > Last repository audit: 2026-08-02
-> Current delivery point: Module 3 is 4/6 complete; Module 3.5 is next.
+> Current delivery point: Module 3 is 5/6 complete; Module 3.6 indexing is next.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File
@@ -67,10 +67,11 @@ Product principles:
 - **Module 3.2** — secure S3-compatible upload and document-ingestion registration.
 - **Module 3.3** — CSV product catalog parsing, review/correction, confirmation, revision creation, and live MinIO acceptance.
 - **Module 3.4** — FAQ parsing, duplicate/conflict review, correction, confirmation, stable revision creation, dashboard workflow, and live MinIO acceptance.
+- **Module 3.5** — deterministic PDF/DOCX/TXT/Markdown extraction, hierarchical chunk review, stable document revisions, dashboard workflow, and live MinIO acceptance.
 
 ### In Progress / Not Started
 
-- **Module 3** — 4/6 tasks complete. Tasks 3.5 and 3.6 remain.
+- **Module 3** — 5/6 tasks complete. Task 3.6 remains.
 - **Module 4** — high-accuracy retrieval/answer engine, reranking, grounded sales output, cost metering.
 - **Module 5** — embeddable web widget.
 - **Module 6** — Meta WhatsApp Cloud API.
@@ -133,6 +134,10 @@ Key Module 3 files:
 - `apps/rag-service/app/catalog_worker.py`
 - `apps/rag-service/app/faq.py`
 - `apps/rag-service/app/faq_worker.py`
+- `apps/rag-service/app/document_parser.py`
+- `apps/rag-service/app/document_worker.py`
+- `apps/api/src/modules/documents/document-import.service.ts`
+- `apps/dashboard/src/components/tenant/document-import-review.tsx`
 - `apps/dashboard/src/components/tenant/knowledge-workspace.tsx`
 - `apps/dashboard/src/components/tenant/document-upload.tsx`
 - `apps/dashboard/src/components/tenant/catalog-import-review.tsx`
@@ -143,6 +148,8 @@ Key Module 3 files:
 - `packages/shared/src/db/migrations/0013_faq_ingestion.sql`
 - `packages/shared/src/db/migrations/0014_catalog_tenant_integrity.sql`
 - `packages/shared/src/db/migrations/0015_faq_review_hardening.sql`
+- `packages/shared/src/db/migrations/0016_hierarchical_document_ingestion.sql`
+- `packages/shared/src/db/migrations/0017_document_source_identity.sql`
 
 ## 7. Identity, Tenant, and Platform Roles
 
@@ -209,6 +216,8 @@ Current migration sequence:
 0013_faq_ingestion.sql
 0014_catalog_tenant_integrity.sql
 0015_faq_review_hardening.sql
+0016_hierarchical_document_ingestion.sql
+0017_document_source_identity.sql
 ```
 
 Rules for every schema change:
@@ -294,6 +303,20 @@ Security/reliability constraints:
 - Confirmation is transactionally idempotent. Tenant-scoped normalized question identity reuses stable FAQ knowledge items, skips unchanged revisions, creates immutable changed drafts, and keeps the prior `published_version` until explicit publication.
 - Migration `0015_faq_review_hardening.sql` corrects the pre-existing `0013` schema through composite tenant job/actor/knowledge/document/import foreign keys and explicit review state without modifying an applied migration.
 - Live acceptance is `npm.cmd run module3:faq-live`; the cumulative gate is `npm.cmd run verify:module3.4`.
+
+## 12.2 Hierarchical Document Workflow (Implemented)
+
+- Secure uploads tagged `import_kind='document'` accept only PDF, DOCX, TXT, and Markdown and retain the Module 3.2 metadata, signature, size, and checksum verification boundary.
+- `pypdf` extracts bounded page-aware PDF text. Encrypted, malformed, extraction-failed, page-limit, text-limit, empty-page, and image-only/OCR-required cases have explicit safe outcomes.
+- DOCX is parsed as an untrusted ZIP/XML container with entry, compressed/uncompressed expansion, path, relationship, macro, embedded-object, block, and timeout limits. Headings, paragraphs, lists, and tables retain document order.
+- TXT supports UTF BOMs, UTF-8, and a bounded CP1252 fallback. Markdown preserves headings, paragraphs, lists, blockquotes, tables, links as text, code blocks, and escaped HTML without rendering or execution.
+- Deterministic chunks retain content hashes, stable UUIDs, heading ancestry, page/block/source locations, parser version/format, token estimates, warnings, and explicit include/exclude review state. No embeddings or model providers are involved.
+- The leased worker claims transactionally, recovers stale leases, heartbeats between download and parsing, retries transient infrastructure errors with backoff, fails terminally after attempt five, and makes parser/security failures immediately reviewable as safe terminal job states.
+- Authenticated tenant roles can read safe paginated previews. Owner/admin mutations cover metadata and chunk corrections, decisions, confirmation, cancellation, and retry through secure BFF routes.
+- Confirmation is transactional and idempotent. A tenant-scoped stable filename identity updates one logical article/policy, creates immutable revisions only when content changes, and preserves `published_version` until an explicit publish.
+- Migrations `0016_hierarchical_document_ingestion.sql` and `0017_document_source_identity.sql` add forced-RLS review/source tables, tenant-scoped composite foreign keys, least-privilege grants, and stable revision identity without changing an applied migration.
+- Live acceptance is `npm.cmd run module3:docs-live`; the cumulative gate is `npm.cmd run verify:module3.5`.
+- The cumulative gate passed on 2026-08-02 with 19 migrations, forced/auth RLS, 47 dashboard tests plus production build, 39 RAG tests, CSV/FAQ regressions, and live MinIO document acceptance. No provider key was introduced.
 
 ## 13. RAG and Chunking Decisions
 
@@ -435,6 +458,7 @@ Templates: root `.env.example` and `apps/dashboard/.env.example`. Actual `.env` 
 - `RAG_URL`, `RAG_PORT`, `RAG_INTERNAL_API_KEY`
 - `S3_ENDPOINT`, `S3_BUCKET_NAME`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`
 - FastAPI worker settings have safe defaults in `apps/rag-service/app/config.py`; production values should be explicit where operational tuning matters.
+- Document worker tuning uses `DOCUMENT_WORKER_ENABLED`, poll/stale timing, file/page/text/block/DOCX expansion limits, and `DOCUMENT_PROCESSING_TIMEOUT_SECONDS`. These are operational bounds, not secrets.
 
 ### Future Providers
 
@@ -511,6 +535,8 @@ Start with the narrowest relevant command, then run the cumulative gate when the
 | Module 3.3 cumulative | `npm.cmd run verify:module3.3` | full local stack |
 | FAQ live acceptance | `npm.cmd run module3:faq-live` | API dependencies, PostgreSQL, MinIO, RAG service |
 | Module 3.4 cumulative | `npm.cmd run verify:module3.4` | full local stack |
+| Document live acceptance | `npm.cmd run module3:docs-live` | API dependencies, PostgreSQL, MinIO, RAG service |
+| Module 3.5 cumulative | `npm.cmd run verify:module3.5` | full local stack |
 
 Also run `git diff --check` before handoff. Do not claim a live gate passed unless it ran successfully in the current implementation state or the task tracker explicitly records prior acceptance.
 
@@ -535,15 +561,15 @@ Also run `git diff --check` before handoff. Do not claim a live gate passed unle
 
 - Next.js 16.2.12 currently embeds advisory-affected PostCSS 8.4.31 and Sharp 0.34.5. npm proposes an unsafe downgrade to Next.js 9 through forced audit remediation. Recheck patched stable releases during dependency maintenance; meanwhile avoid untrusted CSS processing and unnecessary image transformations.
 - The repository contains older model/provider/version examples that are no longer authoritative.
-- Module 3 has parsers/upload foundations but no real embeddings, production Qdrant indexing, retrieval, reranking, or grounded answer generation yet.
+- Module 3 has complete deterministic ingestion/review foundations but no real embeddings, production Qdrant indexing, retrieval, reranking, or grounded answer generation yet.
 - Qdrant verification exists from the foundation, but end-to-end indexing of confirmed knowledge remains Module 3.6.
-- PDF/DOCX document parsing still needs representative fixtures, adversarial inputs, structural extraction, and live review acceptance in Module 3.5.
+- OCR remains out of scope; scanned image-only PDFs fail explicitly and require a future approved OCR workflow.
 - Full product observability, usage/cost metering, conversation storage, retention/deletion policy, consent/follow-up compliance, and automated RAG quality evaluation remain future work.
 - Local development uses MinIO; production S3/R2 permissions, encryption, lifecycle/retention, CORS, and recovery must be deployment-tested.
 
-## 23. Exact Next Task: Module 3.5 Document Parsing
+## 23. Exact Next Task: Module 3.6 Embedding and Qdrant Indexing
 
-Build Module 3.5 as a complete PDF/DOCX policy/article parsing and review slice. Reuse the secure upload, leased-worker, tenant-isolation, safe-preview, correction, cancellation, confirmation, and versioning patterns established by catalog and FAQ ingestion. Preserve heading ancestry and source locations; enforce decompression/page/paragraph/content limits; retain ambiguous or unsupported content for safe review; never invent missing text. Add a new immutable migration only if document-specific review persistence cannot safely reuse the current ingestion contracts. Include parser fixtures, adversarial archive/PDF cases, RLS/authorization negatives, dashboard review, and live MinIO acceptance. Do not add embeddings or Qdrant indexing until Module 3.6.
+Build Module 3.6 as the first embedding and Qdrant indexing slice. Index only explicitly published immutable revisions; use strict tenant filters and deterministic vector identities so retries replace rather than duplicate data. Keep PostgreSQL authoritative, make Qdrant rebuildable, version provider/model/dimension/collection configuration, implement leased retryable index/delete jobs, preserve old vectors until replacement succeeds, and add cross-tenant negative/live retrieval checks. Select the embedding provider deliberately and document only required backend secret variable names; do not implement answer generation, reranking, or Module 4 cost tracking in this slice.
 
 ## 24. Copy-Ready Prompt for a New Development Chat
 
@@ -552,9 +578,9 @@ You are continuing development of the repository at D:\01 TrpleWLabs\chatbot.
 
 First read brain.md completely. Then inspect the current code, TASKS.md, and DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md. Treat current code and immutable migrations as the source of truth. Preserve all unrelated dirty-worktree changes and never expose any .env values or secrets.
 
-Current state: Modules 1, 2, 2.5, 2.6, 2.7, and 2.8 are complete. Module 3.0 versioned knowledge lifecycle, 3.1 hardened FastAPI chunk previews, 3.2 secure upload/registration, 3.3 CSV catalog review, and 3.4 FAQ ingestion/review are complete. Module 3 is 4/6 complete. The full `npm.cmd run verify:module3.4` gate passed on 2026-08-02 with 44 dashboard tests, 32 RAG tests, catalog regression, and live MinIO FAQ acceptance. No AI-provider key is required yet.
+Current state: Modules 1, 2, 2.5, 2.6, 2.7, and 2.8 are complete. Module 3.0 versioned knowledge lifecycle, 3.1 hardened FastAPI chunk previews, 3.2 secure upload/registration, 3.3 CSV catalog review, 3.4 FAQ ingestion/review, and 3.5 hierarchical PDF/DOCX/TXT/Markdown extraction/review are complete. Module 3 is 5/6 complete. Module 3.5 has 39 RAG tests, 47 dashboard tests, forced-RLS/auth verification, and live MinIO document acceptance. No AI-provider key is required yet.
 
-Implement Module 3.5: production PDF/DOCX policy and article parsing with hierarchical heading-aware chunks, bounded and adversarially safe extraction, source locations, explicit review/correction, tenant isolation, secure BFF/dashboard workflow, durable leased-worker behavior, idempotent confirmation into immutable draft revisions, and live MinIO acceptance. Preserve published revisions and do not implement embeddings or Qdrant indexing yet.
+Implement Module 3.6: production embedding and Qdrant indexing for published revisions with a provider abstraction, versioned collection configuration, strict tenant payload filters, deterministic replacement, leased retries, delete/re-index handling, and live cross-tenant acceptance. Do not implement answer generation or reranking yet.
 
 When finished, update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md so the next chat knows exactly what changed, which commands passed, any required environment variables, known risks, and the next task. Never modify an applied migration and never run npm audit fix --force.
 ```

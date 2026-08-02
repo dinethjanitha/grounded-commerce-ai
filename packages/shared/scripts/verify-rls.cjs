@@ -112,6 +112,30 @@ async function verifyRls() {
     if (faqTenantForeignKeys.length !== 8) {
       throw new Error('FAQ relationships are not fully tenant-scoped.');
     }
+    const documentImportAcl = await appSql`
+      SELECT table_name,
+        has_table_privilege(current_user, table_name, 'SELECT') AS can_select,
+        has_table_privilege(current_user, table_name, 'INSERT') AS can_insert,
+        has_table_privilege(current_user, table_name, 'UPDATE') AS can_update,
+        has_table_privilege(current_user, table_name, 'DELETE') AS can_delete
+      FROM (VALUES ('document_imports'), ('document_import_chunks'), ('document_knowledge_sources')) AS tables(table_name)
+    `;
+    if (documentImportAcl.length !== 3 || documentImportAcl.some((table) => !table.can_select || !table.can_insert || !table.can_update || table.can_delete)) {
+      throw new Error('Document import ACL is not least-privilege compliant.');
+    }
+    const documentTenantForeignKeys = await adminSql`
+      SELECT conname FROM pg_constraint WHERE contype='f' AND conname IN (
+        'document_imports_tenant_document_fkey','document_imports_tenant_job_fkey',
+        'document_imports_tenant_confirmed_by_fkey','document_imports_tenant_cancelled_by_fkey',
+        'document_chunks_tenant_import_fkey','document_chunks_tenant_resolved_by_fkey',
+        'document_sources_tenant_document_fkey','document_sources_tenant_knowledge_fkey','document_sources_tenant_import_fkey'
+      )
+    `;
+    if (documentTenantForeignKeys.length !== 9) throw new Error('Document import relationships are not fully tenant-scoped.');
+    const documentIdentityConstraints = await adminSql`
+      SELECT conname FROM pg_constraint WHERE conname='document_sources_tenant_identity_unique'
+    `;
+    if (documentIdentityConstraints.length !== 1) throw new Error('Document source identity is not tenant-unique.');
 
     [tenantA] = await adminSql`
       INSERT INTO tenants (name, domain)

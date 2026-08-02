@@ -8,6 +8,8 @@ import {
   catalogMappingUpdateSchema, catalogCorrectionSchema,
   faqImportIdSchema, faqPairIdSchema, faqImportListQuerySchema, faqPairsQuerySchema,
   faqMappingUpdateSchema, faqCorrectionSchema, faqDecisionSchema,
+  documentImportIdSchema, documentChunkIdSchema, documentJobIdSchema, documentImportListQuerySchema,
+  documentChunksQuerySchema, documentMetadataUpdateSchema, documentChunkCorrectionSchema, documentChunkDecisionSchema,
 } from '@ai-saas/shared';
 import { authenticateJwt, AuthenticatedRequest, requireRoles } from '../../middleware/auth.middleware.js';
 import { publicAuthRateLimiter, tenantRateLimiter } from '../../middleware/rate-limiter.middleware.js';
@@ -16,6 +18,7 @@ import { KnowledgeService } from '../knowledge/knowledge.service.js';
 import { DocumentService } from '../documents/document.service.js';
 import { CatalogService } from '../documents/catalog.service.js';
 import { FaqService } from '../documents/faq.service.js';
+import { DocumentImportService } from '../documents/document-import.service.js';
 
 export const tenantRouter = Router();
 
@@ -140,6 +143,43 @@ tenantRouter.post('/faq-imports/:importId/confirm', requireRoles('owner', 'admin
 tenantRouter.post('/faq-imports/:importId/cancel', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
   try { res.json({ import: await FaqService.cancel(req.tenantId!, faqImportIdSchema.parse(req.params.importId), knowledgeContext(req)) }); }
   catch (error) { sendError(res, error, 'FAQ import could not be cancelled.'); }
+});
+
+tenantRouter.get('/document-imports', async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json(await DocumentImportService.list(req.tenantId!, documentImportListQuerySchema.parse(req.query))); }
+  catch (error) { sendError(res, error, 'Document imports could not be loaded.'); }
+});
+tenantRouter.get('/document-imports/:importId', async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json(await DocumentImportService.get(req.tenantId!, documentImportIdSchema.parse(req.params.importId), documentChunksQuerySchema.parse(req.query))); }
+  catch (error) { sendError(res, error, 'Document import could not be loaded.'); }
+});
+tenantRouter.patch('/document-imports/:importId/metadata', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ import: await DocumentImportService.updateMetadata(req.tenantId!, documentImportIdSchema.parse(req.params.importId), documentMetadataUpdateSchema.parse(req.body), knowledgeContext(req)) }); }
+  catch (error) { sendError(res, error, 'Document metadata could not be updated.'); }
+});
+tenantRouter.patch('/document-imports/:importId/chunks/:chunkId', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ chunk: await DocumentImportService.correctChunk(req.tenantId!, documentImportIdSchema.parse(req.params.importId), documentChunkIdSchema.parse(req.params.chunkId), documentChunkCorrectionSchema.parse(req.body), knowledgeContext(req)) }); }
+  catch (error) { sendError(res, error, 'Document chunk could not be corrected.'); }
+});
+tenantRouter.patch('/document-imports/:importId/chunks/:chunkId/decision', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { const dto = documentChunkDecisionSchema.parse(req.body); res.json({ chunk: await DocumentImportService.decideChunk(req.tenantId!, documentImportIdSchema.parse(req.params.importId), documentChunkIdSchema.parse(req.params.chunkId), dto.decision, knowledgeContext(req)) }); }
+  catch (error) { sendError(res, error, 'Document chunk decision could not be saved.'); }
+});
+tenantRouter.post('/document-imports/:importId/confirm', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json(await DocumentImportService.confirm(req.tenantId!, documentImportIdSchema.parse(req.params.importId), knowledgeContext(req))); }
+  catch (error) { sendError(res, error, 'Document import could not be confirmed.'); }
+});
+tenantRouter.post('/document-imports/:importId/cancel', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ import: await DocumentImportService.cancel(req.tenantId!, documentImportIdSchema.parse(req.params.importId), knowledgeContext(req)) }); }
+  catch (error) { sendError(res, error, 'Document import could not be cancelled.'); }
+});
+tenantRouter.post('/document-import-jobs/:jobId/retry', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ job: await DocumentImportService.retry(req.tenantId!, documentJobIdSchema.parse(req.params.jobId), knowledgeContext(req)) }); }
+  catch (error) { sendError(res, error, 'Document import could not be retried.'); }
+});
+tenantRouter.post('/document-import-jobs/:jobId/cancel', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ job: await DocumentImportService.cancelJob(req.tenantId!, documentJobIdSchema.parse(req.params.jobId), knowledgeContext(req)) }); }
+  catch (error) { sendError(res, error, 'Document ingestion job could not be cancelled.'); }
 });
 
 tenantRouter.get('/knowledge/:itemId', async (req: AuthenticatedRequest, res: Response) => {

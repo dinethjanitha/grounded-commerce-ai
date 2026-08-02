@@ -108,7 +108,7 @@ export const documentUploadInitSchema = z.object({
   mime_type: z.string().trim().toLowerCase().min(1).max(120),
   size_bytes: z.coerce.number().int().positive().max(52428800),
   checksum_sha256: z.string().regex(/^[a-f0-9]{64}$/, 'Checksum must be a SHA-256 hex digest.'),
-  import_kind: z.enum(['catalog', 'faq']).default('catalog'),
+  import_kind: z.enum(['catalog', 'faq', 'document']).default('catalog'),
 });
 export type DocumentUploadInitDto = z.infer<typeof documentUploadInitSchema>;
 export const documentIdSchema = z.string().uuid('Document ID must be a valid UUID');
@@ -198,6 +198,36 @@ export type FaqMappingUpdateDto = z.infer<typeof faqMappingUpdateSchema>;
 export type FaqCorrectionDto = z.infer<typeof faqCorrectionSchema>;
 export const faqDecisionSchema = z.object({ decision: z.enum(['include', 'exclude']) });
 export type FaqDecisionDto = z.infer<typeof faqDecisionSchema>;
+
+export const documentImportIdSchema = z.string().uuid('Document import ID must be a valid UUID');
+export const documentChunkIdSchema = z.string().uuid('Document chunk ID must be a valid UUID');
+export const documentJobIdSchema = z.string().uuid('Document job ID must be a valid UUID');
+export const documentImportListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  status: z.preprocess((value) => value === '' ? undefined : value,
+    z.enum(['awaiting_review', 'confirmed', 'cancelled', 'failed']).optional()),
+});
+export const documentChunksQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+  status: z.preprocess((value) => value === '' ? undefined : value,
+    z.enum(['valid', 'warning', 'rejected']).optional()),
+  heading: z.preprocess((value) => value === '' ? undefined : value, z.string().trim().max(500).optional()),
+  search: z.preprocess((value) => value === '' ? undefined : value, z.string().trim().max(200).optional()),
+});
+export const documentMetadataUpdateSchema = z.object({
+  title: z.string().trim().min(2).max(255).optional(),
+  knowledge_kind: z.enum(['article', 'policy']).optional(),
+  language: z.string().regex(/^[A-Za-z]{2}(?:-[A-Za-z]{2})?$/).optional(),
+  tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+}).refine((value) => Object.keys(value).length > 0, 'At least one metadata field is required.');
+export const documentChunkCorrectionSchema = z.object({
+  content: z.string().trim().min(1).max(1_800),
+});
+export const documentChunkDecisionSchema = z.object({ decision: z.enum(['include', 'exclude']) });
+export type DocumentMetadataUpdateDto = z.infer<typeof documentMetadataUpdateSchema>;
+export type DocumentChunkCorrectionDto = z.infer<typeof documentChunkCorrectionSchema>;
 
 export const paginationSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),

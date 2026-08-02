@@ -32,6 +32,17 @@ class Settings(BaseSettings):
     faq_max_file_bytes: int = Field(default=52_428_800, ge=1024, le=52_428_800)
     faq_max_pairs: int = Field(default=5_000, ge=1, le=100_000)
     faq_max_cell_chars: int = Field(default=20_000, ge=100, le=100_000)
+    document_worker_enabled: bool = False
+    document_worker_poll_seconds: float = Field(default=2.0, ge=0.25, le=60)
+    document_worker_stale_seconds: int = Field(default=300, ge=30, le=3600)
+    document_max_file_bytes: int = Field(default=52_428_800, ge=1024, le=52_428_800)
+    document_max_pdf_pages: int = Field(default=500, ge=1, le=2_000)
+    document_max_text_chars: int = Field(default=5_000_000, ge=1_000, le=20_000_000)
+    document_max_blocks: int = Field(default=10_000, ge=1, le=100_000)
+    document_max_block_chars: int = Field(default=50_000, ge=100, le=200_000)
+    document_max_docx_entries: int = Field(default=2_000, ge=10, le=10_000)
+    document_max_docx_uncompressed_bytes: int = Field(default=104_857_600, ge=1024, le=524_288_000)
+    document_processing_timeout_seconds: float = Field(default=30, ge=1, le=120)
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../../.env"),

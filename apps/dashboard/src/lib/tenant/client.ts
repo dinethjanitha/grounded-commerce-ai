@@ -215,7 +215,7 @@ export async function archiveKnowledgeItem(itemId: string) {
   return (await dashboardApi.post<{ item: KnowledgeItem }>(`/tenant/knowledge/${encodeURIComponent(itemId)}/archive`)).data.item;
 }
 
-export async function initiateDocumentUpload(input: { filename: string; mime_type: string; size_bytes: number; checksum_sha256: string; import_kind: 'catalog' | 'faq' }) {
+export async function initiateDocumentUpload(input: { filename: string; mime_type: string; size_bytes: number; checksum_sha256: string; import_kind: 'catalog' | 'faq' | 'document' }) {
   return (await dashboardApi.post<{ document: { id: string; status: string }; upload_url: string | null; idempotent: boolean }>('/tenant/documents/upload-init', input)).data;
 }
 export async function completeDocumentUpload(document_id: string) {
@@ -279,3 +279,33 @@ export async function correctFaqPair(importId: string, pairId: string, values: P
 export async function decideFaqPair(importId: string, pairId: string, decision: 'include' | 'exclude') { return (await dashboardApi.patch(`/tenant/faq-imports/${encodeURIComponent(importId)}/pairs/${encodeURIComponent(pairId)}/decision`, { decision })).data; }
 export async function confirmFaqImport(importId: string) { return (await dashboardApi.post(`/tenant/faq-imports/${encodeURIComponent(importId)}/confirm`)).data; }
 export async function cancelFaqImport(importId: string) { return (await dashboardApi.post(`/tenant/faq-imports/${encodeURIComponent(importId)}/cancel`)).data; }
+
+export interface DocumentImportSummary {
+  id: string | null; job_id: string; document_id: string; filename: string; file_extension: string; mime_type: string;
+  status: 'awaiting_review' | 'confirmed' | 'cancelled' | 'failed' | null; source_format: 'pdf' | 'docx' | 'txt' | 'markdown' | null;
+  title: string | null; knowledge_kind: 'article' | 'policy' | null; parser_version: string | null;
+  job_status: string; job_stage: string; job_progress: number | string; attempts: number | string;
+  error_code: string | null; error_message: string | null; valid_chunk_count: number | string | null;
+  warning_chunk_count: number | string | null; excluded_chunk_count: number | string | null; created_at: string; updated_at: string;
+}
+export interface DocumentImportDetail extends DocumentImportSummary {
+  language: string; tags: string[]; warnings: string[]; source_metadata: Record<string, unknown>; blocking_chunk_count: number | string;
+}
+export interface DocumentImportChunk {
+  id: string; deterministic_chunk_id: string; chunk_index: number | string; chunk_type: string; content: string;
+  corrected_content: string | null; page_number: number | string | null; block_index: number | string;
+  heading_title: string | null; parent_heading: string | null; hierarchy_path: string[];
+  source_location: Record<string, unknown>; parser_metadata: Record<string, unknown>; estimated_tokens: number | string;
+  warnings: string[]; review_status: 'valid' | 'warning' | 'rejected'; review_decision: 'include' | 'exclude';
+}
+export async function getDocumentImports() { return (await dashboardApi.get<{ imports: DocumentImportSummary[]; total: number }>('/tenant/document-imports')).data; }
+export async function getDocumentImport(importId: string, filters: { status?: 'valid' | 'warning' | 'rejected'; heading?: string; search?: string; page?: number } = {}) {
+  return (await dashboardApi.get<{ import: DocumentImportDetail; chunks: DocumentImportChunk[]; headings: Array<{ heading_title: string; first_chunk: number }>; total: number; page: number; limit: number }>(`/tenant/document-imports/${encodeURIComponent(importId)}`, { params: { ...filters, limit: 25 } })).data;
+}
+export async function updateDocumentImportMetadata(importId: string, values: { title?: string; knowledge_kind?: 'article' | 'policy'; language?: string; tags?: string[] }) { return (await dashboardApi.patch(`/tenant/document-imports/${encodeURIComponent(importId)}/metadata`, values)).data; }
+export async function correctDocumentChunk(importId: string, chunkId: string, content: string) { return (await dashboardApi.patch(`/tenant/document-imports/${encodeURIComponent(importId)}/chunks/${encodeURIComponent(chunkId)}`, { content })).data; }
+export async function decideDocumentChunk(importId: string, chunkId: string, decision: 'include' | 'exclude') { return (await dashboardApi.patch(`/tenant/document-imports/${encodeURIComponent(importId)}/chunks/${encodeURIComponent(chunkId)}/decision`, { decision })).data; }
+export async function confirmDocumentImport(importId: string) { return (await dashboardApi.post(`/tenant/document-imports/${encodeURIComponent(importId)}/confirm`)).data; }
+export async function cancelDocumentImport(importId: string) { return (await dashboardApi.post(`/tenant/document-imports/${encodeURIComponent(importId)}/cancel`)).data; }
+export async function retryDocumentImport(jobId: string) { return (await dashboardApi.post(`/tenant/document-import-jobs/${encodeURIComponent(jobId)}/retry`)).data; }
+export async function cancelDocumentImportJob(jobId: string) { return (await dashboardApi.post(`/tenant/document-import-jobs/${encodeURIComponent(jobId)}/cancel`)).data; }

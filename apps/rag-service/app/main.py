@@ -14,6 +14,7 @@ from .observability import logger
 from .security import require_internal_api_key, require_tenant_id
 from .catalog_worker import CatalogWorker, run_catalog_worker
 from .faq_worker import FaqWorker, run_faq_worker
+from .document_worker import DocumentWorker, run_document_worker
 from .config import get_settings
 
 VERSION = "0.1.0"
@@ -26,12 +27,15 @@ def create_app() -> FastAPI:
         stop = asyncio.Event()
         catalog_task = asyncio.create_task(run_catalog_worker(stop)) if settings.catalog_worker_enabled else None
         faq_task = asyncio.create_task(run_faq_worker(stop)) if settings.faq_worker_enabled else None
+        document_task = asyncio.create_task(run_document_worker(stop)) if settings.document_worker_enabled else None
         yield
         stop.set()
         if catalog_task:
             await catalog_task
         if faq_task:
             await faq_task
+        if document_task:
+            await document_task
 
     application = FastAPI(
         title="AI SaaS RAG Service",
@@ -127,6 +131,13 @@ def create_app() -> FastAPI:
     )
     async def run_faq_job_once() -> dict:
         return await FaqWorker().process_once()
+
+    @application.post(
+        "/v1/document-jobs/run-once",
+        dependencies=[Depends(require_internal_api_key)],
+    )
+    async def run_document_job_once() -> dict:
+        return await DocumentWorker().process_once()
 
     return application
 

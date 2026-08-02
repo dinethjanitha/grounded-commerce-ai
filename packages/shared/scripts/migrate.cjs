@@ -177,7 +177,8 @@ async function migrate() {
         'platform_email_outbox, platform_auth_tokens, email_outbox, ' +
         'knowledge_items, knowledge_item_versions, knowledge_jobs, document_ingestion_jobs, ' +
         'catalog_imports, catalog_import_rows, catalog_product_sources, ' +
-        'faq_imports, faq_import_pairs, faq_sources ' +
+        'faq_imports, faq_import_pairs, faq_sources, ' +
+        'document_imports, document_import_chunks, document_knowledge_sources ' +
         `TO ${roleIdentifier}`
       );
       await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE knowledge_item_versions FROM ${roleIdentifier}`);
@@ -185,6 +186,7 @@ async function migrate() {
       await sql.unsafe(`REVOKE DELETE ON TABLE document_ingestion_jobs FROM ${roleIdentifier}`);
       await sql.unsafe(`REVOKE DELETE ON TABLE catalog_imports, catalog_import_rows, catalog_product_sources FROM ${roleIdentifier}`);
       await sql.unsafe(`REVOKE DELETE ON TABLE faq_imports, faq_import_pairs, faq_sources FROM ${roleIdentifier}`);
+      await sql.unsafe(`REVOKE DELETE ON TABLE document_imports, document_import_chunks, document_knowledge_sources FROM ${roleIdentifier}`);
       await sql.unsafe(`GRANT SELECT, INSERT ON TABLE audit_logs, auth_events, platform_auth_events TO ${roleIdentifier}`);
       await sql.unsafe(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${roleIdentifier}`);
       await sql.unsafe(
@@ -216,6 +218,7 @@ async function migrate() {
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION complete_platform_email_outbox(UUID, BOOLEAN, TEXT, TEXT) TO ${roleIdentifier}`);
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION claim_csv_ingestion_job(TEXT, INTEGER) TO ${roleIdentifier}`);
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION claim_faq_ingestion_job(TEXT, INTEGER) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION claim_document_ingestion_job(TEXT, INTEGER) TO ${roleIdentifier}`);
     });
 
     const roles = await adminSql`

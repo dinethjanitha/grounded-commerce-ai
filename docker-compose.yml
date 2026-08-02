@@ -91,6 +91,7 @@ services:
       S3_REGION: ${S3_REGION:-us-east-1}
       CATALOG_WORKER_ENABLED: "true"
       FAQ_WORKER_ENABLED: "true"
+      DOCUMENT_WORKER_ENABLED: "true"
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
