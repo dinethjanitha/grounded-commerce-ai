@@ -162,6 +162,8 @@ export class FaqService {
   static async get(tenantId: string, importId: string, query: { page: number; limit: number; status?: string; flag?: string; search?: string }) {
     return withTenantContext(tenantId, async (sql) => {
       const [item]: any[] = await sql`SELECT i.*, d.title AS filename, j.status AS job_status, j.stage AS job_stage, j.progress AS job_progress,
+        (SELECT COUNT(*)::int FROM faq_import_pairs p WHERE p.faq_import_id=i.id AND p.validation_status='rejected' AND p.review_decision <> 'exclude') AS blocking_pair_count,
+        (SELECT COUNT(*)::int FROM faq_import_pairs p WHERE p.faq_import_id=i.id AND (p.duplicate_of IS NOT NULL OR p.conflict_with IS NOT NULL) AND p.review_decision='pending') AS unresolved_flag_count,
         j.error_code, j.error_message FROM faq_imports i JOIN documents d ON d.id=i.document_id
         JOIN document_ingestion_jobs j ON j.id=i.ingestion_job_id WHERE i.id=${importId}`;
       if (!item) throw new Error('FAQ import was not found.');
@@ -226,6 +228,12 @@ export class FaqService {
       const [updated] = await sql`UPDATE faq_import_pairs SET review_decision=${decision}, resolved_by=${context.actorId},
         resolved_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=${pairId}
         RETURNING id, source_pair_number, validation_status, review_decision, duplicate_of, conflict_with, resolved_at`;
+      if (decision === 'exclude' && pair.conflict_with) {
+        await sql`UPDATE faq_import_pairs SET review_decision='include', resolved_by=${context.actorId},
+          resolved_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
+          WHERE faq_import_id=${importId} AND source_pair_number=${pair.conflict_with}
+            AND review_decision='pending' AND jsonb_array_length(errors)=0`;
+      }
       await this.audit(sql, tenantId, context, 'faq.pair_decided', importId,
         { pair_id: pairId, decision: pair.review_decision }, { pair_id: pairId, decision });
       return updated;
@@ -267,9 +275,11 @@ export class FaqService {
       if (!item) throw new Error('FAQ import was not found.');
       if (item.status === 'confirmed') return { import: item, created: 0, revised: 0, idempotent: true };
       if (item.status !== 'awaiting_review') throw new Error('Only imports awaiting review can be confirmed.');
-      if (Number(item.invalid_pair_count) > 0) throw new Error('Correct or remap all rejected pairs before confirming.');
-      const [flags] = await sql`SELECT COUNT(*) FILTER (WHERE (duplicate_of IS NOT NULL OR conflict_with IS NOT NULL) AND review_decision='pending')::int AS unresolved
+      const [flags] = await sql`SELECT
+        COUNT(*) FILTER (WHERE validation_status='rejected' AND review_decision <> 'exclude')::int AS rejected,
+        COUNT(*) FILTER (WHERE (duplicate_of IS NOT NULL OR conflict_with IS NOT NULL) AND review_decision='pending')::int AS unresolved
         FROM faq_import_pairs WHERE faq_import_id=${importId}`;
+      if (Number(flags.rejected) > 0) throw new Error('Correct or exclude all rejected pairs before confirming.');
       if (Number(flags.unresolved) > 0) throw new Error('Resolve all duplicate and conflicting question pairs before confirming.');
       await sql`UPDATE faq_imports SET status='confirming', updated_at=CURRENT_TIMESTAMP WHERE id=${importId}`;
       const pairs = await sql`SELECT * FROM faq_import_pairs WHERE faq_import_id=${importId} AND review_decision <> 'exclude' ORDER BY source_pair_number`;
@@ -299,7 +309,7 @@ export class FaqService {
           const nextVersion = Number(knowledge.current_version) + 1;
           await sql`INSERT INTO knowledge_item_versions (tenant_id, knowledge_item_id, version, title, content, structured_data, created_by)
             VALUES (${tenantId},${knowledge.id},${nextVersion},${String(values.question)},${content},${sql.json(structured)},${context.actorId})`;
-          await sql`UPDATE knowledge_items SET title=${String(values.question)}, source_type='upload', source_document_id=${item.document_id}, current_version=${nextVersion},
+          await sql`UPDATE knowledge_items SET title=${String(values.question)}, source_type='upload', source_document_id=${item.document_id}, status='draft', current_version=${nextVersion},
             metadata=${sql.json(trace)}, updated_by=${context.actorId}, updated_at=CURRENT_TIMESTAMP WHERE id=${knowledge.id}`;
           await sql`UPDATE faq_sources SET last_document_id=${item.document_id}, last_import_id=${importId}, last_source_pair_number=${pair.source_pair_number}, updated_at=CURRENT_TIMESTAMP WHERE id=${source.id}`;
           revised++;

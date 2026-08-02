@@ -335,6 +335,8 @@ def validate_pairs(raw_pairs: list[dict[str, Any]], max_cell_chars: int) -> tupl
     for pair in pairs:
         pair.pop("question_key", None)
         pair["validation_status"] = "rejected" if pair["errors"] else "warning" if pair["warnings"] else "valid"
+        codes = {warning["code"] for warning in pair["warnings"]}
+        pair["confidence"] = 0.0 if pair["errors"] else 0.5 if "CONFLICTING_ANSWER" in codes else NEAR_DUPLICATE_THRESHOLD if "NEAR_DUPLICATE_QUESTION" in codes else 1.0
     return pairs, global_warnings
 
 

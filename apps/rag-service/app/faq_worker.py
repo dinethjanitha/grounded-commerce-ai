@@ -82,6 +82,13 @@ class FaqWorker:
     async def _store(self, connection, job, result):
         transaction = await self._tenant_transaction(connection, job["tenant_id"])
         try:
+            active = await connection.fetchval(
+                "SELECT EXISTS(SELECT 1 FROM document_ingestion_jobs WHERE id=$1 AND status='processing' AND lock_token=$2)",
+                job["job_id"], job["lock_token"],
+            )
+            if not active:
+                await transaction.rollback()
+                return
             existing = await connection.fetchval(
                 "SELECT id FROM faq_imports WHERE tenant_id=$1 AND ingestion_job_id=$2",
                 job["tenant_id"], job["job_id"],
@@ -109,11 +116,11 @@ class FaqWorker:
             await connection.executemany(
                 """INSERT INTO faq_import_pairs
                 (tenant_id, faq_import_id, source_pair_number, source_identity, source_data, normalized_data,
-                 safe_preview, validation_status, errors, warnings, duplicate_of, conflict_with)
-                VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8,$9::jsonb,$10::jsonb,$11,$12)""",
+                 safe_preview, validation_status, errors, warnings, duplicate_of, conflict_with, confidence)
+                VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8,$9::jsonb,$10::jsonb,$11,$12,$13)""",
                 [(job["tenant_id"], import_id, pair["source_pair_number"], pair["source_identity"], json.dumps(pair["source_data"]),
                   json.dumps(pair["normalized_data"]), json.dumps(pair["safe_preview"]), pair["validation_status"],
-                  json.dumps(pair["errors"]), json.dumps(pair["warnings"]), pair["duplicate_of"], pair["conflict_with"]) for pair in result.pairs],
+                  json.dumps(pair["errors"]), json.dumps(pair["warnings"]), pair["duplicate_of"], pair["conflict_with"], pair["confidence"]) for pair in result.pairs],
             )
             await connection.execute(
                 """UPDATE document_ingestion_jobs SET status='awaiting_review', stage='awaiting_review', progress=70,

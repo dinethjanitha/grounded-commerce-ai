@@ -262,6 +262,7 @@ export interface FaqImportDetail extends FaqImportSummary {
   mapping_confidence: Record<string, number>; unmapped_columns: string[];
   ambiguous_columns: Array<{ column: string; candidates: Array<{ field: FaqField; confidence: number }> }>;
   encoding: string; delimiter: string | null; newline_style: string; warnings: Array<{ code: string; message: string }>;
+  blocking_pair_count: number | string; unresolved_flag_count: number | string;
 }
 export interface FaqImportPair {
   id: string; source_pair_number: number; source_identity: string;

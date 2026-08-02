@@ -76,6 +76,7 @@ def test_near_duplicate_questions_are_flagged():
     )
     result = parse_faq(data, source_format="qa_text")
     assert any(warning["code"] == "NEAR_DUPLICATE_QUESTION" for warning in result.pairs[1]["warnings"])
+    assert result.pairs[1]["confidence"] == 0.7
 
 
 def test_formula_values_are_neutralized_only_in_safe_preview():
