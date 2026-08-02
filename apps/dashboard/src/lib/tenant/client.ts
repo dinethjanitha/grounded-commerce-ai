@@ -215,14 +215,14 @@ export async function archiveKnowledgeItem(itemId: string) {
   return (await dashboardApi.post<{ item: KnowledgeItem }>(`/tenant/knowledge/${encodeURIComponent(itemId)}/archive`)).data.item;
 }
 
-export async function initiateDocumentUpload(input: { filename: string; mime_type: string; size_bytes: number; checksum_sha256: string }) {
+export async function initiateDocumentUpload(input: { filename: string; mime_type: string; size_bytes: number; checksum_sha256: string; import_kind: 'catalog' | 'faq' }) {
   return (await dashboardApi.post<{ document: { id: string; status: string }; upload_url: string | null; idempotent: boolean }>('/tenant/documents/upload-init', input)).data;
 }
 export async function completeDocumentUpload(document_id: string) {
   return (await dashboardApi.post<{ document: { id: string; status: string }; job: { status: string; stage: string; progress: number } }>('/tenant/documents/upload-complete', { document_id })).data;
 }
 
-export type CatalogField = 'name' | 'sku' | 'price' | 'currency' | 'stock_quantity' | 'availability' | 'description' | 'category' | 'image_url' | 'product_url';
+export type CatalogField = 'name' | 'sku' | 'brand' | 'price' | 'sale_price' | 'currency' | 'stock_quantity' | 'availability' | 'description' | 'category' | 'image_url' | 'product_url';
 export type CatalogImportStatus = 'awaiting_review' | 'confirmed' | 'cancelled' | 'failed';
 export type CatalogRowStatus = 'valid' | 'warning' | 'rejected';
 export interface CatalogImportSummary {
@@ -242,8 +242,39 @@ export interface CatalogImportRow {
   errors: Array<{ field: string; code: string; message: string }>; warnings: Array<{ field?: string; code: string; message: string }>;
 }
 export async function getCatalogImports() { return (await dashboardApi.get<{ imports: CatalogImportSummary[]; total: number }>('/tenant/catalog-imports')).data; }
-export async function getCatalogImport(importId: string, status?: CatalogRowStatus) { return (await dashboardApi.get<{ import: CatalogImportDetail; rows: CatalogImportRow[]; total: number }>(`/tenant/catalog-imports/${encodeURIComponent(importId)}`, { params: { status, limit: 100 } })).data; }
+export async function getCatalogImport(importId: string, status?: CatalogRowStatus, page = 1) { return (await dashboardApi.get<{ import: CatalogImportDetail; rows: CatalogImportRow[]; total: number; page: number; limit: number }>(`/tenant/catalog-imports/${encodeURIComponent(importId)}`, { params: { status, page, limit: 50 } })).data; }
 export async function updateCatalogMapping(importId: string, column_mapping: Record<string, CatalogField | null>) { return (await dashboardApi.patch(`/tenant/catalog-imports/${encodeURIComponent(importId)}/mapping`, { column_mapping })).data; }
 export async function correctCatalogRow(importId: string, rowId: string, values: Partial<Record<CatalogField, string | number>>) { return (await dashboardApi.patch(`/tenant/catalog-imports/${encodeURIComponent(importId)}/rows/${encodeURIComponent(rowId)}`, { values })).data; }
 export async function confirmCatalogImport(importId: string) { return (await dashboardApi.post(`/tenant/catalog-imports/${encodeURIComponent(importId)}/confirm`)).data; }
 export async function cancelCatalogImport(importId: string) { return (await dashboardApi.post(`/tenant/catalog-imports/${encodeURIComponent(importId)}/cancel`)).data; }
+
+export type FaqField = 'question' | 'answer' | 'category' | 'tags';
+export type FaqImportStatus = 'awaiting_review' | 'confirmed' | 'cancelled' | 'failed';
+export type FaqPairStatus = 'valid' | 'warning' | 'rejected';
+export interface FaqImportSummary {
+  id: string | null; job_id: string; filename: string; status: FaqImportStatus | null;
+  job_status: string; job_stage: string; job_progress: number | string; error_code?: string | null; error_message?: string | null;
+  valid_pair_count: number | string | null; warning_pair_count: number | string | null; invalid_pair_count: number | string | null;
+  created_at: string; updated_at: string;
+}
+export interface FaqImportDetail extends FaqImportSummary {
+  source_format: 'csv' | 'qa_text' | 'headings'; headers: string[]; column_mapping: Record<string, FaqField>;
+  mapping_confidence: Record<string, number>; unmapped_columns: string[];
+  ambiguous_columns: Array<{ column: string; candidates: Array<{ field: FaqField; confidence: number }> }>;
+  encoding: string; delimiter: string | null; newline_style: string; warnings: Array<{ code: string; message: string }>;
+}
+export interface FaqImportPair {
+  id: string; source_pair_number: number; source_identity: string;
+  safe_preview: { question: string; answer: string; category: string; tags: string[] };
+  corrections: Partial<Record<FaqField, string | string[]>>; validation_status: FaqPairStatus;
+  errors: Array<{ field: string; code: string; message: string }>;
+  warnings: Array<{ field?: string; code: string; message: string } | string>;
+  duplicate_of: number | null; conflict_with: number | null; review_decision: 'pending' | 'include' | 'exclude'; confidence: number | string;
+}
+export async function getFaqImports() { return (await dashboardApi.get<{ imports: FaqImportSummary[]; total: number }>('/tenant/faq-imports')).data; }
+export async function getFaqImport(importId: string, filters: { status?: FaqPairStatus; flag?: 'duplicate' | 'conflict'; search?: string; page?: number } = {}) { return (await dashboardApi.get<{ import: FaqImportDetail; pairs: FaqImportPair[]; total: number; page: number; limit: number }>(`/tenant/faq-imports/${encodeURIComponent(importId)}`, { params: { ...filters, limit: 25 } })).data; }
+export async function updateFaqMapping(importId: string, column_mapping: Record<string, FaqField | null>) { return (await dashboardApi.patch(`/tenant/faq-imports/${encodeURIComponent(importId)}/mapping`, { column_mapping })).data; }
+export async function correctFaqPair(importId: string, pairId: string, values: Partial<Record<FaqField, string | string[]>>) { return (await dashboardApi.patch(`/tenant/faq-imports/${encodeURIComponent(importId)}/pairs/${encodeURIComponent(pairId)}`, { values })).data; }
+export async function decideFaqPair(importId: string, pairId: string, decision: 'include' | 'exclude') { return (await dashboardApi.patch(`/tenant/faq-imports/${encodeURIComponent(importId)}/pairs/${encodeURIComponent(pairId)}/decision`, { decision })).data; }
+export async function confirmFaqImport(importId: string) { return (await dashboardApi.post(`/tenant/faq-imports/${encodeURIComponent(importId)}/confirm`)).data; }
+export async function cancelFaqImport(importId: string) { return (await dashboardApi.post(`/tenant/faq-imports/${encodeURIComponent(importId)}/cancel`)).data; }

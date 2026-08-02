@@ -176,15 +176,17 @@ async function migrate() {
         'platform_mfa_challenges, platform_admin_invitations, platform_admin_mfa_resets, ' +
         'platform_email_outbox, platform_auth_tokens, email_outbox, ' +
         'knowledge_items, knowledge_item_versions, knowledge_jobs, document_ingestion_jobs, ' +
-        'catalog_imports, catalog_import_rows, catalog_product_sources ' +
+        'catalog_imports, catalog_import_rows, catalog_product_sources, ' +
+        'faq_imports, faq_import_pairs, faq_sources ' +
         `TO ${roleIdentifier}`
       );
       await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE knowledge_item_versions FROM ${roleIdentifier}`);
       await sql.unsafe(`GRANT SELECT, INSERT, UPDATE ON TABLE document_ingestion_jobs TO ${roleIdentifier}`);
       await sql.unsafe(`REVOKE DELETE ON TABLE document_ingestion_jobs FROM ${roleIdentifier}`);
       await sql.unsafe(`REVOKE DELETE ON TABLE catalog_imports, catalog_import_rows, catalog_product_sources FROM ${roleIdentifier}`);
+      await sql.unsafe(`REVOKE DELETE ON TABLE faq_imports, faq_import_pairs, faq_sources FROM ${roleIdentifier}`);
       await sql.unsafe(`GRANT SELECT, INSERT ON TABLE audit_logs, auth_events, platform_auth_events TO ${roleIdentifier}`);
-      await sql.unsafe(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${roleIdentifier}`);
+      await sql.unsafe(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${roleIdentifier}`);
       await sql.unsafe(
         `GRANT EXECUTE ON FUNCTION get_auth_user_by_email(TEXT) TO ${roleIdentifier}`
       );
@@ -213,6 +215,7 @@ async function migrate() {
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION claim_platform_email_outbox(INTEGER) TO ${roleIdentifier}`);
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION complete_platform_email_outbox(UUID, BOOLEAN, TEXT, TEXT) TO ${roleIdentifier}`);
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION claim_csv_ingestion_job(TEXT, INTEGER) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION claim_faq_ingestion_job(TEXT, INTEGER) TO ${roleIdentifier}`);
     });
 
     const roles = await adminSql`

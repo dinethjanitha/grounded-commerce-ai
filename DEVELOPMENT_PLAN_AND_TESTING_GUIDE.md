@@ -261,13 +261,13 @@ Build a versioned, reviewable knowledge workflow first, then parse raw PDFs, DOC
 
 ### 3.3 Verification & Testing Plan
 * **Test 3.1 (CSV Parsing Accuracy)**: `docker run --rm ai-saas-rag-test` covers standard CSV, BOM/alternate delimiters, quoted commas/multiline fields, duplicate/ambiguous headers, missing mappings, invalid values, duplicate SKUs, mixed currencies, formula injection, malformed encoding, and row/cell limits.
-* **Test 3.2 (CSV Worker and Review Lifecycle)**: `npm.cmd run module3:csv-live` verifies MinIO bucket setup, presigned PUT, object checksum/signature rejection, queued registration, stale lease recovery, single-worker claiming, transient retry scheduling, safe preview/mapping review, tenant isolation, viewer authorization, confirmation idempotency, and catalog revisions preserving the published version.
+* **Test 3.2 (CSV Worker and Review Lifecycle)**: `npm.cmd run module3:csv-live` verifies MinIO bucket setup, presigned PUT, object checksum/signature rejection, queued registration, stale lease recovery, single-worker claiming, transient retry scheduling, terminal failure at attempt five, safe preview/mapping review, tenant isolation, viewer authorization, confirmation idempotency, and catalog revisions preserving the published version. Parser tests cover supported delimiters/encodings, quoted multiline cells, brand and sale-price mapping, missing required mappings retained for review, row/column/cell limits, validation errors, and formula-safe previews. The dashboard provides status filtering and 50-row preview pagination.
 * **Test 3.2 (Tenant Payload Filtering)**:
   * Ingest Document X for `Tenant A` and Document Y for `Tenant B`.
   * Perform vector search with filter `tenant_id == Tenant A`.
   * **Expected Result**: 100% of returned vectors belong to `Tenant A`. 0 vectors from `Tenant B`.
 
-* **Module 3.2/3.3 acceptance**: `npm.cmd run db:migrate`, `npm.cmd run db:verify-rls`, `npm.cmd run dashboard:verify`, `npm.cmd run verify:module3.1`, and `npm.cmd run module3:csv-live` pass with Docker Desktop, PostgreSQL, and MinIO available. The live command never prints credentials or object keys.
+* **Module 3.2/3.3 acceptance**: `npm.cmd run db:migrate`, `npm.cmd run db:verify-rls`, `npm.cmd run dashboard:verify`, `npm.cmd run verify:module3.1`, `npm.cmd run module3:csv-live`, and cumulative `npm.cmd run verify:module3.3` pass with Docker Desktop, PostgreSQL, and MinIO available. Migration `0014_catalog_tenant_integrity.sql` enforces tenant-scoped catalog job, actor, knowledge, document, and import references without modifying applied migration `0012`. The live command never prints credentials or object keys.
 
 ---
 

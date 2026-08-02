@@ -6,6 +6,8 @@ import {
   documentUploadInitSchema, documentUploadCompleteSchema,
   catalogImportIdSchema, catalogRowIdSchema, catalogImportListQuerySchema, catalogRowsQuerySchema,
   catalogMappingUpdateSchema, catalogCorrectionSchema,
+  faqImportIdSchema, faqPairIdSchema, faqImportListQuerySchema, faqPairsQuerySchema,
+  faqMappingUpdateSchema, faqCorrectionSchema, faqDecisionSchema,
 } from '@ai-saas/shared';
 import { authenticateJwt, AuthenticatedRequest, requireRoles } from '../../middleware/auth.middleware.js';
 import { publicAuthRateLimiter, tenantRateLimiter } from '../../middleware/rate-limiter.middleware.js';
@@ -13,6 +15,7 @@ import { TenantService } from './tenant.service.js';
 import { KnowledgeService } from '../knowledge/knowledge.service.js';
 import { DocumentService } from '../documents/document.service.js';
 import { CatalogService } from '../documents/catalog.service.js';
+import { FaqService } from '../documents/faq.service.js';
 
 export const tenantRouter = Router();
 
@@ -102,6 +105,41 @@ tenantRouter.post('/catalog-imports/:importId/confirm', requireRoles('owner', 'a
 tenantRouter.post('/catalog-imports/:importId/cancel', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
   try { res.json({ import: await CatalogService.cancel(req.tenantId!, catalogImportIdSchema.parse(req.params.importId), knowledgeContext(req)) }); }
   catch (error) { sendError(res, error, 'Catalog import could not be cancelled.'); }
+});
+
+tenantRouter.get('/faq-imports', async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json(await FaqService.list(req.tenantId!, faqImportListQuerySchema.parse(req.query))); }
+  catch (error) { sendError(res, error, 'FAQ imports could not be loaded.'); }
+});
+
+tenantRouter.get('/faq-imports/:importId', async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json(await FaqService.get(req.tenantId!, faqImportIdSchema.parse(req.params.importId), faqPairsQuerySchema.parse(req.query))); }
+  catch (error) { sendError(res, error, 'FAQ import could not be loaded.'); }
+});
+
+tenantRouter.patch('/faq-imports/:importId/mapping', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ import: await FaqService.updateMapping(req.tenantId!, faqImportIdSchema.parse(req.params.importId), faqMappingUpdateSchema.parse(req.body), knowledgeContext(req)) }); }
+  catch (error) { sendError(res, error, 'FAQ mapping could not be updated.'); }
+});
+
+tenantRouter.patch('/faq-imports/:importId/pairs/:pairId', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ pair: await FaqService.correctPair(req.tenantId!, faqImportIdSchema.parse(req.params.importId), faqPairIdSchema.parse(req.params.pairId), faqCorrectionSchema.parse(req.body), knowledgeContext(req)) }); }
+  catch (error) { sendError(res, error, 'FAQ pair could not be corrected.'); }
+});
+
+tenantRouter.patch('/faq-imports/:importId/pairs/:pairId/decision', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { const dto = faqDecisionSchema.parse(req.body); res.json({ pair: await FaqService.decidePair(req.tenantId!, faqImportIdSchema.parse(req.params.importId), faqPairIdSchema.parse(req.params.pairId), dto.decision, knowledgeContext(req)) }); }
+  catch (error) { sendError(res, error, 'FAQ review decision could not be saved.'); }
+});
+
+tenantRouter.post('/faq-imports/:importId/confirm', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json(await FaqService.confirm(req.tenantId!, faqImportIdSchema.parse(req.params.importId), knowledgeContext(req))); }
+  catch (error) { sendError(res, error, 'FAQ import could not be confirmed.'); }
+});
+
+tenantRouter.post('/faq-imports/:importId/cancel', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ import: await FaqService.cancel(req.tenantId!, faqImportIdSchema.parse(req.params.importId), knowledgeContext(req)) }); }
+  catch (error) { sendError(res, error, 'FAQ import could not be cancelled.'); }
 });
 
 tenantRouter.get('/knowledge/:itemId', async (req: AuthenticatedRequest, res: Response) => {

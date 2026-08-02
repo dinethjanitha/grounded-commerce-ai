@@ -197,6 +197,8 @@ Current migration sequence:
 0011_0_document_tenant_key_prerequisite.sql
 0011_secure_document_ingestion.sql
 0012_csv_catalog_ingestion.sql
+0013_faq_ingestion.sql
+0014_catalog_tenant_integrity.sql
 ```
 
 Rules for every schema change:
@@ -255,10 +257,12 @@ Security/reliability constraints:
 
 ## 12. CSV Catalog Workflow (Implemented)
 
-- A leased worker claims jobs safely and supports stale-lease recovery and transient retry scheduling.
+- A leased worker claims jobs safely, supports stale-lease recovery and transient retry scheduling, and marks jobs permanently failed at the bounded attempt limit.
 - Downloads are streamed with a hard byte limit.
 - Parser detects BOM/encoding, delimiter, quoting, and newline form deterministically.
 - Flexible source headers are mapped to the canonical product schema through aliases plus value-pattern scoring.
+- Canonical mapping includes brand and sale price; missing optional fields remain optional.
+- Uncertain required-name mappings are retained as rejected review rows so an owner/admin can correct the mapping instead of losing the import.
 - Mapping confidence and row status are persisted for human review.
 - Rows are classified as valid, warning, or rejected; previews neutralize spreadsheet formula injection.
 - Owners/admins may change mappings or correct individual rows, which triggers revalidation and audit events.

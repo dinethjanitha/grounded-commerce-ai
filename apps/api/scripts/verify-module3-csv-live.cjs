@@ -118,8 +118,18 @@ async function verifyWorkerLeases(tenantId) {
     const [retry] = await adminSql`SELECT status,stage,attempts,error_code,available_at > CURRENT_TIMESTAMP AS delayed FROM document_ingestion_jobs WHERE id=${jobId}`;
     if (retry.stage === 'retry_wait') {
       assert.equal(retry.status, 'queued'); assert.equal(Number(retry.attempts), 1); assert.equal(retry.error_code, 'CATALOG_WORKER_ERROR'); assert.equal(retry.delayed, true);
-      await adminSql`UPDATE document_ingestion_jobs SET status='cancelled',stage='cancelled' WHERE id=${jobId}`;
-      return;
+      await adminSql`UPDATE document_ingestion_jobs SET status='queued',stage='queued',attempts=4,available_at=CURRENT_TIMESTAMP,lock_token=NULL,worker_id=NULL WHERE id=${jobId}`;
+      await fetch('http://127.0.0.1:8000/v1/catalog-jobs/run-once', { method: 'POST', headers: { 'X-Internal-API-Key': process.env.RAG_INTERNAL_API_KEY } });
+      for (let finalAttempt = 0; finalAttempt < 20; finalAttempt += 1) {
+        const [terminal] = await adminSql`SELECT status,stage,attempts,error_code FROM document_ingestion_jobs WHERE id=${jobId}`;
+        if (terminal.stage === 'failed') {
+          assert.equal(terminal.status, 'failed'); assert.equal(Number(terminal.attempts), 5); assert.equal(terminal.error_code, 'CATALOG_WORKER_ERROR');
+          await adminSql`UPDATE document_ingestion_jobs SET status='cancelled',stage='cancelled' WHERE id=${jobId}`;
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      throw new Error('A transient worker failure did not become permanently failed at the attempt limit.');
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }

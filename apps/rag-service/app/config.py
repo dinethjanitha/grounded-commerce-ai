@@ -24,7 +24,14 @@ class Settings(BaseSettings):
     catalog_worker_stale_seconds: int = Field(default=300, ge=30, le=3600)
     catalog_max_file_bytes: int = Field(default=52_428_800, ge=1024, le=52_428_800)
     catalog_max_rows: int = Field(default=20_000, ge=1, le=100_000)
+    catalog_max_columns: int = Field(default=100, ge=2, le=1_000)
     catalog_max_cell_chars: int = Field(default=20_000, ge=100, le=100_000)
+    faq_worker_enabled: bool = False
+    faq_worker_poll_seconds: float = Field(default=2.0, ge=0.25, le=60)
+    faq_worker_stale_seconds: int = Field(default=300, ge=30, le=3600)
+    faq_max_file_bytes: int = Field(default=52_428_800, ge=1024, le=52_428_800)
+    faq_max_pairs: int = Field(default=5_000, ge=1, le=100_000)
+    faq_max_cell_chars: int = Field(default=20_000, ge=100, le=100_000)
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../../.env"),

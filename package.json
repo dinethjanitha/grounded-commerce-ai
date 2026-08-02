@@ -46,6 +46,8 @@
     "rag:test": "docker run --rm ai-saas-rag-test",
     "verify:module3.1": "npm run rag:test:build && npm run rag:test && docker compose config --quiet",
     "module3:csv-live": "npm run module3:csv-live --workspace=apps/api",
+    "module3:faq-live": "npm run module3:faq-live --workspace=apps/api",
+    "verify:module3.4": "npm run db:migrate && npm run db:verify-rls && npm run build --workspace=packages/shared && npm run typecheck --workspace=apps/api && npm run dashboard:verify && npm run verify:module3.1 && npm run module3:csv-live && npm run module3:faq-live",
     "verify:module3.3": "npm run db:migrate && npm run db:verify-rls && npm run build --workspace=packages/shared && npm run typecheck --workspace=apps/api && npm run dashboard:verify && npm run verify:module3.1 && npm run module3:csv-live",
     "verify:module2.7:part5": "npm run build --workspace=packages/shared && npm run typecheck --workspace=apps/api && npm run dashboard:verify && npm run module2.7:part5:ums",
     "verify:module2.7:part3": "npm run verify:module2.6 && npm run verify:module2.7:part3:code && npm run module2.7:part3:bff",

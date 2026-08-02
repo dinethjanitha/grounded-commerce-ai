@@ -28,8 +28,11 @@ export class DocumentService {
   static async initiate(tenantId: string, input: DocumentUploadInitDto) {
     const ext = assertFormat(input);
     return withTenantContext(tenantId, async (sql: any) => {
-      const existing = await sql`SELECT id, title, status, file_size_bytes, checksum_sha256, object_key FROM documents WHERE tenant_id = ${tenantId} AND checksum_sha256 = ${input.checksum_sha256}`;
-      if (existing.length) return { idempotent: true, document: existing[0], upload_url: null };
+      const existing = await sql`SELECT id, title, status, file_size_bytes, checksum_sha256, object_key, import_kind FROM documents WHERE tenant_id = ${tenantId} AND checksum_sha256 = ${input.checksum_sha256}`;
+      if (existing.length) {
+        if (existing[0].import_kind !== input.import_kind) throw new Error('This file is already registered as a different import type.');
+        return { idempotent: true, document: existing[0], upload_url: null };
+      }
       const [quota] = await sql`SELECT p.max_documents, p.storage_bytes,
         (SELECT COUNT(*) FROM documents d WHERE d.tenant_id=${tenantId})::int AS current_documents,
         (SELECT COALESCE(SUM(d.file_size_bytes),0) FROM documents d WHERE d.tenant_id=${tenantId})::bigint AS current_storage_bytes
@@ -38,7 +41,7 @@ export class DocumentService {
       if (Number(quota.current_storage_bytes) + input.size_bytes > Number(quota.storage_bytes)) throw new Error('Storage limit reached for this plan.');
       const id = crypto.randomUUID();
       const key = `tenants/${tenantId}/documents/${id}.${ext}`;
-      const [document] = await sql`INSERT INTO documents (id, tenant_id, title, original_filename, source_type, mime_type, file_extension, s3_file_path, object_key, file_size_bytes, checksum_sha256, status, metadata) VALUES (${id},${tenantId},${input.filename},${input.filename},'upload',${input.mime_type},${ext},${key},${key},${input.size_bytes},${input.checksum_sha256},'uploading',${sql.json({ expected_checksum: input.checksum_sha256 })}) RETURNING id, tenant_id, title, original_filename, mime_type, file_extension, file_size_bytes, checksum_sha256, status, created_at`;
+      const [document] = await sql`INSERT INTO documents (id, tenant_id, title, original_filename, source_type, mime_type, file_extension, s3_file_path, object_key, file_size_bytes, checksum_sha256, import_kind, status, metadata) VALUES (${id},${tenantId},${input.filename},${input.filename},'upload',${input.mime_type},${ext},${key},${key},${input.size_bytes},${input.checksum_sha256},${input.import_kind},'uploading',${sql.json({ expected_checksum: input.checksum_sha256 })}) RETURNING id, tenant_id, title, original_filename, mime_type, file_extension, file_size_bytes, checksum_sha256, import_kind, status, created_at`;
       return { idempotent: false, document, upload_url: await createUploadUrl(key, input.mime_type, input.size_bytes) };
     });
   }

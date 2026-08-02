@@ -46,7 +46,12 @@ class CatalogWorker:
             job = dict(claim)
             try:
                 data = await asyncio.to_thread(self._download, job["object_key"], job["file_size_bytes"])
-                result = parse_catalog(data, self.settings.catalog_max_rows, self.settings.catalog_max_cell_chars)
+                result = parse_catalog(
+                    data,
+                    self.settings.catalog_max_rows,
+                    self.settings.catalog_max_cell_chars,
+                    self.settings.catalog_max_columns,
+                )
                 await self._store(connection, job, result)
                 return {"status": "awaiting_review", "job_id": str(job["job_id"]), "row_count": len(result.rows)}
             except CatalogError as error:
@@ -105,11 +110,17 @@ class CatalogWorker:
         transaction = await self._tenant_transaction(connection, job["tenant_id"])
         try:
             if retry:
-                await connection.execute(
-                    """UPDATE document_ingestion_jobs SET status='queued', stage='retry_wait', progress=0,
-                       available_at=CURRENT_TIMESTAMP + make_interval(secs => LEAST(300, 5 * attempts * attempts)),
+                updated = await connection.fetchrow(
+                    """UPDATE document_ingestion_jobs SET
+                       status=CASE WHEN attempts >= 5 THEN 'failed' ELSE 'queued' END,
+                       stage=CASE WHEN attempts >= 5 THEN 'failed' ELSE 'retry_wait' END,
+                       progress=CASE WHEN attempts >= 5 THEN progress ELSE 0 END,
+                       available_at=CASE WHEN attempts >= 5 THEN available_at ELSE CURRENT_TIMESTAMP + make_interval(secs => LEAST(300, 5 * attempts * attempts)) END,
                        error_code=$3, error_message=$4, lock_token=NULL, worker_id=NULL, heartbeat_at=CURRENT_TIMESTAMP
-                       WHERE id=$1 AND lock_token=$2""", job["job_id"], job["lock_token"], code, message)
+                       ,completed_at=CASE WHEN attempts >= 5 THEN CURRENT_TIMESTAMP ELSE completed_at END
+                       WHERE id=$1 AND lock_token=$2 RETURNING status""", job["job_id"], job["lock_token"], code, message)
+                if updated and updated["status"] == "failed":
+                    await connection.execute("UPDATE documents SET status='failed', updated_at=CURRENT_TIMESTAMP WHERE id=$1", job["document_id"])
             else:
                 await connection.execute(
                     """UPDATE document_ingestion_jobs SET status='failed', stage='failed', error_code=$3,

@@ -74,6 +74,44 @@ async function verifyRls() {
     if (catalogAcl.length !== 3 || catalogAcl.some((table) => !table.can_select || !table.can_insert || !table.can_update || table.can_delete)) {
       throw new Error('Catalog import ACL is not least-privilege compliant.');
     }
+    const catalogTenantForeignKeys = await adminSql`
+      SELECT conname FROM pg_constraint
+      WHERE contype = 'f' AND conname IN (
+        'catalog_imports_tenant_job_fkey',
+        'catalog_imports_tenant_confirmed_by_fkey',
+        'catalog_imports_tenant_cancelled_by_fkey',
+        'catalog_product_sources_tenant_knowledge_fkey',
+        'catalog_product_sources_tenant_first_document_fkey',
+        'catalog_product_sources_tenant_last_document_fkey',
+        'catalog_product_sources_tenant_last_import_fkey'
+      )
+    `;
+    if (catalogTenantForeignKeys.length !== 7) {
+      throw new Error('Catalog relationships are not fully tenant-scoped.');
+    }
+    const faqAcl = await appSql`
+      SELECT table_name,
+        has_table_privilege(current_user, table_name, 'SELECT') AS can_select,
+        has_table_privilege(current_user, table_name, 'INSERT') AS can_insert,
+        has_table_privilege(current_user, table_name, 'UPDATE') AS can_update,
+        has_table_privilege(current_user, table_name, 'DELETE') AS can_delete
+      FROM (VALUES ('faq_imports'), ('faq_import_pairs'), ('faq_sources')) AS tables(table_name)
+    `;
+    if (faqAcl.length !== 3 || faqAcl.some((table) => !table.can_select || !table.can_insert || !table.can_update || table.can_delete)) {
+      throw new Error('FAQ import ACL is not least-privilege compliant.');
+    }
+    const faqTenantForeignKeys = await adminSql`
+      SELECT conname FROM pg_constraint
+      WHERE contype = 'f' AND conname IN (
+        'faq_imports_tenant_job_fkey', 'faq_imports_tenant_confirmed_by_fkey',
+        'faq_imports_tenant_cancelled_by_fkey', 'faq_import_pairs_tenant_resolved_by_fkey',
+        'faq_sources_tenant_knowledge_fkey', 'faq_sources_tenant_first_document_fkey',
+        'faq_sources_tenant_last_document_fkey', 'faq_sources_tenant_last_import_fkey'
+      )
+    `;
+    if (faqTenantForeignKeys.length !== 8) {
+      throw new Error('FAQ relationships are not fully tenant-scoped.');
+    }
 
     [tenantA] = await adminSql`
       INSERT INTO tenants (name, domain)

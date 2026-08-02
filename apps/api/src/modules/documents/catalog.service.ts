@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { withTenantContext, type CatalogCorrectionDto, type CatalogMappingUpdateDto } from '@ai-saas/shared';
 import type { KnowledgeAuditContext } from '../knowledge/knowledge.service.js';
 
-const catalogFields = new Set(['name', 'sku', 'price', 'currency', 'stock_quantity', 'availability', 'description', 'category', 'image_url', 'product_url']);
+const catalogFields = new Set(['name', 'sku', 'brand', 'price', 'sale_price', 'currency', 'stock_quantity', 'availability', 'description', 'category', 'image_url', 'product_url']);
 const formulaPrefix = /^[\s]*[=+\-@\t\r]/;
 
 function safeValue(value: unknown) {
@@ -17,16 +17,20 @@ function validUrl(value: string) {
 function validate(source: Record<string, unknown>, mapping: Record<string, string>, corrections: Record<string, unknown> = {}) {
   const normalized: Record<string, unknown> = {};
   for (const [header, field] of Object.entries(mapping)) normalized[field] = String(source[header] ?? '').trim();
+  const attributes = Object.fromEntries(Object.entries(source).filter(([header, value]) => !mapping[header] && String(value ?? '').trim()).map(([header, value]) => [header, String(value).trim()]));
+  if (Object.keys(attributes).length) normalized.attributes = attributes;
   Object.assign(normalized, corrections);
   const errors: Array<{ field: string; code: string; message: string }> = [];
   const name = String(normalized.name ?? '').trim();
   if (!name) errors.push({ field: 'name', code: 'NAME_REQUIRED', message: 'A product name is required.' });
   if (name.length > 500) errors.push({ field: 'name', code: 'NAME_TOO_LONG', message: 'Product name exceeds 500 characters.' });
-  const price = String(normalized.price ?? '').trim().replace(/,/g, '').replace(/^[^\d-]+/, '');
-  if (price) {
-    const number = Number(price);
-    if (!Number.isFinite(number) || number < 0) errors.push({ field: 'price', code: 'PRICE_INVALID', message: 'Price must be a non-negative number.' });
-    else normalized.price = number.toString();
+  for (const field of ['price', 'sale_price']) {
+    const price = String(normalized[field] ?? '').trim().replace(/,/g, '').replace(/^[^\d-]+/, '');
+    if (price) {
+      const number = Number(price);
+      if (!Number.isFinite(number) || number < 0) errors.push({ field, code: 'PRICE_INVALID', message: 'Price must be a non-negative number.' });
+      else normalized[field] = number.toString();
+    }
   }
   const stock = String(normalized.stock_quantity ?? '').trim();
   if (stock) {
@@ -40,7 +44,7 @@ function validate(source: Record<string, unknown>, mapping: Record<string, strin
     const value = String(normalized[field] ?? '').trim();
     if (value && !validUrl(value)) errors.push({ field, code: 'URL_INVALID', message: 'Only absolute HTTP or HTTPS URLs are accepted.' });
   }
-  return { normalized, errors, safePreview: Object.fromEntries(Object.entries(normalized).map(([key, value]) => [key, safeValue(value)])) };
+  return { normalized, errors, safePreview: Object.fromEntries(Object.entries(normalized).map(([key, value]) => [key, key === 'attributes' && value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([attribute, item]) => [attribute, safeValue(item)])) : safeValue(value)])) };
 }
 
 function sourceIdentity(values: Record<string, unknown>) {
@@ -50,7 +54,7 @@ function sourceIdentity(values: Record<string, unknown>) {
 }
 
 function productContent(values: Record<string, unknown>) {
-  const labels: Record<string, string> = { sku: 'SKU', price: 'Price', currency: 'Currency', stock_quantity: 'Stock', availability: 'Availability', description: 'Description', category: 'Category', product_url: 'Product URL', image_url: 'Image URL' };
+  const labels: Record<string, string> = { sku: 'SKU', brand: 'Brand', price: 'Price', sale_price: 'Sale price', currency: 'Currency', stock_quantity: 'Stock', availability: 'Availability', description: 'Description', category: 'Category', product_url: 'Product URL', image_url: 'Image URL' };
   return [`Product: ${values.name}`, ...Object.entries(labels).filter(([field]) => values[field] !== '' && values[field] !== undefined).map(([field, label]) => `${label}: ${values[field]}`)].join('\n');
 }
 

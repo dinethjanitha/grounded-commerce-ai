@@ -26,10 +26,21 @@ def test_duplicate_normalized_headers_are_rejected():
     assert error.value.code == "CSV_DUPLICATE_HEADERS"
 
 
-def test_missing_product_name_mapping_is_rejected():
-    with pytest.raises(CatalogError) as error:
-        parse_catalog(b"SKU,Price\nA-1,10\n")
-    assert error.value.code == "CSV_REQUIRED_MAPPING_MISSING"
+def test_missing_product_name_mapping_is_kept_for_human_review():
+    result = parse_catalog(b"SKU,Price\nA-1,10\n")
+    assert "name" not in result.column_mapping.values()
+    assert result.counts == {"valid": 0, "warning": 0, "rejected": 1}
+    assert result.rows[0]["errors"][0]["code"] == "NAME_REQUIRED"
+
+
+def test_brand_sale_price_pipe_and_windows_1252_are_supported():
+    data = "Product|Maker|Sale Price|Description\r\nCaf\xe9 mug|Acme|9.50|Cr\xe8me finish\r\n".encode("cp1252")
+    result = parse_catalog(data)
+    assert result.encoding == "windows-1252"
+    assert result.delimiter == "|"
+    assert result.column_mapping["Maker"] == "brand"
+    assert result.column_mapping["Sale Price"] == "sale_price"
+    assert result.rows[0]["normalized_data"]["sale_price"] == "9.50"
 
 
 def test_invalid_values_duplicates_and_mixed_currencies_are_reported():
@@ -61,6 +72,9 @@ def test_row_and_cell_limits_are_enforced():
     with pytest.raises(CatalogError) as cell_error:
         parse_catalog(b"Product,SKU\nLong value,A\n", max_cell_chars=4)
     assert cell_error.value.code == "CSV_CELL_LIMIT_EXCEEDED"
+    with pytest.raises(CatalogError) as columns_error:
+        parse_catalog(b"Product,SKU,Price\nOne,A,1\n", max_columns=2)
+    assert columns_error.value.code == "CSV_COLUMN_LIMIT_EXCEEDED"
 
 
 def test_malformed_or_unsupported_encoding_is_rejected():

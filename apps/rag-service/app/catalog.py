@@ -10,11 +10,13 @@ from urllib.parse import urlparse
 
 
 MAX_SAMPLE_ROWS = 100
-FIELDS = ("name", "sku", "price", "currency", "stock_quantity", "availability", "description", "category", "image_url", "product_url")
+FIELDS = ("name", "sku", "brand", "price", "sale_price", "currency", "stock_quantity", "availability", "description", "category", "image_url", "product_url")
 ALIASES = {
     "name": ("title", "product", "product name", "item name", "name"),
     "sku": ("sku", "item code", "product code", "code"),
-    "price": ("price", "cost", "sale price", "unit price"),
+    "brand": ("brand", "manufacturer", "maker"),
+    "price": ("price", "cost", "regular price", "list price", "unit price"),
+    "sale_price": ("sale price", "discount price", "promotional price", "promo price"),
     "currency": ("currency", "currency code"),
     "stock_quantity": ("stock", "inventory", "quantity", "qty", "stock quantity"),
     "availability": ("availability", "status"),
@@ -132,7 +134,7 @@ def _score(header: str, field: str, values: list[str]) -> float:
         base += 0.42 * url_ratio + (0.18 * image_ratio if field == "image_url" else 0)
     elif field == "currency":
         base += 0.38 * ratio(lambda value: bool(re.fullmatch(r"[A-Za-z]{3}", value)))
-    elif field == "price":
+    elif field in ("price", "sale_price"):
         base += 0.32 * ratio(lambda value: bool(re.fullmatch(r"\s*[$EURGBPUSD]*\s*-?\d[\d,]*(?:\.\d+)?\s*", value, re.I)))
     elif field == "stock_quantity":
         base += 0.34 * ratio(lambda value: bool(re.fullmatch(r"\d+", value)))
@@ -169,6 +171,9 @@ def detect_mapping(headers: list[str], source_rows: list[dict[str, str]]) -> tup
 
 def _validate_row(source: dict[str, str], mapping: dict[str, str], corrections: dict[str, str] | None = None) -> tuple[dict[str, Any], list[dict[str, str]], list[dict[str, str]]]:
     normalized: dict[str, Any] = {field: source.get(header, "").strip() for header, field in mapping.items()}
+    attributes = {header: value.strip() for header, value in source.items() if header not in mapping and value.strip()}
+    if attributes:
+        normalized["attributes"] = attributes
     normalized.update(corrections or {})
     errors: list[dict[str, str]] = []
     warnings: list[dict[str, str]] = []
@@ -177,7 +182,7 @@ def _validate_row(source: dict[str, str], mapping: dict[str, str], corrections: 
         errors.append({"field": "name", "code": "NAME_REQUIRED", "message": "A product name is required."})
     elif len(name) > 500:
         errors.append({"field": "name", "code": "NAME_TOO_LONG", "message": "Product name exceeds 500 characters."})
-    for field in ("price",):
+    for field in ("price", "sale_price"):
         value = str(normalized.get(field, "")).strip().replace(",", "")
         if value:
             value = re.sub(r"^[^\d-]+", "", value)
@@ -220,7 +225,8 @@ def validate_rows(source_rows: list[dict[str, str]], mapping: dict[str, str]) ->
             currencies[currency] += 1
         identity_seed = f"sku:{sku}" if sku else f"fallback:{str(normalized.get('name', '')).strip().casefold()}|{str(normalized.get('product_url', '')).strip().casefold()}"
         identity = hashlib.sha256(identity_seed.encode()).hexdigest()[:48]
-        rows.append({"source_row_number": index, "source_identity": identity, "source_data": source, "normalized_data": normalized, "safe_preview": {key: safe_cell(str(value)) for key, value in normalized.items()}, "errors": errors, "warnings": warnings})
+        preview = {key: ({attribute: safe_cell(str(value)) for attribute, value in value.items()} if key == "attributes" and isinstance(value, dict) else safe_cell(str(value))) for key, value in normalized.items()}
+        rows.append({"source_row_number": index, "source_identity": identity, "source_data": source, "normalized_data": normalized, "safe_preview": preview, "errors": errors, "warnings": warnings})
     global_warnings: list[dict[str, Any]] = []
     for row in rows:
         sku = str(row["normalized_data"].get("sku", "")).strip().casefold()
@@ -236,7 +242,7 @@ def validate_rows(source_rows: list[dict[str, str]], mapping: dict[str, str]) ->
     return rows, global_warnings
 
 
-def parse_catalog(data: bytes, max_rows: int = 20_000, max_cell_chars: int = 20_000) -> CatalogParseResult:
+def parse_catalog(data: bytes, max_rows: int = 20_000, max_cell_chars: int = 20_000, max_columns: int = 100) -> CatalogParseResult:
     text, encoding = decode_csv(data)
     dialect = detect_dialect(text)
     try:
@@ -247,6 +253,8 @@ def parse_catalog(data: bytes, max_rows: int = 20_000, max_cell_chars: int = 20_
     headers = [header.strip() for header in raw_headers]
     if not headers or any(not header for header in headers):
         raise CatalogError("CSV_HEADER_MISSING", "Every CSV column must have a header.")
+    if len(headers) > max_columns:
+        raise CatalogError("CSV_COLUMN_LIMIT_EXCEEDED", f"The catalog exceeds the {max_columns} column limit.")
     normalized_headers = [normalize_header(header) for header in headers]
     duplicates = sorted({header for header in normalized_headers if normalized_headers.count(header) > 1})
     if duplicates:
@@ -267,7 +275,5 @@ def parse_catalog(data: bytes, max_rows: int = 20_000, max_cell_chars: int = 20_
     if not source_rows:
         raise CatalogError("CSV_NO_DATA", "The catalog has no product rows.")
     mapping, confidence, unmapped, ambiguous = detect_mapping(headers, source_rows)
-    if "name" not in mapping.values():
-        raise CatalogError("CSV_REQUIRED_MAPPING_MISSING", "A product name column could not be identified with enough confidence.")
     rows, warnings = validate_rows(source_rows, mapping)
     return CatalogParseResult(encoding, dialect.delimiter, getattr(dialect, "quotechar", None), newline_style(text), headers, mapping, confidence, unmapped, ambiguous, rows, warnings)

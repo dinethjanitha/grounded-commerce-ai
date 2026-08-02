@@ -108,6 +108,7 @@ export const documentUploadInitSchema = z.object({
   mime_type: z.string().trim().toLowerCase().min(1).max(120),
   size_bytes: z.coerce.number().int().positive().max(52428800),
   checksum_sha256: z.string().regex(/^[a-f0-9]{64}$/, 'Checksum must be a SHA-256 hex digest.'),
+  import_kind: z.enum(['catalog', 'faq']).default('catalog'),
 });
 export type DocumentUploadInitDto = z.infer<typeof documentUploadInitSchema>;
 export const documentIdSchema = z.string().uuid('Document ID must be a valid UUID');
@@ -115,7 +116,7 @@ export const documentUploadCompleteSchema = z.object({ document_id: documentIdSc
 export type KnowledgeListQuery = z.infer<typeof knowledgeListQuerySchema>;
 
 export const catalogFieldSchema = z.enum([
-  'name', 'sku', 'price', 'currency', 'stock_quantity', 'availability',
+  'name', 'sku', 'brand', 'price', 'sale_price', 'currency', 'stock_quantity', 'availability',
   'description', 'category', 'image_url', 'product_url',
 ]);
 export const catalogImportIdSchema = z.string().uuid('Catalog import ID must be a valid UUID');
@@ -143,7 +144,9 @@ export const catalogCorrectionSchema = z.object({
   values: z.object({
     name: z.string().trim().max(500).optional(),
     sku: z.string().trim().max(120).optional(),
+    brand: z.string().trim().max(200).optional(),
     price: z.string().trim().max(100).optional(),
+    sale_price: z.string().trim().max(100).optional(),
     currency: z.string().trim().max(10).optional(),
     stock_quantity: z.union([z.string().trim().max(30), z.number().int().nonnegative()]).optional(),
     availability: z.string().trim().max(100).optional(),
@@ -155,6 +158,46 @@ export const catalogCorrectionSchema = z.object({
 });
 export type CatalogMappingUpdateDto = z.infer<typeof catalogMappingUpdateSchema>;
 export type CatalogCorrectionDto = z.infer<typeof catalogCorrectionSchema>;
+
+export const faqFieldSchema = z.enum(['question', 'answer', 'category', 'tags']);
+export const faqImportIdSchema = z.string().uuid('FAQ import ID must be a valid UUID');
+export const faqPairIdSchema = z.string().uuid('FAQ pair ID must be a valid UUID');
+export const faqImportListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  status: z.preprocess((value) => value === '' ? undefined : value,
+    z.enum(['awaiting_review', 'confirmed', 'cancelled', 'failed']).optional()),
+});
+export const faqPairsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  status: z.preprocess((value) => value === '' ? undefined : value,
+    z.enum(['valid', 'warning', 'rejected']).optional()),
+  flag: z.preprocess((value) => value === '' ? undefined : value,
+    z.enum(['duplicate', 'conflict']).optional()),
+  search: z.preprocess((value) => value === '' ? undefined : value,
+    z.string().trim().max(200).optional()),
+});
+export const faqMappingUpdateSchema = z.object({
+  column_mapping: z.record(z.string().trim().min(1).max(255), faqFieldSchema.nullable()),
+}).superRefine((value, context) => {
+  const targets = Object.values(value.column_mapping).filter(Boolean);
+  if (new Set(targets).size !== targets.length) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Each FAQ field can be mapped only once.' });
+  if (!targets.includes('question')) context.addIssue({ code: z.ZodIssueCode.custom, message: 'A question mapping is required.' });
+  if (!targets.includes('answer')) context.addIssue({ code: z.ZodIssueCode.custom, message: 'An answer mapping is required.' });
+});
+export const faqCorrectionSchema = z.object({
+  values: z.object({
+    question: z.string().trim().max(2_000).optional(),
+    answer: z.string().trim().max(20_000).optional(),
+    category: z.string().trim().max(100).optional(),
+    tags: z.union([z.string().trim().max(500), z.array(z.string().trim().max(40))]).optional(),
+  }).refine((value) => Object.keys(value).length > 0, 'At least one correction is required.'),
+});
+export type FaqMappingUpdateDto = z.infer<typeof faqMappingUpdateSchema>;
+export type FaqCorrectionDto = z.infer<typeof faqCorrectionSchema>;
+export const faqDecisionSchema = z.object({ decision: z.enum(['include', 'exclude']) });
+export type FaqDecisionDto = z.infer<typeof faqDecisionSchema>;
 
 export const paginationSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
