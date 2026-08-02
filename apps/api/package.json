@@ -14,6 +14,7 @@
     "module2.6:verify": "npm run build && node scripts/verify-module2-6.cjs",
     "platform-ums:verify": "npm run build && node scripts/verify-platform-ums.cjs",
     "production-security:verify": "npm run build && node scripts/verify-production-security.cjs",
+    "module3:csv-live": "npm run build && node scripts/verify-module3-csv-live.cjs",
     "platform-admin:bootstrap": "node scripts/bootstrap-platform-admin.cjs"
   },
   "dependencies": {

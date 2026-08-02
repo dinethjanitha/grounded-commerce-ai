@@ -1,4 +1,6 @@
 import time
+import asyncio
+from contextlib import asynccontextmanager
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, Request, Response, status
@@ -10,11 +12,23 @@ from .dependencies import check_dependencies
 from .models import ChunkPreviewRequest, ChunkPreviewResponse, HealthResponse, ReadinessResponse
 from .observability import logger
 from .security import require_internal_api_key, require_tenant_id
+from .catalog_worker import CatalogWorker, run_catalog_worker
+from .config import get_settings
 
 VERSION = "0.1.0"
 
 
 def create_app() -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        settings = get_settings()
+        stop = asyncio.Event()
+        task = asyncio.create_task(run_catalog_worker(stop)) if settings.catalog_worker_enabled else None
+        yield
+        stop.set()
+        if task:
+            await task
+
     application = FastAPI(
         title="AI SaaS RAG Service",
         description="Internal document ingestion and domain-aware chunking service",
@@ -22,6 +36,7 @@ def create_app() -> FastAPI:
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
+        lifespan=lifespan,
     )
 
     @application.middleware("http")
@@ -94,6 +109,13 @@ def create_app() -> FastAPI:
             chunks=chunks,
             chunk_count=len(chunks),
         )
+
+    @application.post(
+        "/v1/catalog-jobs/run-once",
+        dependencies=[Depends(require_internal_api_key)],
+    )
+    async def run_catalog_job_once() -> dict:
+        return await CatalogWorker().process_once()
 
     return application
 

@@ -1,0 +1,563 @@
+# Project Brain: AI Customer Service & Sales SaaS
+
+> Last repository audit: 2026-08-02
+> Current delivery point: Module 3 is 3/6 complete; Module 3.4 is next.
+> Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
+
+## 1. How to Use and Maintain This File
+
+Read this file before planning or changing the project. It records what the system is, what is actually implemented, the decisions that must remain consistent, and the next safe development slice.
+
+After completing a development slice:
+
+1. Update the status, migration list, commands, risks, and next task here.
+2. Update `TASKS.md` with the real completion state and acceptance evidence.
+3. Update `DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md` with behavior and testing instructions.
+4. Treat a feature as complete only after proportional static and live acceptance checks pass.
+5. Never record passwords, tokens, private keys, TOTP seeds, connection credentials, or real customer data here.
+
+Keep this document factual and compact. Clearly label proposals as planned; never describe planned work as implemented.
+
+## 2. Evidence and Source-of-Truth Order
+
+When documents disagree, use this order:
+
+1. Current executable code and immutable database migrations.
+2. `TASKS.md` for completion state.
+3. `DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md` for workflow and acceptance details.
+4. `README.md` for setup and product summary.
+5. `SYSTEM_ARCHITECTURE_AND_ROADMAP.md` and `Implementation_plan.md` for long-term vision only.
+
+The two older architecture documents contain useful ideas but also stale framework, provider, model, version, API, and schema examples. Confirm every old proposal against current code before implementing it.
+
+## 3. Product Vision
+
+This is a commercial, multi-tenant AI customer-service and sales SaaS for e-commerce businesses, hotels/restaurants, and service providers. A business tenant should be able to:
+
+- Register securely and manage its company, staff, entitlements, sessions, and API keys.
+- Add and continuously correct knowledge through simple reviewable workflows.
+- Publish versioned FAQs, products, menus, policies, articles, and other business facts.
+- Deploy a grounded AI assistant on the web and WhatsApp.
+- Return accurate answers, product cards, prices, availability, links, and safe fallbacks.
+- Capture leads, hand conversations to humans, and inspect history and usage.
+- Eventually run consent-aware follow-up workflows for interested customers without spam.
+
+The platform operator separately manages tenants, plans, lifecycle state, support access, administrators, security, and audit history.
+
+Product principles:
+
+- Accuracy and tenant isolation are more important than rushing feature count.
+- Knowledge must be editable, versioned, reviewable, auditable, and reversible through publication of a corrected revision.
+- The assistant must not invent unsupported details. Missing evidence should trigger clarification, a safe fallback, or human escalation.
+- UI and API are built together in testable slices; the dashboard is not postponed until the end.
+- Provider choices remain replaceable so cost and quality can evolve.
+
+## 4. Current Delivery Status
+
+### Complete
+
+- **Module 1** — monorepo foundation, validated environment, PostgreSQL, forced RLS, Redis, Qdrant, Docker infrastructure.
+- **Module 2** — tenant registration/login, Google authentication, JWT/refresh flow, API keys, authentication middleware, plan rate limits.
+- **Module 2.5** — tenant control plane, members/invitations/ownership, entitlements, platform administration, tenant lifecycle, audit access.
+- **Module 2.6** — email verification, recovery, password security, account lockout, sessions, tenant MFA, durable email outbox.
+- **Module 2.7** — dashboard foundation and complete authentication, account-security, tenant-management, API-key, and platform-admin testing UI.
+- **Module 2.8** — encrypted MFA material, append-only security/audit data, platform recovery and sessions, reliable email delivery, BFF CSRF/origin hardening.
+- **Module 3.0** — tenant-isolated, versioned knowledge lifecycle and dashboard/API management.
+- **Module 3.1** — hardened internal FastAPI RAG service and deterministic chunk-preview contracts.
+- **Module 3.2** — secure S3-compatible upload and document-ingestion registration.
+- **Module 3.3** — CSV product catalog parsing, review/correction, confirmation, revision creation, and live MinIO acceptance.
+
+### In Progress / Not Started
+
+- **Module 3** — 3/6 tasks complete. Tasks 3.4, 3.5, and 3.6 remain.
+- **Module 4** — high-accuracy retrieval/answer engine, reranking, grounded sales output, cost metering.
+- **Module 5** — embeddable web widget.
+- **Module 6** — Meta WhatsApp Cloud API.
+- **Module 7** — conversations, lead capture, human takeover, and agent workspace.
+- **Module 8** — foundation and current feature screens exist, but simulator, leads/history, widget customization, and usage/profit views remain.
+
+Do not interpret the early dashboard work as completion of all Module 8 product features.
+
+## 5. Architecture and Service Boundaries
+
+| Layer | Current technology | Responsibility |
+|---|---|---|
+| Dashboard/BFF | Next.js 16.2.12 App Router, React 19.2.8, TypeScript | Browser UI, secure same-origin BFF, HttpOnly auth cookies |
+| Core API | Express 4 + TypeScript | Authentication, tenancy, RBAC, platform control, knowledge lifecycle, upload registration |
+| RAG/ingestion | Python FastAPI | File parsing, domain chunking, ingestion workers, future embeddings/indexing/retrieval |
+| Relational truth | PostgreSQL 16 | Tenants, users, auth, knowledge, revisions, jobs, audits, transactional state |
+| Vector index | Qdrant 1.18 | Rebuildable vector representation of published knowledge |
+| Cache/work support | Redis 7 | Rate limiting, coordination, queues/cache/pub-sub as modules evolve |
+| Object storage | MinIO locally; S3/R2 compatible in production | Private raw knowledge files through presigned operations |
+| Email | Durable PostgreSQL outboxes + optional Resend delivery | Verification, recovery, invitation and platform mail |
+
+Important boundaries:
+
+- PostgreSQL is the source of truth. Qdrant is a derived index and must be rebuildable.
+- The browser calls Next.js BFF routes. It should not receive or persist backend JWTs.
+- The Node API owns tenant/auth/control-plane rules and initiates secure uploads.
+- The FastAPI service is internal, authenticated with `RAG_INTERNAL_API_KEY`, and must not become a public tenant API.
+- Object storage is private. User-controlled filenames never become trusted object paths.
+- Every cross-service operation carries a request ID and an explicit tenant identity where required.
+
+## 6. Repository Map
+
+```text
+apps/
+  api/                 Express TypeScript API, workers, live verification scripts
+  dashboard/           Next.js dashboard, BFF route handlers, UI/unit/E2E tests
+  rag-service/         FastAPI ingestion/chunking service and pytest suite
+  widget/              Reserved web widget package; product widget not built
+packages/
+  shared/              Shared Zod types, env validation, DB/Qdrant helpers, migrations
+docker-compose.yml     PostgreSQL, Redis, Qdrant, MinIO, FastAPI RAG service
+TASKS.md               Permanent build tracker
+DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md
+                       Behavioral plan and acceptance guide
+README.md              Setup and project summary
+brain.md               Durable current-system handoff context
+```
+
+Key Module 3 files:
+
+- `apps/api/src/modules/knowledge/knowledge.service.ts`
+- `apps/api/src/modules/documents/document.service.ts`
+- `apps/api/src/modules/documents/storage.service.ts`
+- `apps/api/src/modules/documents/catalog.service.ts`
+- `apps/api/scripts/verify-module3-csv-live.cjs`
+- `apps/rag-service/app/chunking.py`
+- `apps/rag-service/app/catalog.py`
+- `apps/rag-service/app/catalog_worker.py`
+- `apps/dashboard/src/components/tenant/knowledge-workspace.tsx`
+- `apps/dashboard/src/components/tenant/document-upload.tsx`
+- `apps/dashboard/src/components/tenant/catalog-import-review.tsx`
+- `packages/shared/src/db/migrations/0010_knowledge_lifecycle.sql`
+- `packages/shared/src/db/migrations/0011_secure_document_ingestion.sql`
+- `packages/shared/src/db/migrations/0012_csv_catalog_ingestion.sql`
+
+## 7. Identity, Tenant, and Platform Roles
+
+There are two deliberately separate authentication realms.
+
+### Tenant Realm
+
+Roles: `owner`, `admin`, `agent`, `viewer`.
+
+- **Owner**: company authority, including admin management and atomic ownership transfer.
+- **Admin**: manages ordinary company operations and knowledge, but cannot manage owners/admins where owner-only protections apply.
+- **Agent**: operational/read access according to route policy; no knowledge mutation.
+- **Viewer**: read-only access according to route policy.
+- Knowledge, upload, mapping, correction, publish, archive, and confirmation mutations are owner/admin operations.
+- Final active owner protections and explicit ownership-transfer workflow must remain intact.
+- Deactivation, role change, plan change, suspension, and session revocation must invalidate authorization immediately, not only after JWT expiry.
+
+### Platform Realm
+
+Roles: `superadmin`, `admin`, `support`.
+
+- **Superadmin**: manages platform administrators and invitations, tenant operations, platform security, and audits.
+- **Admin**: manages tenants and plans/status but cannot create, edit, deactivate, recover, or otherwise manage platform administrators.
+- **Support**: read-focused tenant access; audit access requires a tenant filter; no tenant plan/status mutation or platform staff management.
+- Platform accounts are not tenant users. They use separate tables, tokens, cookies, issuer/audience, middleware, and console routes.
+- Mandatory TOTP MFA and final-superadmin/self-action protections must remain.
+
+Never weaken a backend permission because the UI hides an action. Server and database enforcement are authoritative.
+
+## 8. Authentication and Security Model
+
+- Tenant and platform access tokens are short-lived; refresh tokens rotate and reuse is detected.
+- Sessions are database-backed so revocation invalidates current access immediately.
+- Access and refresh tokens use separate secrets. Platform tokens additionally use separate secrets, issuer, audience, and token types.
+- Dashboard BFF stores credentials only in secure HttpOnly, SameSite cookies and applies origin/CSRF controls to mutations.
+- Passwords use strong hashing; API keys are stored hashed and their secret is shown only once.
+- Email verification, password-reset, invitations, and MFA recovery use hashed, expiring, single-use tokens.
+- Tenant and platform accounts have lockout, session inventory/revocation, security events, password changes, and recovery workflows.
+- TOTP secrets are encrypted at rest using AES-256-GCM. `MFA_ENCRYPTION_KEY` must remain stable; rotating it requires deliberate re-encryption of existing values.
+- Audit and authentication-event records are append-only and protected by database triggers/grants.
+- Security-sensitive errors should be enumeration-safe and should not leak token validity, account existence, provider details, stack traces, credentials, or object keys.
+- Validate request params, query strings, bodies, headers, provider responses, and file metadata at every boundary.
+- Use Helmet/CSP/security headers, explicit CORS allowlists, bounded JSON bodies, authenticated Redis/Qdrant, and non-public local infrastructure bindings.
+
+## 9. Database, RLS, and Migration Rules
+
+Current migration sequence:
+
+```text
+0000_initial_schema.sql
+0001_tenant_relationship_integrity.sql
+0002_authentication_security.sql
+0003_tenant_control_plane.sql
+0004_platform_session_hardening.sql
+0005_account_security_recovery.sql
+0006_tenant_lifecycle_guards.sql
+0007_platform_administrator_ums.sql
+0008_platform_audit_search.sql
+0009_production_security_hardening.sql
+0010_knowledge_lifecycle.sql
+0011_0_document_tenant_key_prerequisite.sql
+0011_secure_document_ingestion.sql
+0012_csv_catalog_ingestion.sql
+```
+
+Rules for every schema change:
+
+1. Never edit an applied migration. Add a new immutable, ordered migration.
+2. Every tenant-owned table has explicit `tenant_id`, suitable indexes, and forced PostgreSQL RLS.
+3. Use tenant-scoped composite foreign keys where needed to prevent cross-tenant relationships, not only read isolation.
+4. The running application uses `APP_DB_USER`, a non-superuser role without `BYPASSRLS`.
+5. Migrations use `MIGRATION_DATABASE_URL`, never the application connection.
+6. Set tenant context transaction-locally before tenant queries and clear it by ending the transaction.
+7. Grant the application role only required table, sequence, and function privileges.
+8. When adding a table/function, extend migration ACL checks and RLS verification scripts.
+9. Preserve append-only rules for audits, auth events, revisions, and other historical/security evidence.
+10. Design retries and duplicate calls to be safe through constraints, idempotency keys/checksums, locking, or transactional state transitions.
+
+## 10. Knowledge Lifecycle
+
+Knowledge follows a controlled flow:
+
+```text
+create/import -> draft revision -> review/correct -> publish -> index
+                                      |                         |
+                                      +-> archive/cancel        +-> delete/re-index jobs
+```
+
+- A knowledge item is a stable logical identity; revisions hold historical content.
+- Published revisions are immutable. Editing published knowledge creates a new revision rather than mutating history.
+- Draft, published, and archived lifecycle state is explicit and audited.
+- Only published knowledge should become active retrieval evidence.
+- Index/delete work is recorded as durable jobs and must tolerate retries.
+- Failed indexing must not corrupt the PostgreSQL truth; it should be observable and retryable.
+- Correcting wrong business details is a first-class workflow: update draft/revision, review, publish, then replace old vectors safely.
+- Knowledge operations are tenant-isolated and owner/admin mutations are checked by the API as well as RLS.
+
+## 11. Secure Upload and Ingestion Workflow
+
+Current document workflow:
+
+1. Owner/admin requests upload initiation from the Node API.
+2. API validates entitlement/quota and filename, extension, MIME, and size claims.
+3. API creates a UUID-derived private object key and returns a short-lived presigned upload.
+4. Browser uploads directly to MinIO/S3/R2 with progress display.
+5. Browser calls upload completion.
+6. API verifies stored object metadata, signature/magic bytes, size, and SHA-256 checksum before marking it ready.
+7. Tenant/checksum idempotency prevents accidental duplicate ingestion.
+8. A durable `document_ingestion_jobs` record tracks status, stage, progress, attempts, timing, and safe errors.
+
+Security/reliability constraints:
+
+- Never trust a user filename as an object key or path component.
+- Keep buckets/objects private and use presigned operations.
+- Enforce bounded file size while downloading and parsing, not only from declared metadata.
+- Validate extension, MIME, signature, checksum, row/cell counts, and parser resource limits.
+- Do not expose credentials, private object keys, presigned URLs, or raw provider errors in logs/API responses.
+- Cancellation/retry/completion must be idempotent and tenant-bound.
+
+## 12. CSV Catalog Workflow (Implemented)
+
+- A leased worker claims jobs safely and supports stale-lease recovery and transient retry scheduling.
+- Downloads are streamed with a hard byte limit.
+- Parser detects BOM/encoding, delimiter, quoting, and newline form deterministically.
+- Flexible source headers are mapped to the canonical product schema through aliases plus value-pattern scoring.
+- Mapping confidence and row status are persisted for human review.
+- Rows are classified as valid, warning, or rejected; previews neutralize spreadsheet formula injection.
+- Owners/admins may change mappings or correct individual rows, which triggers revalidation and audit events.
+- Authenticated tenant users may view safe import previews according to current route policy.
+- Confirmation is idempotent and cancellation is explicit.
+- Stable SKU identifies an existing product; when SKU is absent, a deterministic fallback identity is used.
+- Existing products receive new revisions instead of duplicate logical products; published versions are preserved until a corrected revision is published.
+- Live acceptance is `npm.cmd run module3:csv-live`; the cumulative gate is `npm.cmd run verify:module3.3`.
+
+## 13. RAG and Chunking Decisions
+
+The target is a high-accuracy, manageable RAG system, not a single generic text splitter.
+
+### Domain-Aware Parsing
+
+- **Product/catalog**: one normalized product entity per atomic chunk, preserving SKU, category, price, currency, availability, image and buy link as structured attributes.
+- **FAQ**: keep question and answer together as one atomic semantic unit; preserve category/source/revision metadata; detect duplicates/conflicts for review.
+- **Policies/articles/docs**: parse to a structural representation and use hierarchical section chunks that preserve heading ancestry and source location. Use bounded overlap only where semantic continuity requires it.
+- **Web content, later**: strip boilerplate and split semantically by page/section/heading while retaining canonical URL and freshness metadata.
+
+There is no universally most accurate fixed-size chunking method. The chosen approach is structure-aware, domain-aware, metadata-rich, and evaluated on real questions. Deterministic preview behavior exists in `apps/rag-service/app/chunking.py`; ingestion parsers must reuse or intentionally evolve its contracts.
+
+Each future vector payload should include enough identity and filtering data to trace the answer and safely replace vectors, such as:
+
+```text
+tenant_id, knowledge_item_id, revision_id, document_id, chunk_id,
+chunk_type, content, source metadata, hierarchy/category/product attributes,
+embedding_provider, embedding_model, embedding_dimension, indexed_at
+```
+
+Do not put secret or unnecessary sensitive data in Qdrant payloads.
+
+### Retrieval Direction (Planned, Not Implemented)
+
+- Strict tenant filter on every vector search and delete.
+- Hybrid semantic + lexical retrieval for semantic questions and exact SKUs/codes/names.
+- Metadata filters for availability, category, locale, publication state, or freshness where applicable.
+- Cross-encoder/reranker after initial retrieval, followed by a small high-confidence context set.
+- Grounded answer prompt with citations/source traceability and explicit missing-information fallback.
+- Retrieval-quality evaluation dataset using real expected questions, conflicts, updates, and cross-tenant negative tests.
+- Token/cost/latency logging and safe caching only after correctness is established.
+
+## 14. Embedding and Model Provider Rules
+
+No production embedding or generation provider is currently integrated. Old files mention OpenAI examples; these are not binding.
+
+Current preferred direction to evaluate:
+
+- Voyage for high-quality embeddings and potentially reranking.
+- OpenRouter for generation/model routing.
+- Qdrant as the vector database.
+
+Provider abstraction is mandatory. Store provider, model, dimension, distance metric, normalization/config version, and collection generation with indexed records/jobs.
+
+Never mix vectors from different embedding models or dimensions in one active Qdrant collection. A provider/model/dimension change requires:
+
+1. Create a new versioned collection or index generation.
+2. Embed all currently published revisions with the new configuration.
+3. Validate count, tenant filters, retrieval quality, failure recovery, and cost.
+4. Atomically switch active collection metadata/config.
+5. Retain the old collection for rollback during a bounded period.
+6. Remove it only after acceptance and an explicit cleanup decision.
+
+API keys for embedding/generation are not required until the relevant implementation slice. When a new external provider becomes necessary, explicitly tell the developer which backend secret variables are required, where they belong, and which dashboard variables—if any—are public. Never place provider secrets in `NEXT_PUBLIC_*` variables.
+
+## 15. API and BFF Conventions
+
+- Core API prefix is `/api/v1`.
+- Tenant routes live under `/api/v1/tenant`; platform routes under `/api/v1/platform`; authentication/account routes under `/api/v1/auth`.
+- Validate DTOs with shared Zod schemas where appropriate and keep browser-safe exports in `packages/shared/src/browser.ts`.
+- Route middleware order should authenticate, establish live authorization/tenant context, apply tenant limits, then execute validated business logic.
+- Use consistent status codes and safe error bodies. Do not pass database/provider errors directly to clients.
+- Generate/forward `X-Request-ID`; logs should eventually be structured JSON with request/trace ID, tenant ID where applicable, status, and duration.
+- Dashboard browser code calls `/api/bff/...`, not the Express API directly for authenticated workflows.
+- Server-only BFF helpers own token refresh and backend communication; secrets and backend JWTs must not enter client bundles.
+- Axios and TanStack Query are used for client calls/cache; React Hook Form and Zod are used for forms/validation.
+- After a mutation, invalidate/refetch only relevant query keys and render explicit loading, empty, success, and error states.
+- Test authorization directly at the API/BFF boundary; UI visibility is not a security control.
+
+## 16. Frontend and Design Conventions
+
+- Next.js App Router with server/client boundaries kept intentional.
+- Tailwind CSS 4 with shared theme tokens in `apps/dashboard/src/app/globals.css`.
+- Reusable primitives live under `components/ui`; feature orchestration belongs in feature components, not giant pages.
+- Tenant console and platform console remain visually and logically distinct.
+- Existing direction is a smooth premium SaaS UI: restrained color, generous spacing, rounded surfaces, clear hierarchy, accessible contrast, responsive navigation, and useful empty/loading/error feedback.
+- Preserve light/dark theme support and mobile behavior.
+- Use Lucide icons consistently, Sonner for notifications, Recharts for charts, and reusable cards/tables/forms instead of one-off patterns.
+- Accessibility remains part of acceptance: semantic controls, labels, focus behavior, keyboard use, and readable states.
+- Add focused Vitest/Testing Library coverage next to feature components. Use Playwright when a true browser flow adds value; it is not required for every slice.
+- Never expose a secret through a client component, public environment variable, rendered response, test log, or source map.
+
+## 17. Background Job Reliability
+
+All durable workers—email, parsing, embedding, indexing, deletion, and future follow-up—should follow the established reliability pattern:
+
+- Persist state before asynchronous work begins.
+- Claim work transactionally, commonly with `FOR UPDATE SKIP LOCKED` or an equivalent single-owner mechanism.
+- Use lease owner/time, heartbeat where work may be long, and stale-lease recovery.
+- Bound attempts and use exponential backoff with a maximum delay and optional jitter.
+- Distinguish retryable infrastructure/provider failures from permanent validation failures.
+- Make work idempotent so a crash after an external side effect does not create duplicates.
+- Record safe progress stage, attempt count, next attempt time, timestamps, and sanitized error summary.
+- Check cancellation and current revision/publication state before committing derived results.
+- Use deterministic vector IDs or generation-aware replacement so retries do not duplicate chunks.
+- Emit request/job correlation identifiers and metrics without logging payload secrets or customer-sensitive content.
+- Provide an operator-visible retry/review path rather than silently losing failed work.
+
+Proactive customer follow-up is a future product capability, not currently built. It requires explicit consent, channel policy/WhatsApp template compliance, frequency caps, quiet hours/time zones, opt-out/suppression, durable scheduling, attribution, and human-visible audit/history before sending any message.
+
+## 18. Environment Configuration
+
+Templates: root `.env.example` and `apps/dashboard/.env.example`. Actual `.env` files are local and must never be printed, committed, copied into prompts, or documented with values.
+
+### Core/API
+
+- `NODE_ENV`, `PORT`, `API_PUBLIC_URL`, `API_INTERNAL_URL`
+- `CORS_ORIGINS`, `APP_WEB_URL`, `DEPENDENCY_TIMEOUT_SECONDS`
+
+### PostgreSQL
+
+- `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`
+- `APP_DB_USER`, `APP_DB_PASSWORD`, `DATABASE_URL`
+- `MIGRATION_DATABASE_URL`
+
+### Redis and Qdrant
+
+- `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_URL`
+- `QDRANT_HOST`, `QDRANT_PORT`, `QDRANT_URL`, `QDRANT_API_KEY`
+
+### Authentication and Email
+
+- Tenant: `JWT_SECRET`, `JWT_REFRESH_SECRET`, expiry, issuer, audience
+- Platform: `PLATFORM_JWT_SECRET`, `PLATFORM_JWT_REFRESH_SECRET`, expiry, issuer, audience
+- `MFA_ENCRYPTION_KEY` — stable secret, minimum 32 characters
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
+- `REQUIRE_EMAIL_VERIFICATION`, `RESEND_API_KEY`, `EMAIL_FROM`
+
+### Dashboard
+
+- `API_INTERNAL_URL`
+- `NEXT_PUBLIC_APP_NAME`
+- `NEXT_PUBLIC_GOOGLE_CLIENT_ID` — same Google Web Client ID as backend; this ID is public by design
+
+### RAG and Storage
+
+- `RAG_URL`, `RAG_PORT`, `RAG_INTERNAL_API_KEY`
+- `S3_ENDPOINT`, `S3_BUCKET_NAME`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`
+- FastAPI worker settings have safe defaults in `apps/rag-service/app/config.py`; production values should be explicit where operational tuning matters.
+
+### Future Providers
+
+- Existing template examples include AI-provider variables, but no embedding/generation provider is wired yet.
+- Add only the selected provider variables during Module 3.6/4 implementation and update `.env.example`, validation, deployment secrets, and this file at that time.
+
+Use independently generated values for every secret category. Production secrets belong in a secret manager, not source control.
+
+## 19. Local Startup and Shutdown
+
+Prerequisites: Node.js/npm, Docker Desktop, and available ports 3000, 4000, 5432, 6379, 6333/6334, 8000, 9000, and 9001.
+
+First setup or dependency refresh:
+
+```powershell
+npm.cmd install
+npm.cmd run docker:up
+npm.cmd run db:migrate
+```
+
+Normal development:
+
+```powershell
+# Terminal 1: infrastructure plus RAG/CSV worker
+npm.cmd run docker:up
+
+# Terminal 2: Express API
+npm.cmd run dev:api
+
+# Terminal 3: Next.js dashboard
+npm.cmd run dashboard:dev
+```
+
+`dashboard:dev` does not automatically start the API. `docker:up` starts PostgreSQL, Redis, Qdrant, MinIO, and the containerized RAG service; the Express API and dashboard are separate commands.
+
+Shutdown infrastructure:
+
+```powershell
+npm.cmd run docker:down
+```
+
+Local URLs:
+
+- Dashboard: `http://localhost:3000`
+- API: `http://localhost:4000`
+- API health: `http://localhost:4000/health`
+- RAG service: `http://localhost:8000`
+- RAG health: `http://localhost:8000/health`
+- MinIO API: `http://localhost:9000`
+- MinIO console: `http://localhost:9001`
+- Qdrant dashboard: `http://localhost:6333/dashboard`
+
+If a port is occupied, inspect the owning PID before stopping it. Do not assume starting the dashboard owns or should kill backend processes.
+
+## 20. Verification Matrix
+
+Start with the narrowest relevant command, then run the cumulative gate when the slice is ready.
+
+| Scope | Command | Runtime needs |
+|---|---|---|
+| Environment | `npm.cmd run env:verify` | configured root `.env` |
+| Migrations | `npm.cmd run db:migrate` | PostgreSQL |
+| General tenant RLS | `npm.cmd run db:verify-rls` | migrated PostgreSQL |
+| Auth RLS/ACL | `npm.cmd run db:verify-auth-rls` | migrated PostgreSQL |
+| Redis | `npm.cmd run redis:verify` | Redis |
+| Qdrant | `npm.cmd run qdrant:verify` | Qdrant |
+| Dashboard | `npm.cmd run dashboard:verify` | static; runs typecheck, lint, tests, build |
+| Modules 1-2 | `npm.cmd run verify:module2` | Docker services/database |
+| Tenant/platform | `npm.cmd run verify:module2.5` | Docker services/database |
+| Account security | `npm.cmd run verify:module2.6` | Docker services/database |
+| Production security | `npm.cmd run verify:module2.8` | Docker services/database |
+| RAG service | `npm.cmd run verify:module3.1` | Docker build/run |
+| CSV live acceptance | `npm.cmd run module3:csv-live` | API dependencies, PostgreSQL, MinIO, RAG service |
+| Module 3.3 cumulative | `npm.cmd run verify:module3.3` | full local stack |
+
+Also run `git diff --check` before handoff. Do not claim a live gate passed unless it ran successfully in the current implementation state or the task tracker explicitly records prior acceptance.
+
+## 21. Project Best Practices
+
+- Fix root causes and keep changes focused; do not refactor unrelated code during a feature slice.
+- Preserve unrelated dirty-worktree changes and inspect the diff before editing overlapping files.
+- Use `apply_patch` for intentional source/document edits.
+- Keep TypeScript strict and prefer explicit domain names over clever abstractions.
+- Validate untrusted data and external responses; bound memory, time, rows, cells, retries, and payload sizes.
+- Keep secrets server-side and redact sensitive logs.
+- Enforce authorization in API/service/database layers, not only frontend controls.
+- Add RLS, grants, indexes, foreign-key integrity, idempotency, and audit behavior in the same slice as a tenant table.
+- Keep migrations immutable and acceptance scripts cumulative.
+- Add tests beside existing test patterns; include negative authorization, idempotency, failure, and cross-tenant cases.
+- Build UI, BFF, API, persistence, and live acceptance together for user-visible workflows.
+- Mention required API keys/configuration exactly when a feature starts needing them.
+- Update documentation and task status only to match verified behavior.
+- Do not run `npm audit fix --force`.
+
+## 22. Known Risks and Technical Debt
+
+- Next.js 16.2.12 currently embeds advisory-affected PostCSS 8.4.31 and Sharp 0.34.5. npm proposes an unsafe downgrade to Next.js 9 through forced audit remediation. Recheck patched stable releases during dependency maintenance; meanwhile avoid untrusted CSS processing and unnecessary image transformations.
+- The repository contains older model/provider/version examples that are no longer authoritative.
+- Module 3 has parsers/upload foundations but no real embeddings, production Qdrant indexing, retrieval, reranking, or grounded answer generation yet.
+- Qdrant verification exists from the foundation, but end-to-end indexing of confirmed knowledge remains Module 3.6.
+- FAQ and document parser correctness still needs representative fixtures, adversarial inputs, duplicate/conflict behavior, and live review acceptance.
+- Full product observability, usage/cost metering, conversation storage, retention/deletion policy, consent/follow-up compliance, and automated RAG quality evaluation remain future work.
+- Local development uses MinIO; production S3/R2 permissions, encryption, lifecycle/retention, CORS, and recovery must be deployment-tested.
+
+## 23. Exact Next Task: Module 3.4 FAQ Workflow
+
+Build Module 3.4 as a complete, reviewable FAQ slice before Module 3.5.
+
+Required outcome:
+
+1. Define canonical FAQ import, pair, review status, correction, duplicate/conflict, and confirmation data contracts.
+2. Add a new immutable migration after `0012` with tenant-scoped FAQ import/review data, forced RLS, composite integrity, indexes, grants, and migration verification coverage.
+3. Extend the leased FastAPI ingestion worker to recognize FAQ source types and parse common formats such as explicit `Q:`/`A:`, question-answer columns, headings, and separated blocks without breaking CSV catalog jobs.
+4. Normalize safely while retaining source text/location; reject ambiguous/unpaired content rather than inventing an answer.
+5. Detect exact and near duplicates plus conflicting answers, with deterministic confidence/review reasons.
+6. Provide safe paginated preview/read, pair correction, mapping correction where relevant, confirm, cancel, retry/status APIs through the Express tenant boundary.
+7. Restrict mutations to owner/admin, preserve tenant read policy, validate all shared DTOs, and write append-only audit events.
+8. On idempotent confirmation, create/update stable FAQ knowledge identities and draft revisions without mutating published revisions.
+9. Add secure BFF routes and a smooth FAQ review/editor experience in the knowledge dashboard.
+10. Add parser unit tests, API/service tests, UI tests, RLS/ACL checks, stale lease/retry/idempotency tests, cross-tenant negatives, and one live MinIO acceptance flow.
+11. Add focused and cumulative commands, then update `TASKS.md`, the development guide, and this file with verified results.
+
+Do not add embeddings during 3.4. Keep parser/review confirmation independent so 3.6 can index confirmed published revisions through a provider-neutral contract.
+
+## 24. Copy-Ready Prompt for a New Development Chat
+
+```text
+You are continuing development of the repository at D:\01 TrpleWLabs\chatbot.
+
+First read brain.md completely. Then inspect the current code, TASKS.md, and DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md. Treat current code and immutable migrations as the source of truth. Preserve all unrelated dirty-worktree changes and never expose any .env values or secrets.
+
+Current state: Modules 1, 2, 2.5, 2.6, 2.7, and 2.8 are complete. Module 3.0 versioned knowledge lifecycle, 3.1 hardened FastAPI chunk-preview service, 3.2 secure S3-compatible document upload/ingestion registration, and 3.3 CSV catalog parsing/review/confirmation are complete. Module 3 is 3/6 complete.
+
+Implement Module 3.4: a production-quality FAQ parser and review/editor workflow. It must support deterministic question-answer pairing, common FAQ input forms, safe normalization, unpaired/ambiguous rejection, exact/near duplicate and conflicting-answer review, corrections, idempotent confirmation into stable FAQ knowledge items and immutable draft revisions, cancellation, audit events, and durable leased worker behavior. Add tenant-isolated schema through a new immutable migration after 0012 with forced RLS, tenant-scoped foreign keys, minimal application-role grants, indexes, and ACL/RLS verification. Add owner/admin mutation authorization, validated shared DTOs, Express APIs, secure Next.js BFF routes, and a clear dashboard FAQ review UI. Preserve published revisions; do not implement embeddings yet.
+
+Follow existing Module 3.3 patterns where they are appropriate, but do not force product-catalog concepts onto FAQ data. Include parser, service, UI, authorization, idempotency, stale-lease/retry, and cross-tenant tests plus live MinIO acceptance. Start with focused checks, then run the cumulative verification that is practical in the environment. Do not mark work complete without evidence.
+
+When finished, update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md so the next chat knows exactly what changed, which commands passed, any required environment variables, known risks, and the next task. Never modify an applied migration and never run npm audit fix --force.
+```
+
+## 25. Handoff Checklist
+
+Before ending any future development slice, answer these in the handoff and update this file:
+
+- What user-visible and backend behavior is now implemented?
+- Which migrations were added, and are they immutable/RLS/grant verified?
+- Which authorization and cross-tenant negative cases were tested?
+- Which static and live commands actually passed?
+- Were new secrets/provider keys introduced, and were only variable names documented?
+- What retry/idempotency/failure behavior exists?
+- What known risks or deferred cases remain?
+- What is the exact next smallest complete slice?
+- Do `brain.md`, `TASKS.md`, and `DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md` agree with the code?

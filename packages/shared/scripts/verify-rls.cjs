@@ -40,15 +40,19 @@ async function verifyRls() {
     }
 
     const policyTables = await adminSql`
-      SELECT relname, relrowsecurity, relforcerowsecurity
-      FROM pg_class
-      WHERE relname IN ('tenants', 'users', 'documents', 'conversations', 'messages', 'api_keys', 'usage_logs', 'refresh_tokens', 'document_ingestion_jobs')
+      SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind = 'r'
+        AND EXISTS (
+          SELECT 1 FROM pg_attribute a
+          WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped
+        )
+      ORDER BY c.relname
     `;
-    if (
-      policyTables.length !== 9 ||
-      policyTables.some((table) => !table.relrowsecurity || !table.relforcerowsecurity)
-    ) {
-      throw new Error('One or more tenant tables do not have ENABLE RLS and FORCE RLS.');
+    const unsafeTenantTables = policyTables.filter((table) => !table.relrowsecurity || !table.relforcerowsecurity);
+    if (unsafeTenantTables.length) {
+      throw new Error(`Tenant tables without ENABLE/FORCE RLS: ${unsafeTenantTables.map((table) => table.relname).join(', ')}`);
     }
     const acl = await appSql`
       SELECT has_table_privilege(current_user, 'document_ingestion_jobs', 'SELECT') AS can_select,
@@ -58,6 +62,17 @@ async function verifyRls() {
     `;
     if (!acl[0]?.can_select || !acl[0]?.can_insert || !acl[0]?.can_update || acl[0]?.can_delete) {
       throw new Error('Document ingestion job ACL is not least-privilege compliant.');
+    }
+    const catalogAcl = await appSql`
+      SELECT table_name,
+        has_table_privilege(current_user, table_name, 'SELECT') AS can_select,
+        has_table_privilege(current_user, table_name, 'INSERT') AS can_insert,
+        has_table_privilege(current_user, table_name, 'UPDATE') AS can_update,
+        has_table_privilege(current_user, table_name, 'DELETE') AS can_delete
+      FROM (VALUES ('catalog_imports'), ('catalog_import_rows'), ('catalog_product_sources')) AS tables(table_name)
+    `;
+    if (catalogAcl.length !== 3 || catalogAcl.some((table) => !table.can_select || !table.can_insert || !table.can_update || table.can_delete)) {
+      throw new Error('Catalog import ACL is not least-privilege compliant.');
     }
 
     [tenantA] = await adminSql`

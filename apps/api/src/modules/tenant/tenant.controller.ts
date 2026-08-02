@@ -4,12 +4,15 @@ import {
   createKnowledgeItemSchema, knowledgeIdSchema, knowledgeListQuerySchema, paginationSchema,
   tenantUpdateSchema, updateKnowledgeItemSchema, updateMemberSchema,
   documentUploadInitSchema, documentUploadCompleteSchema,
+  catalogImportIdSchema, catalogRowIdSchema, catalogImportListQuerySchema, catalogRowsQuerySchema,
+  catalogMappingUpdateSchema, catalogCorrectionSchema,
 } from '@ai-saas/shared';
 import { authenticateJwt, AuthenticatedRequest, requireRoles } from '../../middleware/auth.middleware.js';
 import { publicAuthRateLimiter, tenantRateLimiter } from '../../middleware/rate-limiter.middleware.js';
 import { TenantService } from './tenant.service.js';
 import { KnowledgeService } from '../knowledge/knowledge.service.js';
 import { DocumentService } from '../documents/document.service.js';
+import { CatalogService } from '../documents/catalog.service.js';
 
 export const tenantRouter = Router();
 
@@ -69,6 +72,36 @@ tenantRouter.post('/documents/upload-init', requireRoles('owner', 'admin'), asyn
 tenantRouter.post('/documents/upload-complete', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
   try { res.json(await DocumentService.complete(req.tenantId!, documentUploadCompleteSchema.parse(req.body).document_id)); }
   catch (error) { sendError(res, error, 'Document upload could not be completed.'); }
+});
+
+tenantRouter.get('/catalog-imports', async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json(await CatalogService.list(req.tenantId!, catalogImportListQuerySchema.parse(req.query))); }
+  catch (error) { sendError(res, error, 'Catalog imports could not be loaded.'); }
+});
+
+tenantRouter.get('/catalog-imports/:importId', async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json(await CatalogService.get(req.tenantId!, catalogImportIdSchema.parse(req.params.importId), catalogRowsQuerySchema.parse(req.query))); }
+  catch (error) { sendError(res, error, 'Catalog import could not be loaded.'); }
+});
+
+tenantRouter.patch('/catalog-imports/:importId/mapping', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ import: await CatalogService.updateMapping(req.tenantId!, catalogImportIdSchema.parse(req.params.importId), catalogMappingUpdateSchema.parse(req.body), knowledgeContext(req)) }); }
+  catch (error) { sendError(res, error, 'Catalog mapping could not be updated.'); }
+});
+
+tenantRouter.patch('/catalog-imports/:importId/rows/:rowId', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ row: await CatalogService.correctRow(req.tenantId!, catalogImportIdSchema.parse(req.params.importId), catalogRowIdSchema.parse(req.params.rowId), catalogCorrectionSchema.parse(req.body), knowledgeContext(req)) }); }
+  catch (error) { sendError(res, error, 'Catalog row could not be corrected.'); }
+});
+
+tenantRouter.post('/catalog-imports/:importId/confirm', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json(await CatalogService.confirm(req.tenantId!, catalogImportIdSchema.parse(req.params.importId), knowledgeContext(req))); }
+  catch (error) { sendError(res, error, 'Catalog import could not be confirmed.'); }
+});
+
+tenantRouter.post('/catalog-imports/:importId/cancel', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ import: await CatalogService.cancel(req.tenantId!, catalogImportIdSchema.parse(req.params.importId), knowledgeContext(req)) }); }
+  catch (error) { sendError(res, error, 'Catalog import could not be cancelled.'); }
 });
 
 tenantRouter.get('/knowledge/:itemId', async (req: AuthenticatedRequest, res: Response) => {

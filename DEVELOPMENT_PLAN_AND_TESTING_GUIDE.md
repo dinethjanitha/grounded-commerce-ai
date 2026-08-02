@@ -253,19 +253,21 @@ Build a versioned, reviewable knowledge workflow first, then parse raw PDFs, DOC
 - [x] **Ingestion service foundation**: Internal-only FastAPI service with strict environment validation, API-key authentication, request IDs, JSON request logs, liveness/readiness endpoints, and containerized tests.
 - [x] **Domain chunk preview contracts**: FAQ pairs remain intact, products remain one structured chunk per item, and article/policy chunks preserve section headings with deterministic IDs and content hashes.
 - [x] **Secure upload and job registration**: Register tenant-scoped documents, enforce plan limits/checksums, store objects privately through presigned S3-compatible uploads, verify object metadata/signatures before processing, and enqueue idempotent ingestion work in `document_ingestion_jobs`.
-- [ ] **CSV Auto-Header Normalizer**: Flexible column mapper that detects varying CSV headers (`Title`/`Item Name`, `Price`/`Cost`, `Stock`/`Inventory`) and normalizes them into standard product schema.
+- [x] **CSV Auto-Header Normalizer**: The RAG worker claims CSV jobs with `SKIP LOCKED`, recovers stale leases, retries transient failures, downloads private MinIO/S3 objects with file/row/cell limits, detects BOM/encoding/delimiter/quoting/newlines, scores flexible mappings using aliases and value patterns, validates rows, neutralizes formula values in previews, and persists an explicit `awaiting_review` import.
+- [x] **CSV review and catalog confirmation**: Owner/admin mapping changes and row corrections revalidate in place; authenticated tenant users can read safe previews; mapping changes, corrections, confirmation and cancellation are audited. Confirmation is idempotent, creates one product draft per stable SKU/fallback identity, preserves published versions, and creates revisions for catalog updates.
 - [ ] **FAQ Parser**: Parses Question & Answer pairs and preserves intact Q&A chunks.
 - [ ] **PDF/DOCX Policy Parser**: Hierarchical chunker preserving document section headings.
 - [ ] **Embedding Pipeline**: Computes dense vector embeddings (`text-embedding-3-small`) and uploads to Qdrant with payload: `{ tenant_id, doc_id, chunk_type, content, attributes }`.
 
 ### 3.3 Verification & Testing Plan
-* **Test 3.1 (CSV Parsing Accuracy)**: Upload sample product catalog CSV (10 products). Verify 10 distinct structured product chunks are created.
+* **Test 3.1 (CSV Parsing Accuracy)**: `docker run --rm ai-saas-rag-test` covers standard CSV, BOM/alternate delimiters, quoted commas/multiline fields, duplicate/ambiguous headers, missing mappings, invalid values, duplicate SKUs, mixed currencies, formula injection, malformed encoding, and row/cell limits.
+* **Test 3.2 (CSV Worker and Review Lifecycle)**: `npm.cmd run module3:csv-live` verifies MinIO bucket setup, presigned PUT, object checksum/signature rejection, queued registration, stale lease recovery, single-worker claiming, transient retry scheduling, safe preview/mapping review, tenant isolation, viewer authorization, confirmation idempotency, and catalog revisions preserving the published version.
 * **Test 3.2 (Tenant Payload Filtering)**:
   * Ingest Document X for `Tenant A` and Document Y for `Tenant B`.
   * Perform vector search with filter `tenant_id == Tenant A`.
   * **Expected Result**: 100% of returned vectors belong to `Tenant A`. 0 vectors from `Tenant B`.
 
-* **Task 3.2 acceptance**: `npm.cmd run build --workspace=apps/api` and `npm.cmd run dashboard:verify` pass. Live migration/RLS/ACL and MinIO upload lifecycle must be run with Docker Desktop and PostgreSQL available (`npm.cmd run db:migrate`, `npm.cmd run db:verify-rls`, then initiate PUT, complete, and verify the queued ingestion job). Containerized RAG verification remains `npm.cmd run verify:module3.1`.
+* **Module 3.2/3.3 acceptance**: `npm.cmd run db:migrate`, `npm.cmd run db:verify-rls`, `npm.cmd run dashboard:verify`, `npm.cmd run verify:module3.1`, and `npm.cmd run module3:csv-live` pass with Docker Desktop, PostgreSQL, and MinIO available. The live command never prints credentials or object keys.
 
 ---
 

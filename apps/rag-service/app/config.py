@@ -14,6 +14,17 @@ class Settings(BaseSettings):
     qdrant_url: str = Field(min_length=1)
     qdrant_api_key: SecretStr = Field(min_length=16)
     dependency_timeout_seconds: float = Field(default=3.0, ge=0.1, le=30.0)
+    s3_endpoint: str | None = None
+    s3_bucket_name: str = "saas-knowledge-uploads"
+    s3_access_key_id: SecretStr | None = None
+    s3_secret_access_key: SecretStr | None = None
+    s3_region: str = "us-east-1"
+    catalog_worker_enabled: bool = False
+    catalog_worker_poll_seconds: float = Field(default=2.0, ge=0.25, le=60)
+    catalog_worker_stale_seconds: int = Field(default=300, ge=30, le=3600)
+    catalog_max_file_bytes: int = Field(default=52_428_800, ge=1024, le=52_428_800)
+    catalog_max_rows: int = Field(default=20_000, ge=1, le=100_000)
+    catalog_max_cell_chars: int = Field(default=20_000, ge=100, le=100_000)
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../../.env"),

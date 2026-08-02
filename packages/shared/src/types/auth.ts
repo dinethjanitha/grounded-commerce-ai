@@ -114,6 +114,48 @@ export const documentIdSchema = z.string().uuid('Document ID must be a valid UUI
 export const documentUploadCompleteSchema = z.object({ document_id: documentIdSchema });
 export type KnowledgeListQuery = z.infer<typeof knowledgeListQuerySchema>;
 
+export const catalogFieldSchema = z.enum([
+  'name', 'sku', 'price', 'currency', 'stock_quantity', 'availability',
+  'description', 'category', 'image_url', 'product_url',
+]);
+export const catalogImportIdSchema = z.string().uuid('Catalog import ID must be a valid UUID');
+export const catalogRowIdSchema = z.string().uuid('Catalog row ID must be a valid UUID');
+export const catalogImportListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  status: z.preprocess((value) => value === '' ? undefined : value,
+    z.enum(['awaiting_review', 'confirmed', 'cancelled', 'failed']).optional()),
+});
+export const catalogRowsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  status: z.preprocess((value) => value === '' ? undefined : value,
+    z.enum(['valid', 'warning', 'rejected']).optional()),
+});
+export const catalogMappingUpdateSchema = z.object({
+  column_mapping: z.record(z.string().trim().min(1).max(255), catalogFieldSchema.nullable()),
+}).superRefine((value, context) => {
+  const targets = Object.values(value.column_mapping).filter(Boolean);
+  if (new Set(targets).size !== targets.length) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Each product field can be mapped only once.' });
+  if (!targets.includes('name')) context.addIssue({ code: z.ZodIssueCode.custom, message: 'A product name mapping is required.' });
+});
+export const catalogCorrectionSchema = z.object({
+  values: z.object({
+    name: z.string().trim().max(500).optional(),
+    sku: z.string().trim().max(120).optional(),
+    price: z.string().trim().max(100).optional(),
+    currency: z.string().trim().max(10).optional(),
+    stock_quantity: z.union([z.string().trim().max(30), z.number().int().nonnegative()]).optional(),
+    availability: z.string().trim().max(100).optional(),
+    description: z.string().trim().max(20_000).optional(),
+    category: z.string().trim().max(200).optional(),
+    image_url: z.string().trim().max(2_000).optional(),
+    product_url: z.string().trim().max(2_000).optional(),
+  }).refine((value) => Object.keys(value).length > 0, 'At least one correction is required.'),
+});
+export type CatalogMappingUpdateDto = z.infer<typeof catalogMappingUpdateSchema>;
+export type CatalogCorrectionDto = z.infer<typeof catalogCorrectionSchema>;
+
 export const paginationSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),

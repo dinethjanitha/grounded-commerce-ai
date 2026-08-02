@@ -221,3 +221,29 @@ export async function initiateDocumentUpload(input: { filename: string; mime_typ
 export async function completeDocumentUpload(document_id: string) {
   return (await dashboardApi.post<{ document: { id: string; status: string }; job: { status: string; stage: string; progress: number } }>('/tenant/documents/upload-complete', { document_id })).data;
 }
+
+export type CatalogField = 'name' | 'sku' | 'price' | 'currency' | 'stock_quantity' | 'availability' | 'description' | 'category' | 'image_url' | 'product_url';
+export type CatalogImportStatus = 'awaiting_review' | 'confirmed' | 'cancelled' | 'failed';
+export type CatalogRowStatus = 'valid' | 'warning' | 'rejected';
+export interface CatalogImportSummary {
+  id: string | null; job_id?: string; filename: string; status: CatalogImportStatus | null;
+  job_status: string; job_stage: string; job_progress: number | string; error_code?: string | null; error_message?: string | null;
+  valid_row_count: number | string | null; warning_row_count: number | string | null; invalid_row_count: number | string | null;
+  created_at: string; updated_at: string;
+}
+export interface CatalogImportDetail extends CatalogImportSummary {
+  headers: string[]; column_mapping: Record<string, CatalogField>; mapping_confidence: Record<string, number>;
+  unmapped_columns: string[]; ambiguous_columns: Array<{ column: string; candidates: Array<{ field: CatalogField; confidence: number }> }>;
+  encoding: string; delimiter: string; newline_style: string; warnings: Array<{ code: string; message: string }>;
+}
+export interface CatalogImportRow {
+  id: string; source_row_number: number; source_identity: string; safe_preview: Record<string, string>;
+  corrections: Partial<Record<CatalogField, string | number>>; validation_status: CatalogRowStatus;
+  errors: Array<{ field: string; code: string; message: string }>; warnings: Array<{ field?: string; code: string; message: string }>;
+}
+export async function getCatalogImports() { return (await dashboardApi.get<{ imports: CatalogImportSummary[]; total: number }>('/tenant/catalog-imports')).data; }
+export async function getCatalogImport(importId: string, status?: CatalogRowStatus) { return (await dashboardApi.get<{ import: CatalogImportDetail; rows: CatalogImportRow[]; total: number }>(`/tenant/catalog-imports/${encodeURIComponent(importId)}`, { params: { status, limit: 100 } })).data; }
+export async function updateCatalogMapping(importId: string, column_mapping: Record<string, CatalogField | null>) { return (await dashboardApi.patch(`/tenant/catalog-imports/${encodeURIComponent(importId)}/mapping`, { column_mapping })).data; }
+export async function correctCatalogRow(importId: string, rowId: string, values: Partial<Record<CatalogField, string | number>>) { return (await dashboardApi.patch(`/tenant/catalog-imports/${encodeURIComponent(importId)}/rows/${encodeURIComponent(rowId)}`, { values })).data; }
+export async function confirmCatalogImport(importId: string) { return (await dashboardApi.post(`/tenant/catalog-imports/${encodeURIComponent(importId)}/confirm`)).data; }
+export async function cancelCatalogImport(importId: string) { return (await dashboardApi.post(`/tenant/catalog-imports/${encodeURIComponent(importId)}/cancel`)).data; }

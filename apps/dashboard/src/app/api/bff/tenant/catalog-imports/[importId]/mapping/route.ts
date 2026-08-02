@@ -1,0 +1,6 @@
+import { authorizedBackendRequest } from '@/lib/api/authorized-backend';
+import { errorResponse, forwardedRequestHeaders } from '@/lib/api/backend-client';
+export async function PATCH(request: Request, { params }: { params: Promise<{ importId: string }> }) {
+  try { const { importId } = await params; return Response.json(await authorizedBackendRequest(`/api/v1/tenant/catalog-imports/${encodeURIComponent(importId)}/mapping`, { method: 'PATCH', body: JSON.stringify(await request.json()), headers: forwardedRequestHeaders(request) })); }
+  catch (error) { return errorResponse(error); }
+}
