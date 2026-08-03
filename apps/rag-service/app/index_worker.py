@@ -81,13 +81,14 @@ class IndexWorker:
     async def _load_revision(self, connection, job):
         transaction = await self._tenant_transaction(connection, job["tenant_id"])
         try:
-            row = await connection.fetchrow("""SELECT v.*,i.kind,i.source_type,i.source_document_id,i.status AS item_status,
+            row = await connection.fetchrow("""SELECT v.*,i.kind,i.source_type,i.source_document_id,i.language,i.status AS item_status,
               i.published_version,i.tags,i.metadata FROM knowledge_item_versions v JOIN knowledge_items i
               ON i.id=v.knowledge_item_id AND i.tenant_id=v.tenant_id WHERE v.id=$1""", job["version_id"])
             chunks = []
             if row and row["kind"] in ("article", "policy"):
                 structured = json.loads(row["structured_data"]) if isinstance(row["structured_data"], str) else row["structured_data"]
-                import_id = (structured or {}).get("source", {}).get("document_import_id")
+                source = (structured or {}).get("source")
+                import_id = source.get("document_import_id") if isinstance(source, dict) else None
                 if import_id:
                     chunks = await connection.fetch("""SELECT *,COALESCE(corrected_content,content) AS effective_content
                       FROM document_import_chunks WHERE document_import_id=$1 AND review_decision='include' ORDER BY chunk_index""", uuid.UUID(str(import_id)))
@@ -138,6 +139,26 @@ class IndexWorker:
                 await self._cancel(connection, job, "REVISION_BECAME_STALE"); return
             await connection.execute("""UPDATE knowledge_indexed_revisions SET deactivated_at=CURRENT_TIMESTAMP
               WHERE knowledge_item_id=$1 AND generation_id=$2 AND deactivated_at IS NULL""", job["knowledge_item_id"], generation["id"])
+            await connection.execute("DELETE FROM knowledge_lexical_chunks WHERE knowledge_item_id=$1 AND generation_id=$2",
+                                     job["knowledge_item_id"], generation["id"])
+            structured = revision.get("structured_data") or {}
+            lexical_rows = []
+            for chunk in chunks:
+                metadata = chunk.metadata
+                source = metadata.get("source") or structured.get("source")
+                if isinstance(source, dict):
+                    source = source.get("label") or source.get("filename") or source.get("url")
+                lexical_rows.append((job["tenant_id"], job["knowledge_item_id"], job["version_id"], generation["id"],
+                    chunk.chunk_id, chunk.chunk_type, revision["title"], chunk.text, revision.get("language", "en"),
+                    metadata.get("category") or structured.get("category"), source,
+                    metadata.get("availability") or structured.get("availability"),
+                    metadata.get("sku") or structured.get("sku"),
+                    metadata.get("product_code") or structured.get("product_code") or structured.get("code"),
+                    metadata.get("name") or structured.get("name") or revision["title"], json.dumps(metadata)))
+            await connection.executemany("""INSERT INTO knowledge_lexical_chunks
+              (tenant_id,knowledge_item_id,version_id,generation_id,chunk_id,chunk_type,title,content,language,
+               category,source,availability,sku,product_code,product_name,metadata)
+              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb)""", lexical_rows)
             await connection.execute("""INSERT INTO knowledge_indexed_revisions
               (tenant_id,knowledge_item_id,version_id,generation_id,content_checksum,configuration_checksum,expected_point_count,actual_point_count)
               VALUES ($1,$2,$3,$4,$5,$6,$7,$7) ON CONFLICT (tenant_id,version_id,generation_id) DO UPDATE SET
@@ -167,6 +188,7 @@ class IndexWorker:
         transaction = await self._tenant_transaction(connection, job["tenant_id"])
         try:
             await connection.execute("UPDATE knowledge_indexed_revisions SET deactivated_at=COALESCE(deactivated_at,CURRENT_TIMESTAMP) WHERE knowledge_item_id=$1",job["knowledge_item_id"])
+            await connection.execute("DELETE FROM knowledge_lexical_chunks WHERE knowledge_item_id=$1", job["knowledge_item_id"])
             await connection.execute("UPDATE knowledge_jobs SET status='completed',stage='completed',progress=100,expected_point_count=0,actual_point_count=0,completed_at=CURRENT_TIMESTAMP,lease_owner=NULL,lease_token=NULL,lease_expires_at=NULL WHERE id=$1 AND lease_token=$2",job["job_id"],job["lease_token"])
             await transaction.commit()
         except Exception: await transaction.rollback(); raise

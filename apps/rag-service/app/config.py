@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     index_worker_enabled: bool = False
     index_worker_poll_seconds: float = Field(default=2, ge=0.25, le=60)
     index_worker_stale_seconds: int = Field(default=300, ge=30, le=3600)
+    retrieval_timeout_seconds: float = Field(default=12, ge=1, le=60)
+    retrieval_max_candidates: int = Field(default=100, ge=10, le=500)
+    retrieval_candidate_multiplier: int = Field(default=5, ge=2, le=20)
+    retrieval_max_chunks_per_item: int = Field(default=2, ge=1, le=10)
+    retrieval_semantic_min_score: float = Field(default=0.2, ge=-1, le=1)
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../../.env"),

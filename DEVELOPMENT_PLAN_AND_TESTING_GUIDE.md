@@ -281,15 +281,23 @@ Build a versioned, reviewable knowledge workflow first, then parse raw PDFs, DOC
 ## 📌 Module 4: High-Accuracy RAG, Sales Prompt Engine & API Cost Metering
 
 ### 4.1 Development Goals
-Build the core RAG answer engine with hybrid search, context grounding, interactive Product Card formatting, and real-time API cost telemetry logging.
+Module 4.1 is complete. It returns ranked evidence only; answer generation, reranking, product-card formatting, and cost telemetry remain later tasks.
+
+Retrieval uses two bounded branches against the active `embedding_index_generations` record. The semantic branch calls `EmbeddingProvider.embed_query`, searches only the active physical Qdrant collection, and always filters `tenant_id` plus generation and requested metadata. The lexical branch queries the rebuildable `knowledge_lexical_chunks` table with PostgreSQL full-text search and exact SKU/product-code/product-name matches. Existing index/delete jobs atomically replace or remove lexical rows alongside indexed-revision activation; migration `0021_tenant_retrieval_lexical_index.sql` backfills currently eligible indexed revisions and provides forced RLS, tenant-scoped foreign keys, GIN/exact/filter/lifecycle indexes, and verified application grants.
+
+Candidates are merged with reciprocal rank fusion (`k=60`), an exact-code boost of `1.0`, stable `(revision_id, chunk_id)` deduplication, and a default maximum of two chunks per knowledge item. PostgreSQL revalidates published item, published revision, active generation, and non-deactivated indexed-revision state before semantic evidence is returned. Request bounds are query length 2,000, result limit 1-20, at most 100 candidates, a 12-second orchestration timeout, bounded provider retries, and validated kind/category/source/language/availability filters.
+
+Routes are internal `POST /v1/retrieval/search`, authenticated tenant `POST /api/v1/tenant/retrieval/search`, and secure BFF `POST /api/bff/tenant/retrieval/search`. The knowledge dashboard retrieval inspector supports query/type/category/availability filters and loading/error/empty/ranked-result states with revision/source, semantic, lexical, and combined traceability. Backend JWTs remain in HttpOnly cookies.
 
 ### 4.2 Functional Checklist
-- [ ] Query vector embedding & vector similarity search in Qdrant.
+- [x] Query embedding, tenant-filtered active-generation Qdrant search, PostgreSQL lexical/exact search, deterministic fusion, lifecycle validation, API/BFF, and dashboard evidence inspector.
 - [ ] Cross-Encoder Reranker (`Cohere Rerank v3` / `bge-reranker`) selecting Top-3 context chunks.
 - [ ] Grounded Sales Prompt Builder (Formats product cards with images, prices, buy links, and negative fallback instructions).
 - [ ] Telemetry Worker: Writes prompt tokens, completion tokens, model name, and calculated USD cost to `usage_logs` on every request.
 
 ### 4.3 Verification & Testing Plan
+* **Module 4.1 retrieval acceptance**: `npm.cmd run module4:retrieval-live` uses deterministic embeddings unless a real Voyage key and `EMBEDDING_PROVIDER=voyage` are configured. It covers product questions, exact SKU/product code, FAQ, policy, missing information, corrected revisions, archived revisions, and a cross-tenant identical-SKU negative case. It reports Recall@5/10, MRR, exact hit rate, empty correctness, leakage, stale rate, and p95 without printing queries, content, vectors, collection names, or secrets.
+* **Cumulative gate**: `npm.cmd run verify:module4.1` runs environment/migration/RLS/Qdrant checks, shared/API/dashboard verification, 54 RAG tests, Module 3 CSV/FAQ/document/embedding regressions, and the retrieval evaluation. On 2026-08-03 it passed with Recall@5=1.0, Recall@10=1.0, MRR=1.0, exact hit rate=1.0, empty correctness=1.0, zero cross-tenant leakage, zero stale results, and 182 ms p95. This was deterministic acceptance; real Voyage acceptance did not run because no key was available.
 * **Test 4.1 (Product Inquiry Test)**: Send query *"Do you have wireless earbuds under $100?"*.
   * **Expected Result**: AI returns exact matching product from ingested CSV, formats price and buy link, citing source.
 * **Test 4.2 (Zero Hallucination Test)**: Send query about a product NOT in the ingested data (e.g., *"Do you sell flying cars?"*).

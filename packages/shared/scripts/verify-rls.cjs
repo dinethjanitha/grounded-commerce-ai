@@ -153,6 +153,27 @@ async function verifyRls() {
         'indexed_revision_tenant_item_fkey','indexed_revision_tenant_version_fkey')
     `;
     if (indexTenantForeignKeys.length !== 4) throw new Error('Indexing relationships are not fully tenant-scoped.');
+    const retrievalTables = await adminSql`
+      SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+      FROM pg_class c WHERE c.relname='knowledge_lexical_chunks'
+    `;
+    if (retrievalTables.length !== 1 || !retrievalTables[0].relrowsecurity || !retrievalTables[0].relforcerowsecurity) {
+      throw new Error('Retrieval lexical index does not enforce tenant RLS.');
+    }
+    const retrievalAcl = await appSql`
+      SELECT has_table_privilege(current_user,'knowledge_lexical_chunks','SELECT') AS can_select,
+        has_table_privilege(current_user,'knowledge_lexical_chunks','INSERT') AS can_insert,
+        has_table_privilege(current_user,'knowledge_lexical_chunks','UPDATE') AS can_update,
+        has_table_privilege(current_user,'knowledge_lexical_chunks','DELETE') AS can_delete
+    `;
+    if (!retrievalAcl[0]?.can_select || !retrievalAcl[0]?.can_insert || !retrievalAcl[0]?.can_update || !retrievalAcl[0]?.can_delete) {
+      throw new Error('Retrieval lexical index ACL is incomplete.');
+    }
+    const retrievalForeignKeys = await adminSql`
+      SELECT conname FROM pg_constraint WHERE contype='f' AND conname IN
+        ('lexical_chunk_tenant_item_fkey','lexical_chunk_tenant_version_fkey')
+    `;
+    if (retrievalForeignKeys.length !== 2) throw new Error('Retrieval relationships are not tenant-scoped.');
 
     [tenantA] = await adminSql`
       INSERT INTO tenants (name, domain)

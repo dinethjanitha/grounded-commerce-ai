@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Request, Response, Router } from 'express';
 import {
   acceptInvitationSchema, createInvitationSchema, invitationIdSchema, memberIdSchema,
@@ -19,6 +20,8 @@ import { DocumentService } from '../documents/document.service.js';
 import { CatalogService } from '../documents/catalog.service.js';
 import { FaqService } from '../documents/faq.service.js';
 import { DocumentImportService } from '../documents/document-import.service.js';
+import { RetrievalService } from '../retrieval/retrieval.service.js';
+import { z } from 'zod';
 
 export const tenantRouter = Router();
 
@@ -33,7 +36,9 @@ function auditContext(req: AuthenticatedRequest) {
 
 function sendError(res: Response, error: unknown, fallback: string) {
   const validation = error && typeof error === 'object' && (error as { name?: string }).name === 'ZodError';
-  res.status(validation ? 400 : 400).json({ error: validation ? 'Validation Error' : ((error as Error).message || fallback) });
+  const requestedStatus = error && typeof error === 'object' ? Number((error as { statusCode?: number }).statusCode) : 0;
+  const status = Number.isInteger(requestedStatus) && requestedStatus >= 400 && requestedStatus <= 599 ? requestedStatus : 400;
+  res.status(validation ? 400 : status).json({ error: validation ? 'Validation Error' : ((error as Error).message || fallback) });
 }
 
 tenantRouter.post('/invitations/accept', publicAuthRateLimiter, async (req: Request, res: Response) => {
@@ -59,6 +64,28 @@ tenantRouter.get('/entitlements', async (req: AuthenticatedRequest, res: Respons
 function knowledgeContext(req: AuthenticatedRequest) {
   return { actorId: req.user!.userId, ipAddress: req.ip, requestId: String(req.header('X-Request-ID') || '') };
 }
+
+const retrievalSearchSchema = z.object({
+  query: z.string().trim().min(1).max(2000),
+  limit: z.coerce.number().int().min(1).max(20).default(5),
+  filters: z.object({
+    knowledge_kind: z.enum(['product', 'faq', 'policy', 'article']).optional(),
+    category: z.string().trim().min(1).max(200).optional(),
+    source: z.string().trim().min(1).max(500).optional(),
+    language: z.string().regex(/^[A-Za-z]{2}(?:-[A-Za-z]{2})?$/).optional(),
+    availability: z.string().trim().min(1).max(100).optional(),
+  }).default({}),
+  exact_match: z.boolean().default(true),
+}).strict();
+
+tenantRouter.post('/retrieval/search', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const payload = retrievalSearchSchema.parse(req.body);
+    const requestId = String(req.header('X-Request-ID') || crypto.randomUUID());
+    res.setHeader('X-Request-ID', requestId);
+    res.json(await RetrievalService.search(req.tenantId!, payload, requestId));
+  } catch (error) { sendError(res, error, 'Retrieval search failed.'); }
+});
 
 tenantRouter.get('/knowledge', async (req: AuthenticatedRequest, res: Response) => {
   try { res.json(await KnowledgeService.list(req.tenantId!, knowledgeListQuerySchema.parse(req.query))); }

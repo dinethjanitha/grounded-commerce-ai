@@ -9,7 +9,8 @@ from fastapi.responses import JSONResponse
 
 from .chunking import preview_chunks
 from .dependencies import check_dependencies
-from .models import ChunkPreviewRequest, ChunkPreviewResponse, HealthResponse, ReadinessResponse
+from .models import (ChunkPreviewRequest, ChunkPreviewResponse, HealthResponse, ReadinessResponse,
+                     RetrievalSearchRequest, RetrievalSearchResponse)
 from .observability import logger
 from .security import require_internal_api_key, require_tenant_id
 from .catalog_worker import CatalogWorker, run_catalog_worker
@@ -17,6 +18,8 @@ from .faq_worker import FaqWorker, run_faq_worker
 from .document_worker import DocumentWorker, run_document_worker
 from .index_worker import IndexWorker, run_index_worker
 from .config import get_settings
+from .embeddings import EmbeddingError
+from .retrieval import HybridRetriever, RetrievalError
 
 VERSION = "0.1.0"
 
@@ -81,7 +84,8 @@ def create_app() -> FastAPI:
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             content={
                 "error": "Validation Error",
-                "details": error.errors(),
+                "details": [{key: item[key] for key in ("type", "loc", "msg") if key in item}
+                            for item in error.errors()],
                 "request_id": getattr(request.state, "request_id", None),
             },
         )
@@ -153,6 +157,38 @@ def create_app() -> FastAPI:
             return await worker.process_once()
         finally:
             await worker.close()
+
+    @application.post(
+        "/v1/retrieval/search",
+        response_model=RetrievalSearchResponse,
+        dependencies=[Depends(require_internal_api_key)],
+    )
+    async def retrieval_search(
+        payload: RetrievalSearchRequest,
+        request: Request,
+        tenant_id: UUID = Depends(require_tenant_id),
+    ) -> dict:
+        retriever = None
+        try:
+            retriever = HybridRetriever()
+            return await retriever.search(tenant_id, payload)
+        except RetrievalError as error:
+            return JSONResponse(status_code=error.status_code, content={
+                "error": "Retrieval Unavailable", "code": error.code,
+                "request_id": getattr(request.state, "request_id", None),
+            })
+        except EmbeddingError as error:
+            return JSONResponse(status_code=503, content={
+                "error": "Retrieval Unavailable", "code": error.code,
+            })
+        except Exception as error:
+            logger.exception("retrieval_failed", extra={"tenant_id": str(tenant_id), "error_type": type(error).__name__})
+            return JSONResponse(status_code=503, content={
+                "error": "Retrieval Unavailable", "code": "RETRIEVAL_DEPENDENCY_UNAVAILABLE",
+            })
+        finally:
+            if retriever:
+                await retriever.close()
 
     return application
 

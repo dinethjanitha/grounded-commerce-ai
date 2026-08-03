@@ -30,6 +30,12 @@ def test_document_payload_preserves_hierarchy_and_location():
     assert chunks[0].metadata["page_number"] == 2
 
 
+def test_policy_accepts_plain_text_source_metadata():
+    row = revision("policy")
+    row["structured_data"] = {"source": "handbook"}
+    assert build_index_chunks(row)[0].chunk_id == "revision-1"
+
+
 def test_vector_identity_is_deterministic_and_tenant_isolated():
     point = deterministic_point_id("tenant-a", "revision", "same")
     assert point == deterministic_point_id("tenant-a", "revision", "same")

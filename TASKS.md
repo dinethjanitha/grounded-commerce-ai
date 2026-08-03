@@ -14,7 +14,7 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Module 2.7: Incremental Dashboard & API Testing UI** (5/5 Parts Completed - COMPLETED)
 - [x] **Module 2.8: Production Security Hardening** (7/7 Tasks Completed - COMPLETED)
 - [x] **Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking** (6/6 Tasks Completed - COMPLETED)
-- [ ] **Module 4: High-Accuracy RAG Engine, Sales Prompts & Cost Metering** (0/5 Tasks Completed)
+- [ ] **Module 4: High-Accuracy RAG Engine, Sales Prompts & Cost Metering** (1/5 Tasks Completed)
 - [ ] **Module 5: Embeddable Web Sales Widget (Shadow DOM SDK)** (0/5 Tasks Completed)
 - [ ] **Module 6: Meta WhatsApp Business Cloud API Integration** (0/5 Tasks Completed)
 - [ ] **Module 7: Live Agent Takeover Workspace & Lead Capture System** (0/5 Tasks Completed)
@@ -132,9 +132,10 @@ This file is the **permanent task tracking document** for the project. Tasks are
 ---
 
 ## 📌 Module 4: High-Accuracy RAG Engine, Sales Prompts & Cost Metering
-*Status*: ⏸️ **NOT STARTED**
+*Status*: 🚧 **IN PROGRESS** - retrieval foundation complete
 
-- [ ] **Task 4.1**: Build Qdrant vector similarity search helper with `tenant_id` payload filter.
+- [x] **Task 4.1**: Build tenant-isolated hybrid retrieval without answer generation. `POST /v1/retrieval/search` embeds queries through the active generation's provider in `query` mode, searches only its physical Qdrant collection with mandatory tenant/generation/metadata filters, performs PostgreSQL full-text and exact SKU/product-code/name retrieval, revalidates publication/index eligibility, and applies deterministic reciprocal-rank fusion, a strong exact-code boost, stable-chunk deduplication, and a two-chunk per-item cap. Migration `0021_tenant_retrieval_lexical_index.sql` adds a rebuildable generation-aware lexical table with forced RLS, composite tenant foreign keys, GIN/exact/filter/lifecycle indexes, current-index backfill, and application ACL verification. Index/delete jobs maintain lexical and vector state together. Authenticated tenant roles can use the Express route and secure BFF; the knowledge dashboard exposes bounded filters and ranked evidence with source/revision and branch-score traceability.
+- [x] *Task 4.1 verification*: On 2026-08-03, `npm.cmd run verify:module4.1` passed environment validation, 23 migrations, forced/auth RLS, Qdrant filtering, shared/API checks, dashboard typecheck/lint/52 tests/production build, 54 containerized RAG tests, CSV/FAQ/document/embedding regressions, and deterministic retrieval live acceptance. The evaluation measured Recall@5=1.0, Recall@10=1.0, MRR=1.0, exact SKU/product-code hit rate=1.0, empty-result correctness=1.0, cross-tenant leakage=0, stale-result rate=0, and p95=182 ms. Real Voyage acceptance remains pending because no real key was configured; no real-provider claim is made.
 - [ ] **Task 4.2**: Integrate Cross-Encoder Reranker (`Cohere Rerank v3` / `bge-reranker`) selecting Top-3 context chunks.
 - [ ] **Task 4.3**: Build Grounded Sales Prompt Template (Formats interactive product cards, prices, buy links, and missing info fallback).
 - [ ] **Task 4.4**: Build Tiered Model Router (`Claude 3.5 Haiku`/`GPT-4o-mini` for 80% queries, `GPT-4o` for complex reasoning).

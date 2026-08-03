@@ -179,7 +179,7 @@ async function migrate() {
         'catalog_imports, catalog_import_rows, catalog_product_sources, ' +
         'faq_imports, faq_import_pairs, faq_sources, ' +
         'document_imports, document_import_chunks, document_knowledge_sources, ' +
-        'embedding_index_generations, knowledge_indexed_revisions ' +
+        'embedding_index_generations, knowledge_indexed_revisions, knowledge_lexical_chunks ' +
         `TO ${roleIdentifier}`
       );
       await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE knowledge_item_versions FROM ${roleIdentifier}`);

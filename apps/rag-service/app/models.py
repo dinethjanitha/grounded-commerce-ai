@@ -85,3 +85,56 @@ class ChunkPreviewResponse(StrictModel):
     document_id: UUID
     chunks: list[ChunkPreview]
     chunk_count: int = Field(ge=1)
+
+
+class RetrievalFilters(StrictModel):
+    knowledge_kind: Literal["product", "faq", "policy", "article"] | None = None
+    category: str | None = Field(default=None, min_length=1, max_length=200)
+    source: str | None = Field(default=None, min_length=1, max_length=500)
+    language: LanguageCode | None = None
+    availability: str | None = Field(default=None, min_length=1, max_length=100)
+
+
+class RetrievalSearchRequest(StrictModel):
+    query: str = Field(min_length=1, max_length=2_000)
+    limit: int = Field(default=5, ge=1, le=20)
+    filters: RetrievalFilters = Field(default_factory=RetrievalFilters)
+    exact_match: bool = True
+
+
+class RetrievalGeneration(StrictModel):
+    generation: int
+    provider: str
+    model: str
+    dimension: int
+    distance_metric: str
+
+
+class RetrievalEvidence(StrictModel):
+    knowledge_item_id: UUID
+    revision_id: UUID
+    document_id: UUID | None = None
+    chunk_id: str
+    chunk_type: str
+    content: str
+    title: str
+    source: str | None = None
+    page: int | None = None
+    heading: str | None = None
+    hierarchy: list[str] = Field(default_factory=list)
+    source_location: dict[str, Any] = Field(default_factory=dict)
+    product: dict[str, Any] = Field(default_factory=dict)
+    faq: dict[str, Any] = Field(default_factory=dict)
+    semantic_score: float | None = None
+    semantic_rank: int | None = None
+    lexical_score: float | None = None
+    lexical_rank: int | None = None
+    combined_score: float
+    combined_rank: int
+    exact_match: bool = False
+
+
+class RetrievalSearchResponse(StrictModel):
+    generation: RetrievalGeneration
+    results: list[RetrievalEvidence]
+    count: int

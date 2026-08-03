@@ -77,3 +77,13 @@ async def test_invalid_tenant_header_is_rejected(client):
         )
 
     assert response.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_retrieval_rejects_empty_and_oversized_queries_before_provider_access(client):
+    headers = {"X-Internal-API-Key": INTERNAL_KEY, "X-Tenant-ID": TENANT_ID}
+    async with client:
+        empty = await client.post("/v1/retrieval/search", headers=headers, json={"query": ""})
+        oversized = await client.post("/v1/retrieval/search", headers=headers, json={"query": "x" * 2001})
+    assert empty.status_code == 422
+    assert oversized.status_code == 422

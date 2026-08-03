@@ -155,20 +155,27 @@ export class TenantService {
   static async resendInvitation(tenantId: string, invitationId: string, context: AuditContext) {
     const rawToken = crypto.randomBytes(32).toString('base64url');
     const tokenHash = this.hashToken(rawToken);
-    const invitation = await withTenantContext(tenantId, async (sql: any) => {
-      const current = await sql`SELECT role FROM tenant_invitations WHERE id = ${invitationId} AND tenant_id = ${tenantId} AND status = 'pending' FOR UPDATE`;
-      if (!current.length) throw new Error('Pending invitation was not found.');
-      if (context.actorRole === 'admin' && current[0].role === 'admin') throw new Error('Only an owner can manage administrator invitations.');
-      const rows = await sql`
-        UPDATE tenant_invitations SET token_hash = ${tokenHash}, expires_at = CURRENT_TIMESTAMP + INTERVAL '72 hours',
-          updated_at = CURRENT_TIMESTAMP
-        WHERE id = ${invitationId} AND tenant_id = ${tenantId} AND status = 'pending'
-        RETURNING id, email, role, status, expires_at, created_at
-      `;
-      if (!rows.length) throw new Error('Pending invitation was not found.');
-      await this.audit(sql, tenantId, context, 'invitation.resent', 'tenant_invitation', invitationId, null, rows[0]);
-      return { ...rows[0], invitation_token: rawToken };
-    });
+    let invitation;
+    try {
+      invitation = await withTenantContext(tenantId, async (sql: any) => {
+        const current = await sql`SELECT id, email, role, status, expires_at FROM tenant_invitations WHERE id = ${invitationId} AND tenant_id = ${tenantId} AND status IN ('pending', 'expired') FOR UPDATE`;
+        if (!current.length) throw new Error('Invitation is not available for resend.');
+        if (context.actorRole === 'admin' && current[0].role === 'admin') throw new Error('Only an owner can manage administrator invitations.');
+        const rows = await sql`
+          UPDATE tenant_invitations SET token_hash = ${tokenHash}, status = 'pending',
+            expires_at = CURRENT_TIMESTAMP + INTERVAL '72 hours', accepted_at = NULL, revoked_at = NULL,
+            updated_at = CURRENT_TIMESTAMP
+          WHERE id = ${invitationId} AND tenant_id = ${tenantId} AND status IN ('pending', 'expired')
+          RETURNING id, email, role, status, expires_at, created_at
+        `;
+        if (!rows.length) throw new Error('Invitation is not available for resend.');
+        await this.audit(sql, tenantId, context, 'invitation.resent', 'tenant_invitation', invitationId, current[0], rows[0]);
+        return { ...rows[0], invitation_token: rawToken };
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') throw new Error('A pending invitation already exists for that email.');
+      throw error;
+    }
     await EmailService.queue(tenantId, invitation.email, 'invitation', { link: `${process.env.APP_WEB_URL || 'http://localhost:3000'}/accept-invitation?token=${encodeURIComponent(rawToken)}` });
     return invitation;
   }

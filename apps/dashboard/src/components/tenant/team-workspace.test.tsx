@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, vi } from 'vitest';
-import { createTenantInvitation, getTenantInvitations, getTenantMembers, type TenantInvitation, type TenantMember } from '@/lib/tenant/client';
+import { createTenantInvitation, getTenantInvitations, getTenantMembers, resendTenantInvitation, type TenantInvitation, type TenantMember } from '@/lib/tenant/client';
 import { TeamWorkspace } from './team-workspace';
 
 vi.mock('@/lib/tenant/client', async (importOriginal) => {
@@ -27,6 +27,7 @@ describe('TeamWorkspace', () => {
     vi.mocked(getTenantMembers).mockResolvedValue({ members, page: 1, limit: 20, total: 2 });
     vi.mocked(getTenantInvitations).mockResolvedValue(invitations);
     vi.mocked(createTenantInvitation).mockResolvedValue(invitations[0]!);
+    vi.mocked(resendTenantInvitation).mockResolvedValue(invitations[0]!);
   });
 
   it('shows member roles and creates an invitation', async () => {
@@ -46,5 +47,18 @@ describe('TeamWorkspace', () => {
     renderWorkspace('admin');
     await user.click(await screen.findByRole('button', { name: 'Invite member' }));
     expect(screen.queryByRole('option', { name: 'Admin' })).not.toBeInTheDocument();
+  });
+
+  it('allows an expired invitation to be resent', async () => {
+    const user = userEvent.setup();
+    const expiredInvitation: TenantInvitation = { ...invitations[0]!, id: 'expired-invitation', email: 'expired@example.test', status: 'expired', expires_at: '2025-01-01T00:00:00Z' };
+    vi.mocked(getTenantInvitations).mockResolvedValue([expiredInvitation]);
+    vi.mocked(resendTenantInvitation).mockResolvedValue({ ...expiredInvitation, status: 'pending', expires_at: '2099-01-01T00:00:00Z' });
+    renderWorkspace();
+
+    await user.click(await screen.findByRole('tab', { name: 'Invitations' }));
+    await user.click(await screen.findByRole('button', { name: 'Resend invitation to expired@example.test' }));
+
+    await waitFor(() => expect(vi.mocked(resendTenantInvitation).mock.calls[0]?.[0]).toBe('expired-invitation'));
   });
 });

@@ -24,6 +24,8 @@ export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: portSchema.default(4000),
   API_PUBLIC_URL: z.string().url().default('http://localhost:4000'),
+  RAG_URL: connectionUrl('RAG_URL', ['http:', 'https:']).default('http://localhost:8000'),
+  RAG_INTERNAL_API_KEY: z.string().min(32).optional(),
 
   // PostgreSQL Config
   POSTGRES_HOST: z.string().min(1),

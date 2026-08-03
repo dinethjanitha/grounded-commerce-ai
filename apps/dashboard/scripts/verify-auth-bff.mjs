@@ -154,8 +154,11 @@ async function main() {
 
     const revokedInvitation = await request('POST', '/api/bff/tenant/invitations', { email: revokedInviteEmail, role: 'agent', expires_in_hours: 24 });
     assert.equal(revokedInvitation.response.status, 201, 'Second invitation creation failed.');
+    await sql`UPDATE tenant_invitations SET status = 'expired', expires_at = CURRENT_TIMESTAMP - INTERVAL '1 minute' WHERE id = ${revokedInvitation.body.invitation.id}`;
     const resentInvitation = await request('POST', `/api/bff/tenant/invitations/${revokedInvitation.body.invitation.id}/resend`);
-    assert.equal(resentInvitation.response.status, 200, 'Invitation resend failed through the BFF.');
+    assert.equal(resentInvitation.response.status, 200, 'Expired invitation resend failed through the BFF.');
+    assert.equal(resentInvitation.body.invitation.status, 'pending', 'Resending an expired invitation did not reactivate it.');
+    assert.ok(new Date(resentInvitation.body.invitation.expires_at).getTime() > Date.now(), 'Resending an expired invitation did not issue a future expiry.');
     assert.equal('invitation_token' in resentInvitation.body.invitation, false, 'Invitation resend exposed a raw token.');
     const revokeInvitation = await request('DELETE', `/api/bff/tenant/invitations/${revokedInvitation.body.invitation.id}`);
     assert.equal(revokeInvitation.response.status, 204, 'Invitation revocation failed through the BFF.');

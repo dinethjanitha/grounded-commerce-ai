@@ -36,6 +36,18 @@ async def test_voyage_preserves_response_order_and_input_type():
 
 
 @pytest.mark.asyncio
+async def test_voyage_query_uses_query_input_mode():
+    requests = []
+    async def handler(request: httpx.Request):
+        requests.append(request)
+        return httpx.Response(200, json={"data": [{"index": 0, "embedding": [1.0, 0.0]}]})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = VoyageEmbeddingProvider("secret", "voyage-4-lite", 2, client=client)
+        await provider.embed_query("wireless keyboard")
+    assert b'"input_type":"query"' in requests[0].content
+
+
+@pytest.mark.asyncio
 async def test_voyage_authentication_failure_is_terminal():
     async def handler(_: httpx.Request):
         return httpx.Response(401, json={"detail": "not exposed"})

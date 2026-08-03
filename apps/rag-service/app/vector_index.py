@@ -39,10 +39,13 @@ def build_index_chunks(revision: dict[str, Any], document_chunks: list[dict[str,
                 "heading": row.get("heading_title"), "parent_heading": row.get("parent_heading"),
                 "hierarchy_path": row.get("hierarchy_path") or [], "source_location": row.get("source_location") or {},
             }) for row in document_chunks]
-    identity = str(structured.get("sku") or structured.get("source", {}).get("source_identity") or revision["id"])
+    source = structured.get("source")
+    source_identity = source.get("source_identity") if isinstance(source, dict) else None
+    identity = str(structured.get("sku") or source_identity or revision["id"])
     metadata = {key: structured.get(key) for key in (
-        "sku", "brand", "category", "availability", "stock_quantity", "price", "sale_price", "currency",
-        "question", "answer", "tags") if structured.get(key) is not None}
+        "name", "sku", "product_code", "code", "brand", "category", "availability", "stock_quantity",
+        "price", "sale_price", "currency", "question", "answer", "tags", "source")
+        if structured.get(key) is not None}
     return [IndexChunk(identity, kind, str(revision["content"]), metadata)]
 
 
@@ -62,6 +65,7 @@ def point_payload(revision: dict[str, Any], chunk: IndexChunk, embedding: Embedd
         "revision_id": str(revision["id"]), "document_id": str(revision["source_document_id"]) if revision.get("source_document_id") else None,
         "chunk_id": chunk.chunk_id, "chunk_type": chunk.chunk_type, "source_type": revision["source_type"],
         "content": chunk.text, "content_checksum": chunk.checksum, "knowledge_kind": revision["kind"],
+        "title": revision.get("title") or "Untitled", "language": revision.get("language", "en"),
         "embedding_provider": embedding.provider, "embedding_model": embedding.model,
         "embedding_dimension": embedding.dimension, "index_generation": generation,
         "indexed_at": indexed_at or datetime.now(timezone.utc).isoformat(), **chunk.metadata,
@@ -109,3 +113,16 @@ class TenantQdrantIndex:
 
     async def scroll(self, name: str, tenant_id: str, limit: int = 20):
         return await self.client.scroll(name, scroll_filter=tenant_filter(tenant_id), limit=limit, with_payload=True)
+
+    async def search(self, name: str, tenant_id: str, vector: list[float], limit: int,
+                     conditions: list[models.FieldCondition] | None = None, score_threshold: float | None = None):
+        result = await self.client.query_points(
+            collection_name=name,
+            query=vector,
+            query_filter=tenant_filter(tenant_id, *(conditions or [])),
+            limit=limit,
+            with_payload=True,
+            with_vectors=False,
+            score_threshold=score_threshold,
+        )
+        return result.points

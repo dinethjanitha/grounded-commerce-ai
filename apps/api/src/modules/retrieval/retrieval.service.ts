@@ -1,0 +1,35 @@
+import { env } from '../../config/env.js';
+
+export type RetrievalSearchInput = {
+  query: string;
+  limit?: number;
+  filters?: { knowledge_kind?: string; category?: string; source?: string; language?: string; availability?: string };
+  exact_match?: boolean;
+};
+
+export class RetrievalServiceError extends Error {
+  constructor(public readonly statusCode: number, message: string) { super(message); }
+}
+
+export class RetrievalService {
+  static async search(tenantId: string, input: RetrievalSearchInput, requestId: string) {
+    if (!env.RAG_INTERNAL_API_KEY) throw new RetrievalServiceError(503, 'Retrieval service is unavailable.');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15_000);
+    try {
+      const response = await fetch(`${env.RAG_URL}/v1/retrieval/search`, {
+        method: 'POST', signal: controller.signal,
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json',
+          'X-Internal-API-Key': env.RAG_INTERNAL_API_KEY, 'X-Tenant-ID': tenantId, 'X-Request-ID': requestId },
+        body: JSON.stringify(input),
+      });
+      const body = await response.json().catch(() => null) as { error?: string; code?: string } | Record<string, unknown> | null;
+      if (!response.ok) throw new RetrievalServiceError(response.status === 429 ? 429 : 503,
+        response.status === 429 ? 'Retrieval rate limit exceeded.' : 'Retrieval service is unavailable.');
+      return body;
+    } catch (error) {
+      if (error instanceof RetrievalServiceError) throw error;
+      throw new RetrievalServiceError(503, 'Retrieval service is unavailable.');
+    } finally { clearTimeout(timer); }
+  }
+}
