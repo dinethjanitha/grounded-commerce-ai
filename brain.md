@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
-> Last repository audit: 2026-08-02
-> Current delivery point: Module 3 is 5/6 complete; Module 3.6 indexing is next.
+> Last repository audit: 2026-08-03
+> Current delivery point: Module 3 is complete; Module 4 retrieval and grounded answer generation can begin.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File
@@ -68,10 +68,10 @@ Product principles:
 - **Module 3.3** — CSV product catalog parsing, review/correction, confirmation, revision creation, and live MinIO acceptance.
 - **Module 3.4** — FAQ parsing, duplicate/conflict review, correction, confirmation, stable revision creation, dashboard workflow, and live MinIO acceptance.
 - **Module 3.5** — deterministic PDF/DOCX/TXT/Markdown extraction, hierarchical chunk review, stable document revisions, dashboard workflow, and live MinIO acceptance.
+- **Module 3.6** — provider-neutral Voyage/deterministic embeddings, versioned Qdrant collections, durable tenant-isolated index/delete jobs, operational APIs/dashboard, and live replacement/archive acceptance.
 
 ### In Progress / Not Started
 
-- **Module 3** — 5/6 tasks complete. Task 3.6 remains.
 - **Module 4** — high-accuracy retrieval/answer engine, reranking, grounded sales output, cost metering.
 - **Module 5** — embeddable web widget.
 - **Module 6** — Meta WhatsApp Cloud API.
@@ -218,6 +218,9 @@ Current migration sequence:
 0015_faq_review_hardening.sql
 0016_hierarchical_document_ingestion.sql
 0017_document_source_identity.sql
+0018_embedding_qdrant_indexing.sql
+0019_embedding_generation_reconciliation.sql
+0020_embedding_job_reconciliation_idempotency.sql
 ```
 
 Rules for every schema change:
@@ -318,6 +321,18 @@ Security/reliability constraints:
 - Live acceptance is `npm.cmd run module3:docs-live`; the cumulative gate is `npm.cmd run verify:module3.5`.
 - The cumulative gate passed on 2026-08-02 with 19 migrations, forced/auth RLS, 47 dashboard tests plus production build, 39 RAG tests, CSV/FAQ regressions, and live MinIO document acceptance. No provider key was introduced.
 
+## 12.3 Embedding and Qdrant Indexing (Implemented)
+
+- `EmbeddingProvider` is a real testable boundary with `embed_documents`, `embed_query`, and metadata for provider, model, dimension, distance, configuration generation, and input modes. Voyage and deterministic test implementations share the indexing business logic.
+- Official Voyage documentation was checked on 2026-08-02. The selected production default is `voyage-4-lite`, 1024 dimensions, cosine distance, with `document` and `query` modes. It supports a 32,000-token per-input context, 256/512/1024/2048 dimensions, at most 1,000 texts, and up to 1M aggregate tokens per request. Project defaults are lower: 64 texts and 100,000 estimated tokens.
+- PostgreSQL is authoritative. Physical collections are named `tenant_knowledge_g{generation}_{configuration-checksum-prefix}`. Generation metadata records building/active/draining/failed/retired lifecycle, provider/model/dimension/distance/modes, configuration checksum, and activation/retirement timestamps. A completed new generation atomically becomes active while the prior generation remains draining for rollback and explicit cleanup.
+- Product, FAQ, and hierarchical document revisions become provider-neutral chunks and traceable payloads. Deterministic UUID point IDs include tenant, revision, and chunk identity. Payload indexes cover tenant, item, revision, chunk, and generation. Every application count, scroll, update validation, and delete path requires tenant context.
+- `knowledge_jobs` now has generation, lease, heartbeat, stale recovery, bounded attempts, backoff, cancellation, retryability, checksums, safe errors, and expected/actual counts. Publication and archive scheduling are idempotent. Replacement uploads and count verification complete before active-revision state changes and obsolete tenant-filtered deletion. Stale revisions are rechecked before commit.
+- Migrations `0018_embedding_qdrant_indexing.sql`, `0019_embedding_generation_reconciliation.sql`, and `0020_embedding_job_reconciliation_idempotency.sql` add versioned configuration, forced-RLS indexed revision state, tenant-scoped composite foreign keys, least-privilege grants, and narrow security-definer reconciliation/activation functions.
+- Authenticated tenant users can view secret-free provider/model/generation/progress status. Owner/admin APIs and secure BFF routes allow failed-job retry and permitted re-indexing. The dashboard renders loading, empty, active/building, pending, failed, terminal-error, and retry states.
+- `npm.cmd run module3:embedding-live` uses Voyage only when configured with a key; otherwise it deliberately uses deterministic embeddings. On 2026-08-03 deterministic acceptance passed tenant-filtered search/count, identical SKU isolation, product/FAQ/policy indexing, safe revision replacement, archive deletion, dimensions/counts, and idempotent draining. Real Voyage acceptance remains pending because no key was available.
+- The cumulative `npm.cmd run verify:module3.6` gate passed with 22 migrations, environment validation, forced/auth RLS, Qdrant verification, shared/API checks, 49 dashboard tests plus production build, 47 RAG tests, and CSV/FAQ/document/embedding live regressions.
+
 ## 13. RAG and Chunking Decisions
 
 The target is a high-accuracy, manageable RAG system, not a single generic text splitter.
@@ -353,15 +368,9 @@ Do not put secret or unnecessary sensitive data in Qdrant payloads.
 
 ## 14. Embedding and Model Provider Rules
 
-No production embedding or generation provider is currently integrated. Old files mention OpenAI examples; these are not binding.
+Voyage is integrated for production embeddings behind the provider-neutral boundary. The default is `voyage-4-lite` at 1024 dimensions with cosine distance. A deterministic provider is used for tests and keyless local acceptance. OpenRouter remains planned for Module 4 generation only and is not required by Module 3.
 
-Current preferred direction to evaluate:
-
-- Voyage for high-quality embeddings and potentially reranking.
-- OpenRouter for generation/model routing.
-- Qdrant as the vector database.
-
-Provider abstraction is mandatory. Store provider, model, dimension, distance metric, normalization/config version, and collection generation with indexed records/jobs.
+Store provider, model, dimension, distance metric, normalization/config version, input modes, and collection generation with indexed records/jobs. Domain/job/Qdrant naming must remain provider-neutral.
 
 Never mix vectors from different embedding models or dimensions in one active Qdrant collection. A provider/model/dimension change requires:
 
@@ -372,7 +381,7 @@ Never mix vectors from different embedding models or dimensions in one active Qd
 5. Retain the old collection for rollback during a bounded period.
 6. Remove it only after acceptance and an explicit cleanup decision.
 
-API keys for embedding/generation are not required until the relevant implementation slice. When a new external provider becomes necessary, explicitly tell the developer which backend secret variables are required, where they belong, and which dashboard variables—if any—are public. Never place provider secrets in `NEXT_PUBLIC_*` variables.
+Voyage requires backend-only `VOYAGE_API_KEY`; never place it in `NEXT_PUBLIC_*`, API responses, logs, or Qdrant payloads. `OPENROUTER_API_KEY` is not a Module 3 variable and should be introduced only with Module 4 generation.
 
 ## 15. API and BFF Conventions
 
@@ -460,10 +469,10 @@ Templates: root `.env.example` and `apps/dashboard/.env.example`. Actual `.env` 
 - FastAPI worker settings have safe defaults in `apps/rag-service/app/config.py`; production values should be explicit where operational tuning matters.
 - Document worker tuning uses `DOCUMENT_WORKER_ENABLED`, poll/stale timing, file/page/text/block/DOCX expansion limits, and `DOCUMENT_PROCESSING_TIMEOUT_SECONDS`. These are operational bounds, not secrets.
 
-### Future Providers
+### Embedding Provider
 
-- Existing template examples include AI-provider variables, but no embedding/generation provider is wired yet.
-- Add only the selected provider variables during Module 3.6/4 implementation and update `.env.example`, validation, deployment secrets, and this file at that time.
+- `EMBEDDING_PROVIDER=voyage`, `EMBEDDING_MODEL=voyage-4-lite`, `EMBEDDING_DIMENSION=1024`, and backend-only `VOYAGE_API_KEY` configure production embeddings.
+- Bounded operational settings cover texts/tokens per request, concurrency, provider timeout/retries, Qdrant upsert size, chunks per job, and worker poll/stale intervals. Deterministic mode is for tests/keyless acceptance, not production retrieval quality.
 
 Use independently generated values for every secret category. Production secrets belong in a secret manager, not source control.
 
@@ -537,6 +546,8 @@ Start with the narrowest relevant command, then run the cumulative gate when the
 | Module 3.4 cumulative | `npm.cmd run verify:module3.4` | full local stack |
 | Document live acceptance | `npm.cmd run module3:docs-live` | API dependencies, PostgreSQL, MinIO, RAG service |
 | Module 3.5 cumulative | `npm.cmd run verify:module3.5` | full local stack |
+| Embedding live acceptance | `npm.cmd run module3:embedding-live` | PostgreSQL, Redis, Qdrant, MinIO, API, RAG service |
+| Module 3.6 cumulative | `npm.cmd run verify:module3.6` | full local stack; deterministic fallback without Voyage key |
 
 Also run `git diff --check` before handoff. Do not claim a live gate passed unless it ran successfully in the current implementation state or the task tracker explicitly records prior acceptance.
 
@@ -561,15 +572,15 @@ Also run `git diff --check` before handoff. Do not claim a live gate passed unle
 
 - Next.js 16.2.12 currently embeds advisory-affected PostCSS 8.4.31 and Sharp 0.34.5. npm proposes an unsafe downgrade to Next.js 9 through forced audit remediation. Recheck patched stable releases during dependency maintenance; meanwhile avoid untrusted CSS processing and unnecessary image transformations.
 - The repository contains older model/provider/version examples that are no longer authoritative.
-- Module 3 has complete deterministic ingestion/review foundations but no real embeddings, production Qdrant indexing, retrieval, reranking, or grounded answer generation yet.
-- Qdrant verification exists from the foundation, but end-to-end indexing of confirmed knowledge remains Module 3.6.
+- Module 3 has production Voyage integration and versioned Qdrant indexing, but real Voyage live acceptance remains pending until a key is available. Deterministic acceptance does not establish real-provider quality, latency, quota, or billing behavior.
+- Retrieval orchestration, hybrid search, reranking, grounded generation, citations, answer-quality evaluation, and OpenRouter integration remain Module 4 work.
 - OCR remains out of scope; scanned image-only PDFs fail explicitly and require a future approved OCR workflow.
 - Full product observability, usage/cost metering, conversation storage, retention/deletion policy, consent/follow-up compliance, and automated RAG quality evaluation remain future work.
 - Local development uses MinIO; production S3/R2 permissions, encryption, lifecycle/retention, CORS, and recovery must be deployment-tested.
 
-## 23. Exact Next Task: Module 3.6 Embedding and Qdrant Indexing
+## 23. Exact Next Task: Module 4.1 Retrieval Foundation
 
-Build Module 3.6 as the first embedding and Qdrant indexing slice. Index only explicitly published immutable revisions; use strict tenant filters and deterministic vector identities so retries replace rather than duplicate data. Keep PostgreSQL authoritative, make Qdrant rebuildable, version provider/model/dimension/collection configuration, implement leased retryable index/delete jobs, preserve old vectors until replacement succeeds, and add cross-tenant negative/live retrieval checks. Select the embedding provider deliberately and document only required backend secret variable names; do not implement answer generation, reranking, or Module 4 cost tracking in this slice.
+Build tenant-filtered query embedding and retrieval orchestration on the active index generation. Add lexical/exact SKU support alongside semantic search, metadata filters, bounded candidate selection, citations/source traceability, and cross-tenant negative evaluation. Keep retrieval dependent on the existing provider/index-generation boundary. Do not add reranking or answer generation until retrieval quality and active-generation rollback behavior are verified. Real Voyage live acceptance should run before production release but does not block beginning the provider-neutral Module 4 implementation.
 
 ## 24. Copy-Ready Prompt for a New Development Chat
 
@@ -578,9 +589,9 @@ You are continuing development of the repository at D:\01 TrpleWLabs\chatbot.
 
 First read brain.md completely. Then inspect the current code, TASKS.md, and DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md. Treat current code and immutable migrations as the source of truth. Preserve all unrelated dirty-worktree changes and never expose any .env values or secrets.
 
-Current state: Modules 1, 2, 2.5, 2.6, 2.7, and 2.8 are complete. Module 3.0 versioned knowledge lifecycle, 3.1 hardened FastAPI chunk previews, 3.2 secure upload/registration, 3.3 CSV catalog review, 3.4 FAQ ingestion/review, and 3.5 hierarchical PDF/DOCX/TXT/Markdown extraction/review are complete. Module 3 is 5/6 complete. Module 3.5 has 39 RAG tests, 47 dashboard tests, forced-RLS/auth verification, and live MinIO document acceptance. No AI-provider key is required yet.
+Current state: Modules 1, 2, 2.5, 2.6, 2.7, 2.8, and all six Module 3 tasks are complete. Module 3.6 adds a Voyage/deterministic provider boundary, `voyage-4-lite` at 1024 dimensions, versioned Qdrant generations, strict tenant filters, deterministic replacement, leased retries, archive deletion, operational APIs/dashboard, migrations through `0020`, 47 RAG tests, 49 dashboard tests, and deterministic full-stack live acceptance. `npm.cmd run verify:module3.6` passes. Real Voyage live acceptance remains pending because no key was available.
 
-Implement Module 3.6: production embedding and Qdrant indexing for published revisions with a provider abstraction, versioned collection configuration, strict tenant payload filters, deterministic replacement, leased retries, delete/re-index handling, and live cross-tenant acceptance. Do not implement answer generation or reranking yet.
+Implement Module 4.1: tenant-filtered query embedding and retrieval orchestration against the active generation, including semantic plus exact/lexical candidate retrieval, metadata filters, source traceability, and retrieval-quality/cross-tenant evaluation. Do not implement reranking or answer generation in the same slice.
 
 When finished, update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md so the next chat knows exactly what changed, which commands passed, any required environment variables, known risks, and the next task. Never modify an applied migration and never run npm audit fix --force.
 ```

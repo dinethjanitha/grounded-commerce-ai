@@ -1,7 +1,14 @@
 import { QdrantClient } from '@qdrant/js-client-rest';
 
 export const VECTOR_COLLECTION_NAME = 'tenant_knowledge_vectors';
-export const VECTOR_SIZE = 1536; // OpenAI text-embedding-3-small dimension
+export const VECTOR_SIZE = 1536; // Legacy Module 1 connectivity collection; production generations are configuration-driven.
+
+export function physicalCollectionName(logicalName: string, generation: number, configurationChecksum: string) {
+  if (!/^[a-z][a-z0-9_]{2,79}$/.test(logicalName) || generation < 1 || !/^[a-f0-9]{64}$/.test(configurationChecksum)) {
+    throw new Error('Invalid vector collection generation metadata.');
+  }
+  return `${logicalName}_g${generation}_${configurationChecksum.slice(0, 12)}`;
+}
 
 /**
  * Initializes Qdrant Client connection

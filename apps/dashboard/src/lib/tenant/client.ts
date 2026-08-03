@@ -122,6 +122,15 @@ export interface KnowledgeJob {
   completed_at: string | null;
 }
 
+export interface KnowledgeIndexStatus {
+  configuration: null | { logical_name: string; generation: number | string; provider: string; model: string;
+    dimension: number | string; distance_metric: string; status: 'building' | 'active' | 'draining'; activated_at: string | null };
+  summary: { indexed: number | string; pending: number | string; failed: number | string };
+  jobs: Array<KnowledgeJob & { knowledge_item_id: string | null; title: string | null; kind: KnowledgeKind | null;
+    max_attempts: number | string; expected_point_count: number | string | null; actual_point_count: number | string | null;
+    retryable: boolean | null; next_retry_at: string | null }>;
+}
+
 export async function getTenantProfile() {
   return (await dashboardApi.get<{ tenant: TenantProfile }>('/tenant')).data.tenant;
 }
@@ -213,6 +222,15 @@ export async function publishKnowledgeItem(itemId: string) {
 
 export async function archiveKnowledgeItem(itemId: string) {
   return (await dashboardApi.post<{ item: KnowledgeItem }>(`/tenant/knowledge/${encodeURIComponent(itemId)}/archive`)).data.item;
+}
+export async function getKnowledgeIndexStatus() {
+  return (await dashboardApi.get<KnowledgeIndexStatus>('/tenant/knowledge-index/status')).data;
+}
+export async function retryKnowledgeIndexJob(jobId: string) {
+  return (await dashboardApi.post(`/tenant/knowledge-index/jobs/${encodeURIComponent(jobId)}/retry`)).data;
+}
+export async function reindexKnowledgeItem(itemId: string) {
+  return (await dashboardApi.post(`/tenant/knowledge/${encodeURIComponent(itemId)}/reindex`)).data;
 }
 
 export async function initiateDocumentUpload(input: { filename: string; mime_type: string; size_bytes: number; checksum_sha256: string; import_kind: 'catalog' | 'faq' | 'document' }) {

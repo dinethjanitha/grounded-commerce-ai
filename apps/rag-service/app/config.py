@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     redis_url: str = Field(min_length=1)
     qdrant_url: str = Field(min_length=1)
     qdrant_api_key: SecretStr = Field(min_length=16)
+    qdrant_timeout_seconds: float = Field(default=30, ge=1, le=120)
     dependency_timeout_seconds: float = Field(default=3.0, ge=0.1, le=30.0)
     s3_endpoint: str | None = None
     s3_bucket_name: str = "saas-knowledge-uploads"
@@ -43,6 +44,20 @@ class Settings(BaseSettings):
     document_max_docx_entries: int = Field(default=2_000, ge=10, le=10_000)
     document_max_docx_uncompressed_bytes: int = Field(default=104_857_600, ge=1024, le=524_288_000)
     document_processing_timeout_seconds: float = Field(default=30, ge=1, le=120)
+    embedding_provider: Literal["voyage", "deterministic"] = "voyage"
+    embedding_model: str = Field(default="voyage-4-lite", min_length=1, max_length=120)
+    embedding_dimension: int = Field(default=1024, ge=1, le=8192)
+    voyage_api_key: SecretStr | None = None
+    embedding_texts_per_request: int = Field(default=64, ge=1, le=1000)
+    embedding_max_estimated_tokens: int = Field(default=100_000, ge=1000, le=1_000_000)
+    embedding_concurrency: int = Field(default=2, ge=1, le=16)
+    embedding_timeout_seconds: float = Field(default=30, ge=1, le=120)
+    embedding_retry_attempts: int = Field(default=3, ge=1, le=8)
+    qdrant_upsert_batch_size: int = Field(default=128, ge=1, le=1000)
+    index_max_chunks_per_job: int = Field(default=10_000, ge=1, le=100_000)
+    index_worker_enabled: bool = False
+    index_worker_poll_seconds: float = Field(default=2, ge=0.25, le=60)
+    index_worker_stale_seconds: int = Field(default=300, ge=30, le=3600)
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../../.env"),

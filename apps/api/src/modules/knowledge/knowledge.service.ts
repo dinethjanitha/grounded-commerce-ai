@@ -133,7 +133,7 @@ export class KnowledgeService {
       const items = await sql`SELECT * FROM knowledge_items WHERE id = ${itemId} FOR UPDATE`;
       if (!items.length) throw new Error('Knowledge item was not found.');
       if (items[0].status === 'archived') throw new Error('Archived knowledge cannot be published.');
-      if (items[0].status === 'published' && Number(items[0].published_version) === Number(items[0].current_version)) throw new Error('Knowledge is already published.');
+      if (items[0].status === 'published' && Number(items[0].published_version) === Number(items[0].current_version)) return items[0];
       const updated = await sql`
         UPDATE knowledge_items SET status = 'published', published_version = current_version,
           published_at = CURRENT_TIMESTAMP, updated_by = ${context.actorId}, updated_at = CURRENT_TIMESTAMP
@@ -142,9 +142,19 @@ export class KnowledgeService {
           tags, metadata, created_by, updated_by, created_at, updated_at, published_at
       `;
       await sql`
+        INSERT INTO knowledge_jobs (tenant_id, knowledge_item_id, version_id, job_type, generation_id, configuration_checksum)
+        SELECT ${tenantId}, ${itemId}, v.id, 'index', g.id, g.configuration_checksum
+        FROM knowledge_item_versions v CROSS JOIN LATERAL (
+          SELECT id,configuration_checksum FROM embedding_index_generations
+          WHERE status IN ('building','active') ORDER BY CASE status WHEN 'building' THEN 0 ELSE 1 END,created_at DESC LIMIT 1
+        ) g WHERE v.knowledge_item_id = ${itemId} AND v.version = ${updated[0].published_version}
+        ON CONFLICT DO NOTHING
+      `;
+      await sql`
         INSERT INTO knowledge_jobs (tenant_id, knowledge_item_id, version_id, job_type)
-        SELECT ${tenantId}, ${itemId}, id, 'index' FROM knowledge_item_versions
-        WHERE knowledge_item_id = ${itemId} AND version = ${updated[0].published_version}
+        SELECT ${tenantId}, ${itemId}, v.id, 'index' FROM knowledge_item_versions v
+        WHERE v.knowledge_item_id=${itemId} AND v.version=${updated[0].published_version}
+          AND NOT EXISTS (SELECT 1 FROM embedding_index_generations WHERE status IN ('building','active'))
       `;
       await this.audit(sql, tenantId, context, 'knowledge.published', itemId, { status: items[0].status, published_version: items[0].published_version }, updated[0]);
       return updated[0];
@@ -155,7 +165,7 @@ export class KnowledgeService {
     return withTenantContext(tenantId, async (sql: any) => {
       const items = await sql`SELECT * FROM knowledge_items WHERE id = ${itemId} FOR UPDATE`;
       if (!items.length) throw new Error('Knowledge item was not found.');
-      if (items[0].status === 'archived') throw new Error('Knowledge is already archived.');
+      if (items[0].status === 'archived') return items[0];
       const updated = await sql`
         UPDATE knowledge_items SET status = 'archived', updated_by = ${context.actorId}, updated_at = CURRENT_TIMESTAMP
         WHERE id = ${itemId}
@@ -164,10 +174,70 @@ export class KnowledgeService {
       `;
       await sql`
         INSERT INTO knowledge_jobs (tenant_id, knowledge_item_id, job_type)
-        VALUES (${tenantId}, ${itemId}, 'delete')
+        VALUES (${tenantId}, ${itemId}, 'delete') ON CONFLICT DO NOTHING
       `;
       await this.audit(sql, tenantId, context, 'knowledge.archived', itemId, items[0], updated[0]);
       return updated[0];
+    });
+  }
+
+  static async indexStatus(tenantId: string) {
+    return withTenantContext(tenantId, async (sql) => {
+      const [configuration] = await sql`
+        SELECT logical_name,generation,provider,model,dimension,distance_metric,
+          document_input_mode,query_input_mode,status,created_at,activated_at,draining_at
+        FROM embedding_index_generations WHERE status IN ('building','active','draining')
+        ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'building' THEN 1 ELSE 2 END,created_at DESC LIMIT 1
+      `;
+      const jobs = await sql`
+        SELECT j.id,j.knowledge_item_id,j.version_id,j.job_type,j.status,j.stage,j.progress,j.attempts,j.max_attempts,
+          j.expected_point_count,j.actual_point_count,j.retryable,j.error_code,j.error_message,j.next_retry_at,
+          j.created_at,j.started_at,j.completed_at,i.title,i.kind
+        FROM knowledge_jobs j LEFT JOIN knowledge_items i ON i.id=j.knowledge_item_id AND i.tenant_id=j.tenant_id
+        ORDER BY j.created_at DESC LIMIT 50
+      `;
+      const [summary] = await sql`
+        SELECT count(*) FILTER (WHERE status='completed')::int AS indexed,
+          count(*) FILTER (WHERE status IN ('queued','processing'))::int AS pending,
+          count(*) FILTER (WHERE status='failed')::int AS failed
+        FROM knowledge_jobs WHERE job_type='index'
+      `;
+      return { configuration: configuration || null, summary, jobs };
+    });
+  }
+
+  static async retryIndexJob(tenantId: string, jobId: string, context: KnowledgeAuditContext) {
+    return withTenantContext(tenantId, async (sql: any) => {
+      const [job] = await sql`SELECT * FROM knowledge_jobs WHERE id=${jobId} FOR UPDATE`;
+      if (!job) throw new Error('Index job was not found.');
+      if (job.status !== 'failed') throw new Error('Only failed index jobs can be retried.');
+      const [updated] = await sql`UPDATE knowledge_jobs SET status='queued',stage='queued',progress=0,attempts=0,
+        available_at=CURRENT_TIMESTAMP,next_retry_at=NULL,retryable=NULL,error_code=NULL,error_message=NULL,
+        completed_at=NULL,lease_owner=NULL,lease_token=NULL,lease_expires_at=NULL WHERE id=${jobId} RETURNING *`;
+      await this.audit(sql,tenantId,context,'knowledge.index_retry_requested',job.knowledge_item_id,
+        { job_id: jobId,status: job.status },{ job_id: jobId,status: 'queued' });
+      return updated;
+    });
+  }
+
+  static async requestReindex(tenantId: string, itemId: string, context: KnowledgeAuditContext) {
+    return withTenantContext(tenantId, async (sql: any) => {
+      const [item] = await sql`SELECT * FROM knowledge_items WHERE id=${itemId} FOR UPDATE`;
+      if (!item || item.status !== 'published' || !item.published_version) throw new Error('Only published knowledge can be re-indexed.');
+      const [version] = await sql`SELECT id FROM knowledge_item_versions WHERE knowledge_item_id=${itemId} AND version=${item.published_version}`;
+      const [generation] = await sql`SELECT id,configuration_checksum FROM embedding_index_generations WHERE status IN ('building','active') ORDER BY CASE status WHEN 'building' THEN 0 ELSE 1 END,created_at DESC LIMIT 1`;
+      if (!generation) throw new Error('The embedding index configuration has not been initialized.');
+      const [existing] = await sql`SELECT * FROM knowledge_jobs WHERE tenant_id=${tenantId} AND version_id=${version.id} AND generation_id=${generation.id} AND job_type='index'`;
+      let job = existing;
+      if (existing && existing.status === 'failed') {
+        [job] = await sql`UPDATE knowledge_jobs SET status='queued',stage='queued',progress=0,attempts=0,available_at=CURRENT_TIMESTAMP,
+          error_code=NULL,error_message=NULL,retryable=NULL,completed_at=NULL WHERE id=${existing.id} RETURNING *`;
+      } else if (!existing) {
+        [job] = await sql`INSERT INTO knowledge_jobs (tenant_id,knowledge_item_id,version_id,job_type,generation_id,configuration_checksum)
+          VALUES (${tenantId},${itemId},${version.id},'index',${generation.id},${generation.configuration_checksum}) RETURNING *`;
+      }
+      await this.audit(sql,tenantId,context,'knowledge.reindex_requested',itemId,null,{ job_id: job.id,generation_id: generation.id });
+      return job;
     });
   }
 }

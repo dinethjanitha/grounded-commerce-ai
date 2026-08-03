@@ -39,6 +39,11 @@ export const envSchema = z.object({
   QDRANT_URL: connectionUrl('QDRANT_URL', ['http:', 'https:']),
   QDRANT_API_KEY: z.string().min(16, 'QDRANT_API_KEY must be at least 16 characters long'),
 
+  EMBEDDING_PROVIDER: z.enum(['voyage', 'deterministic']).default('voyage'),
+  EMBEDDING_MODEL: z.string().min(1).default('voyage-4-lite'),
+  EMBEDDING_DIMENSION: z.coerce.number().int().min(1).max(8192).default(1024),
+  VOYAGE_API_KEY: z.string().optional(),
+
   // Redis Config
   REDIS_HOST: z.string().min(1),
   REDIS_PORT: portSchema,
@@ -84,6 +89,9 @@ export const envSchema = z.object({
 }).superRefine((value, context) => {
   if (value.NODE_ENV === 'production' && !value.MFA_ENCRYPTION_KEY) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['MFA_ENCRYPTION_KEY'], message: 'MFA_ENCRYPTION_KEY is required in production' });
+  }
+  if (value.NODE_ENV === 'production' && value.EMBEDDING_PROVIDER === 'voyage' && !value.VOYAGE_API_KEY) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['VOYAGE_API_KEY'], message: 'VOYAGE_API_KEY is required for Voyage embeddings in production' });
   }
 });
 

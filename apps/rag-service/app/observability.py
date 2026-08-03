@@ -12,7 +12,7 @@ class JsonFormatter(logging.Formatter):
             "service": "ai-saas-rag-service",
             "message": record.getMessage(),
         }
-        for key in ("request_id", "tenant_id", "method", "path", "status_code", "duration_ms"):
+        for key in ("request_id", "tenant_id", "method", "path", "status_code", "duration_ms", "error_type"):
             value = getattr(record, key, None)
             if value is not None:
                 payload[key] = value

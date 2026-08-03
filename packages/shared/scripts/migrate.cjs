@@ -178,7 +178,8 @@ async function migrate() {
         'knowledge_items, knowledge_item_versions, knowledge_jobs, document_ingestion_jobs, ' +
         'catalog_imports, catalog_import_rows, catalog_product_sources, ' +
         'faq_imports, faq_import_pairs, faq_sources, ' +
-        'document_imports, document_import_chunks, document_knowledge_sources ' +
+        'document_imports, document_import_chunks, document_knowledge_sources, ' +
+        'embedding_index_generations, knowledge_indexed_revisions ' +
         `TO ${roleIdentifier}`
       );
       await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE knowledge_item_versions FROM ${roleIdentifier}`);
@@ -187,6 +188,7 @@ async function migrate() {
       await sql.unsafe(`REVOKE DELETE ON TABLE catalog_imports, catalog_import_rows, catalog_product_sources FROM ${roleIdentifier}`);
       await sql.unsafe(`REVOKE DELETE ON TABLE faq_imports, faq_import_pairs, faq_sources FROM ${roleIdentifier}`);
       await sql.unsafe(`REVOKE DELETE ON TABLE document_imports, document_import_chunks, document_knowledge_sources FROM ${roleIdentifier}`);
+      await sql.unsafe(`REVOKE DELETE ON TABLE embedding_index_generations, knowledge_indexed_revisions FROM ${roleIdentifier}`);
       await sql.unsafe(`GRANT SELECT, INSERT ON TABLE audit_logs, auth_events, platform_auth_events TO ${roleIdentifier}`);
       await sql.unsafe(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${roleIdentifier}`);
       await sql.unsafe(
@@ -219,6 +221,10 @@ async function migrate() {
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION claim_csv_ingestion_job(TEXT, INTEGER) TO ${roleIdentifier}`);
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION claim_faq_ingestion_job(TEXT, INTEGER) TO ${roleIdentifier}`);
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION claim_document_ingestion_job(TEXT, INTEGER) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION claim_knowledge_job(TEXT, UUID, INTEGER) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION heartbeat_knowledge_job(UUID, UUID, TEXT, INTEGER) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION reconcile_embedding_generation(UUID) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION activate_embedding_generation_if_ready(UUID) TO ${roleIdentifier}`);
     });
 
     const roles = await adminSql`

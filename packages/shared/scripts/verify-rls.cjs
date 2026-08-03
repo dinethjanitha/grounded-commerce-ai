@@ -136,6 +136,23 @@ async function verifyRls() {
       SELECT conname FROM pg_constraint WHERE conname='document_sources_tenant_identity_unique'
     `;
     if (documentIdentityConstraints.length !== 1) throw new Error('Document source identity is not tenant-unique.');
+    const indexAcl = await appSql`
+      SELECT table_name,
+        has_table_privilege(current_user,table_name,'SELECT') AS can_select,
+        has_table_privilege(current_user,table_name,'INSERT') AS can_insert,
+        has_table_privilege(current_user,table_name,'UPDATE') AS can_update,
+        has_table_privilege(current_user,table_name,'DELETE') AS can_delete
+      FROM (VALUES ('embedding_index_generations'),('knowledge_indexed_revisions')) AS tables(table_name)
+    `;
+    if (indexAcl.length !== 2 || indexAcl.some((table)=>!table.can_select || !table.can_insert || !table.can_update || table.can_delete)) {
+      throw new Error('Embedding index ACL is not least-privilege compliant.');
+    }
+    const indexTenantForeignKeys = await adminSql`
+      SELECT conname FROM pg_constraint WHERE contype='f' AND conname IN (
+        'knowledge_jobs_tenant_item_fkey','knowledge_jobs_tenant_version_fkey',
+        'indexed_revision_tenant_item_fkey','indexed_revision_tenant_version_fkey')
+    `;
+    if (indexTenantForeignKeys.length !== 4) throw new Error('Indexing relationships are not fully tenant-scoped.');
 
     [tenantA] = await adminSql`
       INSERT INTO tenants (name, domain)

@@ -70,6 +70,16 @@ tenantRouter.post('/knowledge', requireRoles('owner', 'admin'), async (req: Auth
   catch (error) { sendError(res, error, 'Knowledge item creation failed.'); }
 });
 
+tenantRouter.get('/knowledge-index/status', async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json(await KnowledgeService.indexStatus(req.tenantId!)); }
+  catch (error) { sendError(res,error,'Index status could not be loaded.'); }
+});
+
+tenantRouter.post('/knowledge-index/jobs/:jobId/retry', requireRoles('owner','admin'), async (req: AuthenticatedRequest,res: Response) => {
+  try { res.json({ job: await KnowledgeService.retryIndexJob(req.tenantId!,knowledgeIdSchema.parse(req.params.jobId),knowledgeContext(req)) }); }
+  catch (error) { sendError(res,error,'Index job could not be retried.'); }
+});
+
 tenantRouter.post('/documents/upload-init', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
   try { res.status(201).json(await DocumentService.initiate(req.tenantId!, documentUploadInitSchema.parse(req.body))); }
   catch (error) { sendError(res, error, 'Document upload could not be initiated.'); }
@@ -200,6 +210,11 @@ tenantRouter.post('/knowledge/:itemId/publish', requireRoles('owner', 'admin'), 
 tenantRouter.post('/knowledge/:itemId/archive', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
   try { res.json({ item: await KnowledgeService.archive(req.tenantId!, knowledgeIdSchema.parse(req.params.itemId), knowledgeContext(req)) }); }
   catch (error) { sendError(res, error, 'Knowledge archive failed.'); }
+});
+
+tenantRouter.post('/knowledge/:itemId/reindex', requireRoles('owner','admin'), async (req: AuthenticatedRequest,res: Response) => {
+  try { res.json({ job: await KnowledgeService.requestReindex(req.tenantId!,knowledgeIdSchema.parse(req.params.itemId),knowledgeContext(req)) }); }
+  catch (error) { sendError(res,error,'Knowledge could not be re-indexed.'); }
 });
 
 tenantRouter.get('/members', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
