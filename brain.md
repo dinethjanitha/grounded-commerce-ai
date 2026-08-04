@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
 > Last repository audit: 2026-08-03
-> Current delivery point: Module 3 and Modules 4.1-4.3 are complete; OpenRouter answer generation can begin as Module 4.4.
+> Current delivery point: Module 3 and Modules 4.1-4.4 are complete; usage and cost metering can begin as Module 4.5.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File
@@ -72,6 +72,7 @@ Product principles:
 - **Module 4.1** - tenant-isolated semantic plus PostgreSQL lexical/exact retrieval, deterministic fusion, lifecycle revalidation, evidence API/BFF/dashboard inspector, and deterministic quality evaluation.
 - **Module 4.2** - provider-neutral bounded Voyage/deterministic cross-encoder reranking, exact-code protection, safe fallback, Top-3 evidence contracts, sanitized telemetry, route strategy, dashboard modes, and live quality/fallback acceptance.
 - **Module 4.3** - strict grounded generation/response contracts, versioned sales/support prompt policies, product cards, citations, explicit fallback/conflict/handoff states, authenticated safe preparation preview, and deterministic contract validation without an LLM call.
+- **Module 4.4** - provider-neutral deterministic/OpenRouter generation, tiered deterministic routing, strict structured output and usage validation, deterministic product-data finalization, safe retries/model fallback, authenticated respond API/BFF, and dashboard generation inspection.
 
 ### In Progress / Not Started
 
@@ -349,6 +350,18 @@ Security/reliability constraints:
 - Module 4.2 adds `apps/rag-service/app/reranking.py` with provider-neutral metadata/results, Voyage `rerank-2.5-lite`, deterministic reranking, strict response validation, bounded 20-candidate/3-result inputs, 10-second timeout, three attempts, and concurrency limits. `strategy=reranked` preserves all Module 4.1 scores/ranks, protects strong exact codes, enforces deduplication/per-item caps, and returns safe hybrid fallback metadata on provider failure. No migration or persistent result storage was added.
 - `npm.cmd run verify:module4.2` passed on 2026-08-03 with 67 RAG tests, 53 dashboard tests, Module 3/4.1 regressions, and deterministic/configured Voyage/fallback live passes. Live Recall@3/MRR@3/nDCG@3/rank-1 and exact retention were 1.0 with zero leakage/stale results; configured Voyage p95 was 667 ms reranker / 782 ms end-to-end. Voyage official docs currently recommend `rerank-2.5` and `rerank-2.5-lite`, return `relevance_score` (higher is more relevant), support `top_k`, and cap 2.5-model query length at 8,000 tokens, query+document at 32,000, total rerank input at 600K, and documents at 1,000; local bounds are much lower.
 
+## 12.5 Grounded Answer Generation (Implemented)
+
+- `GenerationProvider.generate(request, route)` is the provider-neutral boundary. `OpenRouterGenerationProvider` owns backend-only authentication, strict JSON Schema requests, timeout/retry classification, selected-model retries, one configured fallback-model attempt, response/usage validation, and sanitized errors. `DeterministicGenerationProvider` supports CI and keyless acceptance.
+- Deterministic routing selects `primary` for ordinary product/FAQ questions and `complex` for policy/article evidence, comparisons, multiple products, multi-source or long queries, and requests for deeper explanation. Browser clients cannot submit model IDs. Safe routing reasons are returned for testing and telemetry.
+- Official OpenRouter documentation and the live model catalog were checked on 2026-08-04. Configurable defaults are `google/gemini-2.5-flash-lite` (primary), `google/gemini-2.5-pro` (complex), and `openai/gpt-oss-20b` (fallback). All three advertise structured outputs. Catalog context/output limits are respectively 1,048,576/65,535, 1,048,576/65,536, and 131,072/131,072 tokens; local generation remains capped at 1,200 output tokens.
+- Requests use non-streaming `POST /api/v1/chat/completions`, `response_format.type=json_schema`, strict mode, `provider.require_parameters=true`, low variance, bounded output, versioned Module 4.3 prompt policies, and evidence serialized as explicitly untrusted data. Hidden reasoning is not requested. Optional attribution uses only configured application title/site URL.
+- Module 4.3 remains authoritative for product cards and all product facts plus support/fallback/handoff decisions. Generated cards are rejected and discarded. Finalization restores deterministic cards and canonical citations, and rejects unknown references, unsupported numeric/availability/product-code claims, invented URLs, HTML/script injection, internal prompt/reasoning disclosure, invalid JSON/schema, and state/fallback tampering.
+- `no_evidence`, `conflicting_evidence`, `unsafe_product_data`, and `human_handoff` skip provider calls. Timeout, network, 429, and 5xx failures are retryable; authentication, credit, invalid request/model/schema, and invalid structured output failures are not. Exhausted or invalid generation returns a safe deterministic fallback, so OpenRouter is not a response availability dependency.
+- Authenticated routes are `POST /api/v1/tenant/assistant/respond` and `POST /api/bff/tenant/assistant/respond`. Existing authentication, tenant rate limiting, request IDs, and HttpOnly BFF credentials remain in force. Responses include only finalized content and safe provider/model/route/request-ID/token/latency/attempt/fallback metadata.
+- The retrieval inspector adds a Generate answer action and completed/skipped/fallback/provider-error/invalid-output presentation with validated answer, approved citations, deterministic cards, route/model, prompt/completion/total tokens, generation/end-to-end latency, attempts, and fallback-model status.
+- `npm.cmd run module4:generation-live` passed deterministic provider-contract acceptance and a real configured OpenRouter structured-output call on 2026-08-04. `npm.cmd run verify:module4.4` passed shared/API checks, dashboard typecheck/lint/57 tests/production build, deterministic acceptance, and real OpenRouter acceptance. Requested Module 3.6 and Modules 4.1-4.3 cumulative regressions also passed. No migration or usage/cost persistence was added.
+
 ## 13. RAG and Chunking Decisions
 
 The target is a high-accuracy, manageable RAG system, not a single generic text splitter.
@@ -376,12 +389,12 @@ Do not put secret or unnecessary sensitive data in Qdrant payloads.
 
 - Strict tenant filters, active-generation semantic search, lexical/exact retrieval, metadata filters, lifecycle revalidation, traceable evidence, and deterministic quality evaluation are implemented in Module 4.1.
 - Cross-encoder/reranker after initial retrieval, followed by a small high-confidence context set, is implemented in Module 4.2.
-- Grounded answer prompts, citations in generated answers, and explicit missing-information fallback remain later Module 4 work.
+- Grounded answer generation, approved citations, deterministic product cards, explicit missing-information fallback, and provider/model failure fallback are implemented in Module 4.4.
 - Token/cost/latency logging and safe caching only after correctness is established.
 
 ## 14. Embedding and Model Provider Rules
 
-Voyage is integrated for production embeddings behind the provider-neutral boundary. The default is `voyage-4-lite` at 1024 dimensions with cosine distance. A deterministic provider is used for tests and keyless local acceptance. OpenRouter remains planned for Module 4 generation only and is not required by Module 3.
+Voyage is integrated for production embeddings behind the provider-neutral boundary. The default is `voyage-4-lite` at 1024 dimensions with cosine distance. A deterministic provider is used for tests and keyless local acceptance. OpenRouter is integrated behind the separate Module 4 generation boundary and is not required by Module 3.
 
 Store provider, model, dimension, distance metric, normalization/config version, input modes, and collection generation with indexed records/jobs. Domain/job/Qdrant naming must remain provider-neutral.
 
@@ -394,7 +407,7 @@ Never mix vectors from different embedding models or dimensions in one active Qd
 5. Retain the old collection for rollback during a bounded period.
 6. Remove it only after acceptance and an explicit cleanup decision.
 
-Voyage requires backend-only `VOYAGE_API_KEY`; never place it in `NEXT_PUBLIC_*`, API responses, logs, or Qdrant payloads. `OPENROUTER_API_KEY` is not a Module 3 variable and should be introduced only with Module 4 generation.
+Voyage requires backend-only `VOYAGE_API_KEY`; never place it in `NEXT_PUBLIC_*`, API responses, logs, or Qdrant payloads. Module 4.4 adds backend-only `OPENROUTER_API_KEY`; it must never enter browser bundles, API responses, logs, or stored prompts/provider bodies.
 
 ## 15. API and BFF Conventions
 
@@ -487,6 +500,12 @@ Templates: root `.env.example` and `apps/dashboard/.env.example`. Actual `.env` 
 - `EMBEDDING_PROVIDER=voyage`, `EMBEDDING_MODEL=voyage-4-lite`, `EMBEDDING_DIMENSION=1024`, and backend-only `VOYAGE_API_KEY` configure production embeddings.
 - Bounded operational settings cover texts/tokens per request, concurrency, provider timeout/retries, Qdrant upsert size, chunks per job, and worker poll/stale intervals. Deterministic mode is for tests/keyless acceptance, not production retrieval quality.
 
+### Generation Provider
+
+- `GENERATION_PROVIDER=openrouter` selects production generation; `deterministic` is for tests/keyless acceptance.
+- Backend-only `OPENROUTER_API_KEY` authenticates OpenRouter. Configurable model variables are `OPENROUTER_PRIMARY_MODEL`, `OPENROUTER_COMPLEX_MODEL`, and `OPENROUTER_FALLBACK_MODEL`.
+- `GENERATION_TIMEOUT_SECONDS`, `GENERATION_MAX_ATTEMPTS`, and `GENERATION_MAX_OUTPUT_TOKENS` bound calls. Optional safe attribution uses `OPENROUTER_APP_NAME` and `OPENROUTER_SITE_URL`.
+
 Use independently generated values for every secret category. Production secrets belong in a secret manager, not source control.
 
 ## 19. Local Startup and Shutdown
@@ -567,6 +586,8 @@ Start with the narrowest relevant command, then run the cumulative gate when the
 | Module 4.2 cumulative | `npm.cmd run verify:module4.2` | full local stack and Module 3/4.1 regressions |
 | Grounded contract acceptance | `npm.cmd run module4:grounded-live` | static deterministic contract validation; no provider |
 | Module 4.3 focused gate | `npm.cmd run verify:module4.3` | shared/API contract build and deterministic validation |
+| Generation acceptance | `npm.cmd run module4:generation-live` | deterministic always; real OpenRouter only with backend key and verified model IDs |
+| Module 4.4 focused gate | `npm.cmd run verify:module4.4` | shared/API/dashboard plus deterministic and configured real generation acceptance |
 
 Also run `git diff --check` before handoff. Do not claim a live gate passed unless it ran successfully in the current implementation state or the task tracker explicitly records prior acceptance.
 
@@ -594,14 +615,15 @@ Also run `git diff --check` before handoff. Do not claim a live gate passed unle
 - Module 3 has production Voyage integration and versioned Qdrant indexing, but real Voyage live acceptance remains pending until a key is available. Deterministic acceptance does not establish real-provider quality, latency, quota, or billing behavior.
 - Module 4.1 retrieval is implemented, but its fixture remains intentionally small; broader tenant-domain evaluation is still required before release.
 - Module 4.2 real Voyage acceptance passed with `rerank-2.5-lite`; provider quota/billing behavior and production-scale quality remain deployment risks. The normal pipeline uses safe hybrid fallback for provider failures.
-- Actual answer generation, generated-answer evaluation, OpenRouter integration, and cost metering remain Module 4 work. Module 4.3 prepares and validates contracts but intentionally does not call a model.
+- Module 4.4 real OpenRouter structured generation passed with the configured provider, but production-scale quality, latency, quota, regional availability, model/provider drift, and billing behavior remain deployment risks. Conservative validation can intentionally fall back on legitimate phrasing that introduces unsupported numbers, availability terms, URLs, or product codes.
+- Usage metadata is captured in responses but is not persisted and no cost is calculated. Durable idempotent usage/cost metering remains Module 4.5.
 - OCR remains out of scope; scanned image-only PDFs fail explicitly and require a future approved OCR workflow.
 - Full product observability, usage/cost metering, conversation storage, retention/deletion policy, consent/follow-up compliance, and automated RAG quality evaluation remain future work.
 - Local development uses MinIO; production S3/R2 permissions, encryption, lifecycle/retention, CORS, and recovery must be deployment-tested.
 
-## 23. Exact Next Task: Module 4.4 OpenRouter Answer Generation
+## 23. Exact Next Task: Module 4.5 Usage and Cost Metering
 
-Integrate OpenRouter behind the Module 4.3 `GroundedGenerationRequest` and `validateGroundedResponse` boundaries. Keep model routing provider-neutral, validate every structured response and citation, preserve deterministic fallback on provider/schema failure, and do not add cost persistence until Module 4.5. Module 4.3 is complete with no migration or new configuration; Module 4.4 may introduce backend-only OpenRouter configuration.
+Persist validated generation usage and calculated cost through the existing `usage_logs` boundary without storing prompts, evidence, provider bodies, or customer answer content. Design idempotency around request/provider request IDs, tenant ownership, forced RLS, minimal grants, configurable versioned pricing, and safe handling for skipped/fallback/failed requests. Add a new immutable migration after `0021` only if the current schema cannot meet these requirements. Do not add conversation storage, streaming, public widget, WhatsApp, or billing enforcement in the same slice.
 
 ## 24. Copy-Ready Prompt for a New Development Chat
 
@@ -610,9 +632,9 @@ You are continuing development of the repository at D:\01 TrpleWLabs\chatbot.
 
 First read brain.md completely. Then inspect the current code, TASKS.md, and DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md. Treat current code and immutable migrations as the source of truth. Preserve all unrelated dirty-worktree changes and never expose any .env values or secrets.
 
-Current state: Modules 1, 2, 2.5, 2.6, 2.7, 2.8, all six Module 3 tasks, and Modules 4.1-4.3 are complete. Module 4.3 adds strict grounded request/response contracts, versioned prompt policies, product-card and citation formatting, stable fallback/conflict/handoff states, safe API/BFF/dashboard preparation preview, and deterministic validation without calling an LLM. No migration or new environment configuration was required.
+Current state: Modules 1, 2, 2.5, 2.6, 2.7, 2.8, all six Module 3 tasks, and Modules 4.1-4.4 are complete. Module 4.4 adds provider-neutral deterministic/OpenRouter answer generation, deterministic primary/complex routing, strict structured output and usage validation, deterministic product-card authority, conservative citation/claim validation, retry/fallback behavior, authenticated API/BFF routes, and dashboard inspection. Deterministic and real configured OpenRouter acceptance passed. No migration or usage/cost persistence was added.
 
-Implement Module 4.4: provider-neutral OpenRouter answer generation behind the Module 4.3 contracts. Validate all structured responses and citations, retain deterministic safe fallbacks, and do not implement Module 4.5 cost metering or later conversation/channel work in the same slice.
+Implement Module 4.5: durable tenant-isolated usage and cost metering from Module 4.4's validated operational metadata. Preserve provider neutrality and idempotency, version pricing inputs, keep prompts/evidence/provider bodies/customer content out of storage, and do not implement conversation/channel work in the same slice.
 
 When finished, update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md so the next chat knows exactly what changed, which commands passed, any required environment variables, known risks, and the next task. Never modify an applied migration and never run npm audit fix --force.
 ```

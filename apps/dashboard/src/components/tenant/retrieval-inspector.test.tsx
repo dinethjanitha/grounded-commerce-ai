@@ -2,12 +2,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, vi } from 'vitest';
-import { prepareGroundedResponse, searchKnowledge } from '@/lib/tenant/client';
+import { generateGroundedResponse, prepareGroundedResponse, searchKnowledge, type GroundedRespondResponse } from '@/lib/tenant/client';
 import { RetrievalInspector } from './retrieval-inspector';
 
-vi.mock('@/lib/tenant/client', () => ({ searchKnowledge: vi.fn(), prepareGroundedResponse: vi.fn() }));
+vi.mock('@/lib/tenant/client', () => ({ searchKnowledge: vi.fn(), prepareGroundedResponse: vi.fn(), generateGroundedResponse: vi.fn() }));
 function renderInspector() { const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } }); return render(<QueryClientProvider client={client}><RetrievalInspector /></QueryClientProvider>); }
 async function submit(query = 'SKU-100') { const user = userEvent.setup(); await user.type(screen.getByLabelText('Retrieval query'), query); await user.click(screen.getByRole('button', { name: 'Search' })); }
+const generatedResponse: GroundedRespondResponse = { response: { template_version: '4.3.0', state: 'supported', answer: 'The Keyboard costs 89.99 USD.', handoff: false, fallback: null, product_cards: [{ name: 'Keyboard', sku: 'SKU-100', price: '89.99', sale_price: null, currency: 'USD', availability: 'in stock', image_url: null, product_url: 'https://example.com/keyboard', category: null, source_reference: 'e1', buy_enabled: true, warnings: [] }], citations: [{ reference_id: 'e1', label: 'Keyboard', source_title: 'Keyboard', page: null }] }, generation: { status: 'completed', provider: 'openrouter', model: 'google/gemini-2.5-flash-lite', route: 'primary', routing_reason: 'ordinary_product_or_faq', provider_request_id: 'gen-safe', prompt_tokens: 20, completion_tokens: 10, total_tokens: 30, generation_latency_ms: 120, end_to_end_latency_ms: 210, attempts: 1, fallback_model_used: false, reason: null } };
 
 describe('RetrievalInspector', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -30,5 +31,24 @@ describe('RetrievalInspector', () => {
     vi.mocked(prepareGroundedResponse).mockResolvedValue({ contract: { template_version: '4.3.0', locale: 'en', channel: 'web', state: 'partially_supported', evidence_count: 1 }, preview: { template_version: '4.3.0', state: 'partially_supported', answer: 'Some verified product details are unavailable.', handoff: false, fallback: { code: 'PRODUCT_DETAILS_INCOMPLETE', message: 'Some verified product details are unavailable.', handoff: false }, product_cards: [{ name: 'Keyboard', sku: 'SKU-100', price: null, sale_price: null, currency: null, availability: null, image_url: null, product_url: null, category: null, source_reference: 'e1', buy_enabled: false, warnings: ['PRICE_MISSING', 'PRODUCT_URL_MISSING'] }], citations: [{ reference_id: 'e1', label: 'Keyboard, page 2', source_title: 'Keyboard', page: 2 }] } });
     renderInspector(); const user = userEvent.setup(); await user.type(screen.getByLabelText('Retrieval query'), 'keyboard'); await user.click(screen.getByRole('button', { name: 'Prepare' }));
     expect(await screen.findByText('Grounded contract preview')).toBeInTheDocument(); expect(screen.getByText(/PRODUCT_DETAILS_INCOMPLETE/)).toBeInTheDocument(); expect(screen.getByText(/Keyboard, page 2/)).toBeInTheDocument(); expect(screen.queryByText('Product link')).not.toBeInTheDocument();
+  });
+  it('renders completed generation metadata, approved cards and citations', async () => {
+    vi.mocked(generateGroundedResponse).mockResolvedValue(generatedResponse);
+    renderInspector(); const user = userEvent.setup(); await user.type(screen.getByLabelText('Retrieval query'), 'keyboard'); await user.click(screen.getByRole('button', { name: 'Generate answer' }));
+    expect(await screen.findByText('Validated answer')).toBeInTheDocument(); expect(screen.getByText('The Keyboard costs 89.99 USD.')).toBeInTheDocument();
+    expect(screen.getByText(/google\/gemini-2.5-flash-lite/)).toBeInTheDocument(); expect(screen.getByText('20 / 10 / 30')).toBeInTheDocument();
+    expect(screen.getByText('Approved citations')).toBeInTheDocument(); expect(screen.getByRole('link', { name: /Product link/ })).toHaveAttribute('href', 'https://example.com/keyboard');
+  });
+  it('renders provider fallback and request error states', async () => {
+    vi.mocked(generateGroundedResponse).mockResolvedValueOnce({ ...generatedResponse, response: { ...generatedResponse.response, state: 'partially_supported', answer: "I don't have enough verified information to answer that accurately. Let me connect you with our team.", citations: [], fallback: { code: 'INSUFFICIENT_EVIDENCE', message: "I don't have enough verified information to answer that accurately. Let me connect you with our team.", handoff: true }, handoff: true }, generation: { ...generatedResponse.generation, status: 'provider_error', model: null, attempts: 3, fallback_model_used: true, reason: 'PROVIDER_UNAVAILABLE' } });
+    const first = renderInspector(); const user = userEvent.setup(); await user.type(screen.getByLabelText('Retrieval query'), 'keyboard'); await user.click(screen.getByRole('button', { name: 'Generate answer' }));
+    expect(await screen.findByText('provider error')).toBeInTheDocument(); expect(screen.getByText('PROVIDER_UNAVAILABLE')).toBeInTheDocument(); expect(screen.getByText('Used')).toBeInTheDocument(); first.unmount();
+    vi.mocked(generateGroundedResponse).mockRejectedValueOnce(new Error('unavailable')); renderInspector(); await userEvent.type(screen.getByLabelText('Retrieval query'), 'keyboard'); await userEvent.click(screen.getByRole('button', { name: 'Generate answer' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Answer generation is unavailable.');
+  });
+  it('renders rejected provider output as a safe invalid-output state', async () => {
+    vi.mocked(generateGroundedResponse).mockResolvedValue({ ...generatedResponse, response: { ...generatedResponse.response, state: 'partially_supported', answer: "I don't have enough verified information to answer that accurately. Let me connect you with our team.", citations: [], fallback: { code: 'INSUFFICIENT_EVIDENCE', message: "I don't have enough verified information to answer that accurately. Let me connect you with our team.", handoff: true }, handoff: true }, generation: { ...generatedResponse.generation, status: 'invalid_output', reason: 'GENERATED_OUTPUT_REJECTED' } });
+    renderInspector(); await userEvent.type(screen.getByLabelText('Retrieval query'), 'keyboard'); await userEvent.click(screen.getByRole('button', { name: 'Generate answer' }));
+    expect(await screen.findByText('invalid output')).toBeInTheDocument(); expect(screen.getByText('GENERATED_OUTPUT_REJECTED')).toBeInTheDocument();
   });
 });

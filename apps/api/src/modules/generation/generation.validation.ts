@@ -1,0 +1,65 @@
+import {
+  SAFE_FALLBACK_MESSAGE, groundedResponseSchema, validateGroundedResponse,
+  type GroundedGenerationRequest, type GroundedResponse,
+} from '@ai-saas/shared';
+
+const urlPattern = /https?:\/\/[^\s)\]}>'"]+/gi;
+const htmlPattern = /<\/?[a-z][^>]*>|javascript:|data:text\/html/i;
+const internalPattern = /\b(chain[- ]of[- ]thought|hidden reasoning|system prompt|developer message|internal instruction)\b/i;
+const numericPattern = /(?:[$€£¥]\s*)?\d+(?:[.,]\d+)*(?:\s*%|\s*[A-Z]{3})?/g;
+const productCodePattern = /\b(?=[A-Z0-9-]{5,}\b)(?=[A-Z0-9-]*\d)[A-Z0-9]+(?:-[A-Z0-9]+)+\b/g;
+const availabilityPattern = /\b(in stock|out of stock|available|unavailable|pre-?order|back-?order|sold out)\b/gi;
+
+function normalized(value: string) { return value.toLowerCase().replace(/\s+/g, ' ').trim(); }
+
+export function safeGenerationFallback(preview: GroundedResponse): GroundedResponse {
+  if (['no_evidence', 'conflicting_evidence', 'human_handoff'].includes(preview.state)) return preview;
+  return groundedResponseSchema.parse({
+    ...preview,
+    state: 'partially_supported',
+    answer: SAFE_FALLBACK_MESSAGE,
+    citations: [],
+    fallback: { code: 'INSUFFICIENT_EVIDENCE', message: SAFE_FALLBACK_MESSAGE, handoff: true },
+    handoff: true,
+  });
+}
+
+export function finalizeGeneratedResponse(
+  output: unknown,
+  request: GroundedGenerationRequest,
+  preview: GroundedResponse,
+): GroundedResponse {
+  const parsed = validateGroundedResponse(output, request.evidence_references);
+  if (['no_evidence', 'conflicting_evidence', 'human_handoff'].includes(request.state)) throw new Error('GENERATION_NOT_ALLOWED');
+  if (parsed.state !== preview.state || parsed.handoff !== preview.handoff || JSON.stringify(parsed.fallback) !== JSON.stringify(preview.fallback)) {
+    throw new Error('DETERMINISTIC_STATE_TAMPERING');
+  }
+  if (parsed.product_cards.length > 0) throw new Error('MODEL_PRODUCT_CARDS_REJECTED');
+  if (!parsed.answer.trim() || parsed.citations.length === 0) throw new Error('CITATIONS_REQUIRED');
+  if (htmlPattern.test(parsed.answer) || internalPattern.test(parsed.answer)) throw new Error('UNSAFE_ANSWER_CONTENT');
+
+  const evidenceText = normalized([
+    ...request.evidence_blocks.map((block) => block.content),
+    ...preview.product_cards.flatMap((card) => Object.values(card).filter((value): value is string => typeof value === 'string')),
+  ].join(' '));
+  for (const url of parsed.answer.match(urlPattern) || []) {
+    const allowed = preview.product_cards.some((card) => card.product_url === url || card.image_url === url);
+    if (!allowed) throw new Error('INVENTED_URL');
+  }
+  for (const claim of parsed.answer.match(numericPattern) || []) {
+    const compact = normalized(claim).replace(/[$€£¥,%\s]/g, '');
+    if (compact && !evidenceText.replace(/[$€£¥,%\s]/g, '').includes(compact)) throw new Error('UNSUPPORTED_NUMERIC_CLAIM');
+  }
+  for (const code of parsed.answer.match(productCodePattern) || []) {
+    if (!evidenceText.includes(normalized(code))) throw new Error('UNSUPPORTED_PRODUCT_CODE');
+  }
+  for (const availability of parsed.answer.match(availabilityPattern) || []) {
+    if (!evidenceText.includes(normalized(availability))) throw new Error('UNSUPPORTED_AVAILABILITY_CLAIM');
+  }
+
+  const canonical = new Map(preview.citations.map((citation) => [citation.reference_id, citation]));
+  const ids = [...new Set(parsed.citations.map((citation) => citation.reference_id))];
+  const citations = ids.map((id) => canonical.get(id)).filter((citation): citation is NonNullable<typeof citation> => Boolean(citation));
+  if (citations.length !== ids.length) throw new Error('UNKNOWN_CITATION');
+  return groundedResponseSchema.parse({ ...parsed, product_cards: preview.product_cards, citations, fallback: preview.fallback, handoff: preview.handoff });
+}

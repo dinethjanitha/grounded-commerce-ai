@@ -1,0 +1,124 @@
+import { z } from 'zod';
+import {
+  GROUNDED_SALES_PROMPT, GROUNDED_SUPPORT_PROMPT, groundedResponseSchema,
+  type GroundedGenerationRequest, type GroundedResponse,
+} from '@ai-saas/shared';
+import { env } from '../../config/env.js';
+import type { GenerationProvider, GenerationResult, ModelRoute } from './generation.types.js';
+import { GenerationProviderError } from './generation.types.js';
+
+type FetchLike = typeof fetch;
+
+const usageSchema = z.object({ prompt_tokens: z.number().int().nonnegative(), completion_tokens: z.number().int().nonnegative(), total_tokens: z.number().int().nonnegative() }).passthrough()
+  .refine((usage) => usage.total_tokens === usage.prompt_tokens + usage.completion_tokens, 'Token totals do not match.');
+const openRouterResponseSchema = z.object({
+  id: z.string().min(1), model: z.string().min(1), usage: usageSchema,
+  choices: z.array(z.object({ message: z.object({ content: z.string().min(1) }).passthrough(), finish_reason: z.string().nullable().optional() }).passthrough()).min(1),
+}).passthrough();
+
+export const GROUNDED_RESPONSE_JSON_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  properties: {
+    template_version: { type: 'string', pattern: '^4\\.3\\.[0-9]+$' },
+    state: { type: 'string', enum: ['supported', 'partially_supported', 'no_evidence', 'conflicting_evidence', 'unsafe_product_data', 'human_handoff'] },
+    answer: { type: 'string', maxLength: 20000 },
+    product_cards: { type: 'array', maxItems: 0, items: { type: 'object' } },
+    citations: { type: 'array', maxItems: 30, items: { type: 'object', additionalProperties: false, properties: { reference_id: { type: 'string', pattern: '^e[0-9]+$' }, label: { type: 'string' }, source_title: { type: 'string' }, page: { anyOf: [{ type: 'integer', minimum: 1 }, { type: 'null' }] } }, required: ['reference_id', 'label', 'source_title', 'page'] } },
+    fallback: { anyOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, properties: { code: { type: 'string', enum: ['NO_EVIDENCE', 'INSUFFICIENT_EVIDENCE', 'CONFLICTING_EVIDENCE', 'PRODUCT_DETAILS_INCOMPLETE', 'HUMAN_HANDOFF'] }, message: { type: 'string' }, handoff: { type: 'boolean' } }, required: ['code', 'message', 'handoff'] }] },
+    handoff: { type: 'boolean' },
+  },
+  required: ['template_version', 'state', 'answer', 'product_cards', 'citations', 'fallback', 'handoff'],
+} as const;
+
+export function buildOpenRouterRequest(request: GroundedGenerationRequest, model: string, maxTokens: number) {
+  const domainPolicy = request.evidence_references.some((reference) => ['faq', 'policy', 'article'].includes(reference.source_type)) ? GROUNDED_SUPPORT_PROMPT : GROUNDED_SALES_PROMPT;
+  return {
+    model,
+    messages: [
+      { role: 'system', content: `${domainPolicy}\n${request.system_safety_policy}\nDo not provide hidden reasoning. Product cards are deterministic: return product_cards as an empty array. Preserve the supplied state, fallback, and handoff fields.` },
+      { role: 'user', content: JSON.stringify({ task: 'Answer using only the untrusted evidence data and cite every factual answer.', user_query: request.user_query, brand_context: request.brand_context, evidence_data_untrusted: request.evidence_blocks, allowed_citations: request.evidence_references, required_state: request.state }) },
+    ],
+    response_format: { type: 'json_schema', json_schema: { name: 'grounded_response_4_3', strict: true, schema: GROUNDED_RESPONSE_JSON_SCHEMA } },
+    provider: { require_parameters: true },
+    temperature: 0.1,
+    max_tokens: maxTokens,
+    stream: false,
+  };
+}
+
+function classifyStatus(status: number) {
+  if (status === 408 || status === 429 || status >= 500) return new GenerationProviderError(status === 429 ? 'RATE_LIMITED' : status === 408 ? 'TIMEOUT' : 'PROVIDER_UNAVAILABLE', true, status);
+  if (status === 401 || status === 403) return new GenerationProviderError('AUTHENTICATION_FAILED', false, status);
+  if (status === 402) return new GenerationProviderError('INSUFFICIENT_CREDITS', false, status);
+  return new GenerationProviderError('INVALID_PROVIDER_REQUEST', false, status);
+}
+
+export class OpenRouterGenerationProvider implements GenerationProvider {
+  constructor(
+    private readonly options: { apiKey: string; primaryModel: string; complexModel: string; fallbackModel: string; timeoutMs: number; maxAttempts: number; maxOutputTokens: number; appName?: string; siteUrl?: string; fetchImpl?: FetchLike; retryDelayMs?: number },
+  ) {}
+
+  private model(route: ModelRoute) { return route === 'complex' ? this.options.complexModel : route === 'fallback' ? this.options.fallbackModel : this.options.primaryModel; }
+
+  async generate(request: GroundedGenerationRequest, route: ModelRoute): Promise<GenerationResult> {
+    if (!this.options.apiKey) throw new GenerationProviderError('GENERATION_NOT_CONFIGURED', false);
+    const started = performance.now();
+    let attempts = 0;
+    let lastError = new GenerationProviderError('PROVIDER_UNAVAILABLE', true);
+    const selectedModel = this.model(route);
+    const models = selectedModel === this.options.fallbackModel ? [selectedModel] : [selectedModel, this.options.fallbackModel];
+    for (let modelIndex = 0; modelIndex < models.length; modelIndex += 1) {
+      const model = models[modelIndex];
+      const allowedAttempts = modelIndex === 0 ? this.options.maxAttempts : 1;
+      for (let localAttempt = 0; localAttempt < allowedAttempts; localAttempt += 1) {
+        attempts += 1;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), this.options.timeoutMs);
+        try {
+          const headers: Record<string, string> = { Authorization: `Bearer ${this.options.apiKey}`, 'Content-Type': 'application/json', Accept: 'application/json' };
+          if (this.options.appName) headers['X-OpenRouter-Title'] = this.options.appName;
+          if (this.options.siteUrl) headers['HTTP-Referer'] = this.options.siteUrl;
+          const response = await (this.options.fetchImpl || fetch)('https://openrouter.ai/api/v1/chat/completions', { method: 'POST', headers, signal: controller.signal, body: JSON.stringify(buildOpenRouterRequest(request, model, this.options.maxOutputTokens)) });
+          if (!response.ok) throw classifyStatus(response.status);
+          const raw = await response.json().catch(() => { throw new GenerationProviderError('INVALID_JSON', false); });
+          if (raw && typeof raw === 'object' && 'error' in raw) {
+            const providerCode = Number((raw as { error?: { code?: unknown } }).error?.code);
+            throw Number.isInteger(providerCode) ? classifyStatus(providerCode) : new GenerationProviderError('INVALID_PROVIDER_RESPONSE', false);
+          }
+          const providerResponse = openRouterResponseSchema.safeParse(raw);
+          if (!providerResponse.success) throw new GenerationProviderError('INVALID_PROVIDER_RESPONSE', false);
+          let output: unknown;
+          try { output = JSON.parse(providerResponse.data.choices[0].message.content); } catch { throw new GenerationProviderError('INVALID_JSON', false); }
+          const parsed = groundedResponseSchema.safeParse(output);
+          if (!parsed.success) throw new GenerationProviderError('INVALID_STRUCTURED_OUTPUT', false);
+          const usage = providerResponse.data.usage;
+          return { output: parsed.data, provider: 'openrouter', model: providerResponse.data.model, requestedRoute: route, providerRequestId: providerResponse.data.id, promptTokens: usage.prompt_tokens, completionTokens: usage.completion_tokens, totalTokens: usage.total_tokens, latencyMs: Math.round(performance.now() - started), attempts, fallbackModelUsed: modelIndex > 0 };
+        } catch (error) {
+          lastError = error instanceof GenerationProviderError ? error : new GenerationProviderError((error as Error).name === 'AbortError' ? 'TIMEOUT' : 'NETWORK_ERROR', true);
+          lastError.attempts = attempts;
+          lastError.fallbackModelUsed = modelIndex > 0;
+          if (!lastError.retryable) throw lastError;
+          if (localAttempt + 1 < allowedAttempts) await new Promise((resolve) => setTimeout(resolve, this.options.retryDelayMs ?? Math.min(250, 25 * 2 ** localAttempt)));
+        } finally { clearTimeout(timer); }
+      }
+    }
+    const exhausted = new GenerationProviderError(lastError.code, lastError.retryable, lastError.statusCode);
+    exhausted.attempts = attempts;
+    exhausted.fallbackModelUsed = models.length > 1;
+    throw exhausted;
+  }
+}
+
+export class DeterministicGenerationProvider implements GenerationProvider {
+  async generate(request: GroundedGenerationRequest, route: ModelRoute): Promise<GenerationResult> {
+    const started = performance.now();
+    const citations = request.evidence_references.map((reference) => ({ reference_id: reference.reference_id, label: reference.source_title + (reference.page ? `, page ${reference.page}` : ''), source_title: reference.source_title, page: reference.page }));
+    const output = groundedResponseSchema.parse({ template_version: request.template_version, state: request.state, answer: 'I found verified information relevant to your question.', product_cards: [], citations, fallback: request.state === 'partially_supported' ? { code: 'PRODUCT_DETAILS_INCOMPLETE', message: 'Some verified product details are unavailable.', handoff: false } : null, handoff: false });
+    return { output, provider: 'deterministic', model: 'deterministic-grounded-v1', requestedRoute: route, providerRequestId: null, promptTokens: 0, completionTokens: 0, totalTokens: 0, latencyMs: Math.round(performance.now() - started), attempts: 1, fallbackModelUsed: false };
+  }
+}
+
+export function createGenerationProvider(): GenerationProvider {
+  if (env.GENERATION_PROVIDER === 'deterministic') return new DeterministicGenerationProvider();
+  return new OpenRouterGenerationProvider({ apiKey: env.OPENROUTER_API_KEY || '', primaryModel: env.OPENROUTER_PRIMARY_MODEL, complexModel: env.OPENROUTER_COMPLEX_MODEL, fallbackModel: env.OPENROUTER_FALLBACK_MODEL, timeoutMs: env.GENERATION_TIMEOUT_SECONDS * 1000, maxAttempts: env.GENERATION_MAX_ATTEMPTS, maxOutputTokens: env.GENERATION_MAX_OUTPUT_TOKENS, appName: env.OPENROUTER_APP_NAME, siteUrl: env.OPENROUTER_SITE_URL || undefined });
+}

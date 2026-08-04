@@ -21,6 +21,7 @@ import { CatalogService } from '../documents/catalog.service.js';
 import { FaqService } from '../documents/faq.service.js';
 import { DocumentImportService } from '../documents/document-import.service.js';
 import { RetrievalService } from '../retrieval/retrieval.service.js';
+import { GenerationService } from '../generation/generation.service.js';
 import { z } from 'zod';
 
 export const tenantRouter = Router();
@@ -103,6 +104,16 @@ tenantRouter.post('/assistant/prepare', async (req: AuthenticatedRequest, res: R
     const prepared = await RetrievalService.prepare(req.tenantId!, { ...payload, brandName: tenant.name }, requestId);
     res.json({ contract: { template_version: prepared.request.template_version, channel: prepared.request.channel, locale: prepared.request.locale, state: prepared.request.state, evidence_count: prepared.request.evidence_references.length }, preview: prepared.preview });
   } catch (error) { sendError(res, error, 'Response preparation failed.'); }
+});
+
+tenantRouter.post('/assistant/respond', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const payload = groundedPrepareSchema.parse(req.body);
+    const requestId = String(req.header('X-Request-ID') || crypto.randomUUID());
+    res.setHeader('X-Request-ID', requestId);
+    const tenant = await TenantService.getTenant(req.tenantId!);
+    res.json(await GenerationService.respond(req.tenantId!, { ...payload, brandName: tenant.name }, requestId));
+  } catch (error) { sendError(res, error, 'Answer generation failed.'); }
 });
 
 tenantRouter.get('/knowledge', async (req: AuthenticatedRequest, res: Response) => {

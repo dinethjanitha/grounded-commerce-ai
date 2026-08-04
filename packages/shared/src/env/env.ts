@@ -46,6 +46,17 @@ export const envSchema = z.object({
   EMBEDDING_DIMENSION: z.coerce.number().int().min(1).max(8192).default(1024),
   VOYAGE_API_KEY: z.string().optional(),
 
+  GENERATION_PROVIDER: z.enum(['openrouter', 'deterministic']).default('openrouter'),
+  OPENROUTER_API_KEY: z.string().optional(),
+  OPENROUTER_PRIMARY_MODEL: z.string().min(1).default('google/gemini-2.5-flash-lite'),
+  OPENROUTER_COMPLEX_MODEL: z.string().min(1).default('google/gemini-2.5-pro'),
+  OPENROUTER_FALLBACK_MODEL: z.string().min(1).default('openai/gpt-oss-20b'),
+  OPENROUTER_APP_NAME: z.string().trim().min(1).max(100).default('Triple W Labs AI SaaS'),
+  OPENROUTER_SITE_URL: z.string().url().optional().or(z.literal('')),
+  GENERATION_TIMEOUT_SECONDS: z.coerce.number().int().min(1).max(120).default(30),
+  GENERATION_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(5).default(3),
+  GENERATION_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(100).max(4000).default(1200),
+
   // Redis Config
   REDIS_HOST: z.string().min(1),
   REDIS_PORT: portSchema,
@@ -94,6 +105,9 @@ export const envSchema = z.object({
   }
   if (value.NODE_ENV === 'production' && value.EMBEDDING_PROVIDER === 'voyage' && !value.VOYAGE_API_KEY) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['VOYAGE_API_KEY'], message: 'VOYAGE_API_KEY is required for Voyage embeddings in production' });
+  }
+  if (value.NODE_ENV === 'production' && value.GENERATION_PROVIDER === 'openrouter' && !value.OPENROUTER_API_KEY) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['OPENROUTER_API_KEY'], message: 'OPENROUTER_API_KEY is required for OpenRouter generation in production' });
   }
 });
 
