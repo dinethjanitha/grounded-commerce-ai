@@ -1,4 +1,4 @@
-import { Activity, Bot, Check, Clock3, DollarSign, MessageCircle, MoreHorizontal, ShieldCheck, UserRoundPlus, UsersRound } from 'lucide-react';
+import { Activity, Bot, Check, Clock3, MessageCircle, MoreHorizontal, ShieldCheck, UserRoundPlus, UsersRound } from 'lucide-react';
 import { ChannelBreakdown, ConversationChart } from '@/components/dashboard/analytics-charts';
 import { StatCard } from '@/components/dashboard/stat-card';
 import { PageHeader } from '@/components/layout/page-header';
@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { getAuthProfile } from '@/lib/auth/cookies';
+import { TenantUsageStatCard, TenantUsageWorkspace } from '@/components/tenant/usage-workspace';
 
 const recentConversations = [
   { customer: 'Maya Perera', initials: 'MP', channel: 'Web chat', topic: 'Product availability', status: 'AI resolved', time: '2 min ago' },
@@ -44,7 +45,7 @@ export default async function DashboardPage() {
           <StatCard title="Conversations today" value="1,248" change="+18.2%" trend="up" icon={MessageCircle} description="from yesterday" />
           <StatCard title="AI resolution rate" value="87.4%" change="+4.1%" trend="up" icon={Bot} description="this week" />
           <StatCard title="Active team members" value="12" change="9 online" trend="neutral" icon={UsersRound} description="right now" />
-          <StatCard title="AI usage cost" value="$42.18" change="68%" trend="neutral" icon={DollarSign} description="of monthly budget" />
+          <TenantUsageStatCard />
         </div>
       </section>
 
@@ -116,6 +117,8 @@ export default async function DashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      <TenantUsageWorkspace canManage={profile?.user.role === 'owner' || profile?.user.role === 'admin'} />
 
       <div className="flex items-center justify-between border-t pt-4 text-[0.6875rem] text-muted-foreground"><p>Updated just now</p><p className="inline-flex items-center gap-1.5"><Activity className="size-3.5 text-success" aria-hidden="true" /> Live data connection</p></div>
     </div>

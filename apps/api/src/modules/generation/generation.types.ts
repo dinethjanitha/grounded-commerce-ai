@@ -3,6 +3,21 @@ import type { GroundedGenerationRequest, GroundedResponse } from '@ai-saas/share
 export type ModelRoute = 'primary' | 'complex' | 'fallback';
 export type GenerationStatus = 'completed' | 'skipped' | 'fallback' | 'invalid_output' | 'provider_error';
 
+export interface ProviderAttempt {
+  attemptNumber: number;
+  provider: string;
+  model: string | null;
+  providerRequestId: string | null;
+  status: GenerationStatus;
+  failureCode: string | null;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  totalTokens: number | null;
+  providerCost: string | null;
+  latencyMs: number;
+  fallbackModelUsed: boolean;
+}
+
 export interface GenerationResult {
   output: GroundedResponse;
   provider: string;
@@ -15,6 +30,8 @@ export interface GenerationResult {
   latencyMs: number;
   attempts: number;
   fallbackModelUsed: boolean;
+  providerCost: string | null;
+  attemptRecords: ProviderAttempt[];
 }
 
 export interface GenerationProvider {
@@ -24,6 +41,7 @@ export interface GenerationProvider {
 export class GenerationProviderError extends Error {
   attempts = 0;
   fallbackModelUsed = false;
+  attemptRecords: ProviderAttempt[] = [];
 
   constructor(
     public readonly code: string,

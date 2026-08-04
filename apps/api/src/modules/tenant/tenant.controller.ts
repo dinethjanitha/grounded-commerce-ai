@@ -22,6 +22,7 @@ import { FaqService } from '../documents/faq.service.js';
 import { DocumentImportService } from '../documents/document-import.service.js';
 import { RetrievalService } from '../retrieval/retrieval.service.js';
 import { GenerationService } from '../generation/generation.service.js';
+import { UsageService } from '../usage/usage.service.js';
 import { z } from 'zod';
 
 export const tenantRouter = Router();
@@ -86,6 +87,17 @@ const groundedPrepareSchema = z.object({
   locale: z.string().regex(/^[A-Za-z]{2}(?:-[A-Za-z]{2})?$/).default('en'),
 }).strict();
 
+const groundedRespondSchema = groundedPrepareSchema.extend({
+  operation_id: z.string().uuid(),
+}).strict();
+const usageRangeSchema = z.object({
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+}).strict();
+const usageBudgetSchema = z.object({
+  budget_usd: z.string().regex(/^\d+(?:\.\d{1,2})?$/).nullable(),
+}).strict();
+
 tenantRouter.post('/retrieval/search', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const payload = retrievalSearchSchema.parse(req.body);
@@ -108,12 +120,33 @@ tenantRouter.post('/assistant/prepare', async (req: AuthenticatedRequest, res: R
 
 tenantRouter.post('/assistant/respond', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const payload = groundedPrepareSchema.parse(req.body);
+    const payload = groundedRespondSchema.parse(req.body);
     const requestId = String(req.header('X-Request-ID') || crypto.randomUUID());
     res.setHeader('X-Request-ID', requestId);
     const tenant = await TenantService.getTenant(req.tenantId!);
-    res.json(await GenerationService.respond(req.tenantId!, { ...payload, brandName: tenant.name }, requestId));
+    res.json(await GenerationService.respond(req.tenantId!, { query: payload.query, channel: payload.channel, locale: payload.locale, brandName: tenant.name }, requestId, payload.operation_id));
   } catch (error) { sendError(res, error, 'Answer generation failed.'); }
+});
+
+tenantRouter.get('/usage/summary', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const range = usageRangeSchema.parse(req.query);
+    const to = range.to || new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const from = range.from || new Date(to.getTime() - 30 * 24 * 60 * 60 * 1000);
+    if (from >= to || to.getTime() - from.getTime() > 366 * 24 * 60 * 60 * 1000) throw new Error('Usage date range is invalid.');
+    res.json(await UsageService.tenantSummary(req.tenantId!, from, to));
+  } catch (error) { sendError(res, error, 'Usage summary could not be loaded.'); }
+});
+
+tenantRouter.patch('/usage/budget', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { budget_usd } = usageBudgetSchema.parse(req.body);
+    const tenant = await TenantService.getTenant(req.tenantId!);
+    const settings = { ...(tenant.settings || {}) } as Record<string, unknown>;
+    if (budget_usd === null) delete settings.ai_budget_usd; else settings.ai_budget_usd = budget_usd;
+    const updated = await TenantService.updateTenant(req.tenantId!, { settings }, auditContext(req));
+    res.json({ budget_usd: (updated.settings as Record<string, unknown>).ai_budget_usd || null });
+  } catch (error) { sendError(res, error, 'Usage budget could not be updated.'); }
 });
 
 tenantRouter.get('/knowledge', async (req: AuthenticatedRequest, res: Response) => {

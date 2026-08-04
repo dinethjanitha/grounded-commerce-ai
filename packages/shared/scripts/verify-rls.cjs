@@ -169,6 +169,20 @@ async function verifyRls() {
     if (!retrievalAcl[0]?.can_select || !retrievalAcl[0]?.can_insert || !retrievalAcl[0]?.can_update || !retrievalAcl[0]?.can_delete) {
       throw new Error('Retrieval lexical index ACL is incomplete.');
     }
+    const usageAcl = await appSql`
+      SELECT table_name,
+        has_table_privilege(current_user, table_name, 'SELECT') AS can_select,
+        has_table_privilege(current_user, table_name, 'INSERT') AS can_insert,
+        has_table_privilege(current_user, table_name, 'UPDATE') AS can_update,
+        has_table_privilege(current_user, table_name, 'DELETE') AS can_delete
+      FROM (VALUES ('usage_logs'), ('usage_request_ledger')) AS tables(table_name)
+    `;
+    const historyAcl = usageAcl.find((table) => table.table_name === 'usage_logs');
+    const ledgerAcl = usageAcl.find((table) => table.table_name === 'usage_request_ledger');
+    if (!historyAcl?.can_select || !historyAcl?.can_insert || historyAcl?.can_update || historyAcl?.can_delete
+      || !ledgerAcl?.can_select || !ledgerAcl?.can_insert || !ledgerAcl?.can_update || ledgerAcl?.can_delete) {
+      throw new Error('Usage metering ACL is not least-privilege compliant.');
+    }
     const retrievalForeignKeys = await adminSql`
       SELECT conname FROM pg_constraint WHERE contype='f' AND conname IN
         ('lexical_chunk_tenant_item_fkey','lexical_chunk_tenant_version_fkey')
@@ -246,6 +260,29 @@ async function verifyRls() {
     if (tenantARows.length !== 1 || tenantARows[0].tenant_id !== tenantA.id) {
       throw new Error('Tenant A could read rows belonging to another tenant.');
     }
+
+    const [usageLedger] = await withTenant(appSql, tenantA.id, (tx) => tx`
+      INSERT INTO usage_request_ledger
+        (tenant_id, operation_id, operation_type, quota_month)
+      VALUES (${tenantA.id}, ${crypto.randomUUID()}, 'assistant_response', DATE_TRUNC('month', CURRENT_DATE)::DATE)
+      RETURNING id
+    `);
+    const [usageRow] = await withTenant(appSql, tenantA.id, (tx) => tx`
+      INSERT INTO usage_logs
+        (tenant_id, request_ledger_id, attempt_number, operation_type, provider, model,
+         status, prompt_tokens, completion_tokens, total_tokens, provider_cost_usd,
+         cost_calculation_status, pricing_currency, latency_ms)
+      VALUES (${tenantA.id}, ${usageLedger.id}, 1, 'assistant_response', 'deterministic',
+        'deterministic-grounded-v1', 'completed', 0, 0, 0, 0, 'not_applicable', 'USD', 1)
+      RETURNING id
+    `);
+    const hiddenUsage = await withTenant(appSql, tenantB.id, (tx) => tx`SELECT id FROM usage_logs WHERE id = ${usageRow.id}`);
+    if (hiddenUsage.length !== 0) throw new Error('Tenant usage history leaked across tenant RLS.');
+    let appendOnlyRejected = false;
+    try {
+      await withTenant(appSql, tenantA.id, (tx) => tx`UPDATE usage_logs SET latency_ms = 2 WHERE id = ${usageRow.id}`);
+    } catch (error) { appendOnlyRejected = error.code === '42501' || error.code === '55000'; }
+    if (!appendOnlyRejected) throw new Error('Usage history update was not rejected.');
 
     const tenantRegistryRows = await withTenant(appSql, tenantA.id, (tx) =>
       tx`SELECT id, domain FROM tenants`

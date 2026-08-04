@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
-> Last repository audit: 2026-08-03
-> Current delivery point: Module 3 and Modules 4.1-4.4 are complete; usage and cost metering can begin as Module 4.5.
+> Last repository audit: 2026-08-04
+> Current delivery point: Modules 1-4 are complete; Module 5 embeddable web widget can begin.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File
@@ -73,14 +73,14 @@ Product principles:
 - **Module 4.2** - provider-neutral bounded Voyage/deterministic cross-encoder reranking, exact-code protection, safe fallback, Top-3 evidence contracts, sanitized telemetry, route strategy, dashboard modes, and live quality/fallback acceptance.
 - **Module 4.3** - strict grounded generation/response contracts, versioned sales/support prompt policies, product cards, citations, explicit fallback/conflict/handoff states, authenticated safe preparation preview, and deterministic contract validation without an LLM call.
 - **Module 4.4** - provider-neutral deterministic/OpenRouter generation, tiered deterministic routing, strict structured output and usage validation, deterministic product-data finalization, safe retries/model fallback, authenticated respond API/BFF, and dashboard generation inspection.
+- **Module 4.5** - durable tenant-isolated logical request, quota, budget, attempt-level token/provider-cost metering, reporting APIs/BFF, tenant usage dashboard, and restricted platform cost breakdown.
 
 ### In Progress / Not Started
 
-- **Module 4** — high-accuracy retrieval/answer engine, grounded sales output, cost metering.
 - **Module 5** — embeddable web widget.
 - **Module 6** — Meta WhatsApp Cloud API.
 - **Module 7** — conversations, lead capture, human takeover, and agent workspace.
-- **Module 8** — foundation and current feature screens exist, but simulator, leads/history, widget customization, and usage/profit views remain.
+- **Module 8** — foundation, current feature screens, and Module 4.5 usage/provider-cost views exist; simulator, leads/history, widget customization, and real profit reporting remain.
 
 Do not interpret the early dashboard work as completion of all Module 8 product features.
 
@@ -226,6 +226,8 @@ Current migration sequence:
 0019_embedding_generation_reconciliation.sql
 0020_embedding_job_reconciliation_idempotency.sql
 0021_tenant_retrieval_lexical_index.sql
+0022_tenant_usage_metering.sql
+0023_usage_cascade_trigger_hardening.sql
 ```
 
 Rules for every schema change:
@@ -409,6 +411,15 @@ Never mix vectors from different embedding models or dimensions in one active Qd
 
 Voyage requires backend-only `VOYAGE_API_KEY`; never place it in `NEXT_PUBLIC_*`, API responses, logs, or Qdrant payloads. Module 4.4 adds backend-only `OPENROUTER_API_KEY`; it must never enter browser bundles, API responses, logs, or stored prompts/provider bodies.
 
+### Usage and Provider Cost Metering
+
+- A required caller-generated UUID `operation_id`, not optional/regenerated `X-Request-ID`, is the logical assistant idempotency key. Provider request IDs add a second uniqueness boundary.
+- `usage_request_ledger` is durably reserved before retrieval/provider work. Every accepted logical assistant request consumes one monthly quota unit, including skipped, deterministic, invalid-output, fallback, and provider-error outcomes; the same operation never consumes twice.
+- The effective monthly limit is the lower of tenant `monthly_message_quota` and plan `monthly_messages`. Optional `settings.ai_budget_usd` is owner/admin controlled and uses a conservative known-model reservation under the tenant lock to protect concurrent budget checks.
+- `usage_logs` is append-only attempt history. It stores tenant/operation/provider/model/status/request identifiers, token counts, latency, failures/fallback, cost status, and pricing snapshot only. It never stores prompts, queries, evidence, answers, vectors, provider bodies, credentials, revenue, invoices, markup, or customer prices.
+- Validated OpenRouter-reported cost is `actual`. Otherwise known models use exact `NUMERIC(20,12)` estimates from OpenRouter pricing snapshot `openrouter-2026-08-04-v1`, effective 2026-08-04. Unknown pricing is `unavailable`, never zero; deterministic/skipped work is explicitly `not_applicable`.
+- Current Voyage embedding/rerank responses do not expose reliable usage through the service boundary, so no Voyage tokens or costs are invented or persisted.
+
 ## 15. API and BFF Conventions
 
 - Core API prefix is `/api/v1`.
@@ -588,6 +599,8 @@ Start with the narrowest relevant command, then run the cumulative gate when the
 | Module 4.3 focused gate | `npm.cmd run verify:module4.3` | shared/API contract build and deterministic validation |
 | Generation acceptance | `npm.cmd run module4:generation-live` | deterministic always; real OpenRouter only with backend key and verified model IDs |
 | Module 4.4 focused gate | `npm.cmd run verify:module4.4` | shared/API/dashboard plus deterministic and configured real generation acceptance |
+| Usage live acceptance | `npm.cmd run module4:usage-live` | PostgreSQL; deterministic fixtures, no provider key |
+| Module 4.5 cumulative | `npm.cmd run verify:module4.5` | migrations/RLS/ACL, Module 4.4 regressions, dashboard, usage acceptance |
 
 Also run `git diff --check` before handoff. Do not claim a live gate passed unless it ran successfully in the current implementation state or the task tracker explicitly records prior acceptance.
 
@@ -616,14 +629,16 @@ Also run `git diff --check` before handoff. Do not claim a live gate passed unle
 - Module 4.1 retrieval is implemented, but its fixture remains intentionally small; broader tenant-domain evaluation is still required before release.
 - Module 4.2 real Voyage acceptance passed with `rerank-2.5-lite`; provider quota/billing behavior and production-scale quality remain deployment risks. The normal pipeline uses safe hybrid fallback for provider failures.
 - Module 4.4 real OpenRouter structured generation passed with the configured provider, but production-scale quality, latency, quota, regional availability, model/provider drift, and billing behavior remain deployment risks. Conservative validation can intentionally fall back on legitimate phrasing that introduces unsupported numbers, availability terms, URLs, or product codes.
-- Usage metadata is captured in responses but is not persisted and no cost is calculated. Durable idempotent usage/cost metering remains Module 4.5.
+- One final real-provider regression returned transient invalid JSON after two earlier passes; an immediate retry passed. The application safely classifies and meters such output as `invalid_output`, but provider structured-output consistency remains an operational risk.
+- OpenRouter estimates depend on the checked-in versioned pricing snapshot when a validated actual provider cost is absent. Provider price changes require a new pricing version; unknown models remain unavailable. Budget reservations are deliberately conservative and may reject a request whose eventual actual cost would have fit.
+- The durable ledger makes an interrupted post-provider write observable and prevents an unsafe duplicate operation, but exact token/cost recovery still depends on the provider returning retrievable usage for that request ID.
 - OCR remains out of scope; scanned image-only PDFs fail explicitly and require a future approved OCR workflow.
 - Full product observability, usage/cost metering, conversation storage, retention/deletion policy, consent/follow-up compliance, and automated RAG quality evaluation remain future work.
 - Local development uses MinIO; production S3/R2 permissions, encryption, lifecycle/retention, CORS, and recovery must be deployment-tested.
 
-## 23. Exact Next Task: Module 4.5 Usage and Cost Metering
+## 23. Exact Next Task: Module 5 Embeddable Web Widget
 
-Persist validated generation usage and calculated cost through the existing `usage_logs` boundary without storing prompts, evidence, provider bodies, or customer answer content. Design idempotency around request/provider request IDs, tenant ownership, forced RLS, minimal grants, configurable versioned pricing, and safe handling for skipped/fallback/failed requests. Add a new immutable migration after `0021` only if the current schema cannot meet these requirements. Do not add conversation storage, streaming, public widget, WhatsApp, or billing enforcement in the same slice.
+Build the smallest complete public web-widget slice against the existing grounded assistant API. Preserve tenant isolation, browser-safe public configuration, CSP/origin controls, Shadow DOM style isolation, accessibility, bounded bundle size, and the Module 4 quota/budget/idempotency contract. Do not add conversations, WhatsApp, lead automation, Stripe, invoices, or customer billing unless the Module 5 task explicitly requires them.
 
 ## 24. Copy-Ready Prompt for a New Development Chat
 
@@ -632,9 +647,9 @@ You are continuing development of the repository at D:\01 TrpleWLabs\chatbot.
 
 First read brain.md completely. Then inspect the current code, TASKS.md, and DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md. Treat current code and immutable migrations as the source of truth. Preserve all unrelated dirty-worktree changes and never expose any .env values or secrets.
 
-Current state: Modules 1, 2, 2.5, 2.6, 2.7, 2.8, all six Module 3 tasks, and Modules 4.1-4.4 are complete. Module 4.4 adds provider-neutral deterministic/OpenRouter answer generation, deterministic primary/complex routing, strict structured output and usage validation, deterministic product-card authority, conservative citation/claim validation, retry/fallback behavior, authenticated API/BFF routes, and dashboard inspection. Deterministic and real configured OpenRouter acceptance passed. No migration or usage/cost persistence was added.
+Current state: Modules 1-4 are complete. Module 4.5 adds durable logical request reservations, concurrent monthly quota/budget enforcement, append-only attempt-level tokens and provider cost, exact versioned pricing snapshots, authenticated tenant/platform reports and BFF routes, and tenant/platform usage dashboards. `npm.cmd run verify:module4.5` passed, including real configured OpenRouter generation and deterministic usage acceptance.
 
-Implement Module 4.5: durable tenant-isolated usage and cost metering from Module 4.4's validated operational metadata. Preserve provider neutrality and idempotency, version pricing inputs, keep prompts/evidence/provider bodies/customer content out of storage, and do not implement conversation/channel work in the same slice.
+Implement Module 5: the embeddable web widget. Preserve the existing grounded generation, `operation_id`, quota/budget, tenant isolation, and browser security contracts. Do not expand into conversations, WhatsApp, follow-up automation, Stripe, invoices, or customer billing in the same slice.
 
 When finished, update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md so the next chat knows exactly what changed, which commands passed, any required environment variables, known risks, and the next task. Never modify an applied migration and never run npm audit fix --force.
 ```

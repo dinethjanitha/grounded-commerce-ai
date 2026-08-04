@@ -18,6 +18,8 @@ export interface PlatformTenantSummary {
   created_at: string;
   updated_at: string;
 }
+export interface PlatformUsageSummary { from: string; to: string; breakdown: Array<{ tenant_id: string; tenant_name: string; usage_day: string; operation_type: string; provider: string; model: string | null; status: string; request_count: number | string; failure_count: number | string; fallback_count: number | string; prompt_tokens: number | string; completion_tokens: number | string; total_tokens: number | string; provider_cost_usd: string; average_latency_ms: string }> }
+export async function getPlatformUsageSummary(from?: string, to?: string, tenant_id?: string) { return (await dashboardApi.get<PlatformUsageSummary>('/platform/usage/summary', { params: { from, to, tenant_id } })).data; }
 
 export interface PlatformTenantDetail extends PlatformTenantSummary {
   monthly_message_quota: number | string;

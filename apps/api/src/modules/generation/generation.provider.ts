@@ -4,12 +4,13 @@ import {
   type GroundedGenerationRequest, type GroundedResponse,
 } from '@ai-saas/shared';
 import { env } from '../../config/env.js';
-import type { GenerationProvider, GenerationResult, ModelRoute } from './generation.types.js';
+import type { GenerationProvider, GenerationResult, ModelRoute, ProviderAttempt } from './generation.types.js';
 import { GenerationProviderError } from './generation.types.js';
 
 type FetchLike = typeof fetch;
 
-const usageSchema = z.object({ prompt_tokens: z.number().int().nonnegative(), completion_tokens: z.number().int().nonnegative(), total_tokens: z.number().int().nonnegative() }).passthrough()
+const providerCostSchema = z.union([z.number().finite().nonnegative().transform(String), z.string().regex(/^\d+(?:\.\d+)?$/)]).optional();
+const usageSchema = z.object({ prompt_tokens: z.number().int().nonnegative(), completion_tokens: z.number().int().nonnegative(), total_tokens: z.number().int().nonnegative(), cost: providerCostSchema }).passthrough()
   .refine((usage) => usage.total_tokens === usage.prompt_tokens + usage.completion_tokens, 'Token totals do not match.');
 const openRouterResponseSchema = z.object({
   id: z.string().min(1), model: z.string().min(1), usage: usageSchema,
@@ -64,6 +65,7 @@ export class OpenRouterGenerationProvider implements GenerationProvider {
     if (!this.options.apiKey) throw new GenerationProviderError('GENERATION_NOT_CONFIGURED', false);
     const started = performance.now();
     let attempts = 0;
+    const attemptRecords: ProviderAttempt[] = [];
     let lastError = new GenerationProviderError('PROVIDER_UNAVAILABLE', true);
     const selectedModel = this.model(route);
     const models = selectedModel === this.options.fallbackModel ? [selectedModel] : [selectedModel, this.options.fallbackModel];
@@ -72,6 +74,8 @@ export class OpenRouterGenerationProvider implements GenerationProvider {
       const allowedAttempts = modelIndex === 0 ? this.options.maxAttempts : 1;
       for (let localAttempt = 0; localAttempt < allowedAttempts; localAttempt += 1) {
         attempts += 1;
+        const attemptStarted = performance.now();
+        let validatedUsage: { providerRequestId: string; model: string; promptTokens: number; completionTokens: number; totalTokens: number; providerCost: string | null } | null = null;
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), this.options.timeoutMs);
         try {
@@ -87,16 +91,29 @@ export class OpenRouterGenerationProvider implements GenerationProvider {
           }
           const providerResponse = openRouterResponseSchema.safeParse(raw);
           if (!providerResponse.success) throw new GenerationProviderError('INVALID_PROVIDER_RESPONSE', false);
+          validatedUsage = { providerRequestId: providerResponse.data.id, model: providerResponse.data.model,
+            promptTokens: providerResponse.data.usage.prompt_tokens, completionTokens: providerResponse.data.usage.completion_tokens,
+            totalTokens: providerResponse.data.usage.total_tokens, providerCost: providerResponse.data.usage.cost || null };
           let output: unknown;
           try { output = JSON.parse(providerResponse.data.choices[0].message.content); } catch { throw new GenerationProviderError('INVALID_JSON', false); }
           const parsed = groundedResponseSchema.safeParse(output);
           if (!parsed.success) throw new GenerationProviderError('INVALID_STRUCTURED_OUTPUT', false);
           const usage = providerResponse.data.usage;
-          return { output: parsed.data, provider: 'openrouter', model: providerResponse.data.model, requestedRoute: route, providerRequestId: providerResponse.data.id, promptTokens: usage.prompt_tokens, completionTokens: usage.completion_tokens, totalTokens: usage.total_tokens, latencyMs: Math.round(performance.now() - started), attempts, fallbackModelUsed: modelIndex > 0 };
+          attemptRecords.push({ attemptNumber: attempts, provider: 'openrouter', model: providerResponse.data.model,
+            providerRequestId: providerResponse.data.id, status: modelIndex > 0 ? 'fallback' : 'completed', failureCode: null,
+            promptTokens: usage.prompt_tokens, completionTokens: usage.completion_tokens, totalTokens: usage.total_tokens,
+            providerCost: usage.cost || null, latencyMs: Math.round(performance.now() - attemptStarted), fallbackModelUsed: modelIndex > 0 });
+          return { output: parsed.data, provider: 'openrouter', model: providerResponse.data.model, requestedRoute: route, providerRequestId: providerResponse.data.id, promptTokens: usage.prompt_tokens, completionTokens: usage.completion_tokens, totalTokens: usage.total_tokens, latencyMs: Math.round(performance.now() - started), attempts, fallbackModelUsed: modelIndex > 0, providerCost: usage.cost || null, attemptRecords };
         } catch (error) {
           lastError = error instanceof GenerationProviderError ? error : new GenerationProviderError((error as Error).name === 'AbortError' ? 'TIMEOUT' : 'NETWORK_ERROR', true);
           lastError.attempts = attempts;
           lastError.fallbackModelUsed = modelIndex > 0;
+          attemptRecords.push({ attemptNumber: attempts, provider: 'openrouter', model: validatedUsage?.model || model,
+            providerRequestId: validatedUsage?.providerRequestId || null, status: lastError.code === 'INVALID_JSON' || lastError.code === 'INVALID_STRUCTURED_OUTPUT' ? 'invalid_output' : 'provider_error', failureCode: lastError.code,
+            promptTokens: validatedUsage?.promptTokens ?? null, completionTokens: validatedUsage?.completionTokens ?? null,
+            totalTokens: validatedUsage?.totalTokens ?? null, providerCost: validatedUsage?.providerCost || null,
+            latencyMs: Math.round(performance.now() - attemptStarted), fallbackModelUsed: modelIndex > 0 });
+          lastError.attemptRecords = [...attemptRecords];
           if (!lastError.retryable) throw lastError;
           if (localAttempt + 1 < allowedAttempts) await new Promise((resolve) => setTimeout(resolve, this.options.retryDelayMs ?? Math.min(250, 25 * 2 ** localAttempt)));
         } finally { clearTimeout(timer); }
@@ -105,6 +122,7 @@ export class OpenRouterGenerationProvider implements GenerationProvider {
     const exhausted = new GenerationProviderError(lastError.code, lastError.retryable, lastError.statusCode);
     exhausted.attempts = attempts;
     exhausted.fallbackModelUsed = models.length > 1;
+    exhausted.attemptRecords = attemptRecords;
     throw exhausted;
   }
 }
@@ -114,7 +132,11 @@ export class DeterministicGenerationProvider implements GenerationProvider {
     const started = performance.now();
     const citations = request.evidence_references.map((reference) => ({ reference_id: reference.reference_id, label: reference.source_title + (reference.page ? `, page ${reference.page}` : ''), source_title: reference.source_title, page: reference.page }));
     const output = groundedResponseSchema.parse({ template_version: request.template_version, state: request.state, answer: 'I found verified information relevant to your question.', product_cards: [], citations, fallback: request.state === 'partially_supported' ? { code: 'PRODUCT_DETAILS_INCOMPLETE', message: 'Some verified product details are unavailable.', handoff: false } : null, handoff: false });
-    return { output, provider: 'deterministic', model: 'deterministic-grounded-v1', requestedRoute: route, providerRequestId: null, promptTokens: 0, completionTokens: 0, totalTokens: 0, latencyMs: Math.round(performance.now() - started), attempts: 1, fallbackModelUsed: false };
+    const latencyMs = Math.round(performance.now() - started);
+    return { output, provider: 'deterministic', model: 'deterministic-grounded-v1', requestedRoute: route, providerRequestId: null, promptTokens: 0, completionTokens: 0, totalTokens: 0, latencyMs, attempts: 1, fallbackModelUsed: false, providerCost: null,
+      attemptRecords: [{ attemptNumber: 1, provider: 'deterministic', model: 'deterministic-grounded-v1', providerRequestId: null,
+        status: 'completed', failureCode: null, promptTokens: 0, completionTokens: 0, totalTokens: 0, providerCost: null,
+        latencyMs, fallbackModelUsed: false }] };
   }
 }
 

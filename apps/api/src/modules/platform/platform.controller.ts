@@ -10,6 +10,7 @@ import {
 import { authenticatePlatformAdmin, PlatformRequest, requirePlatformRole } from '../../middleware/platform-auth.middleware.js';
 import { platformAuthRateLimiter } from '../../middleware/rate-limiter.middleware.js';
 import { PlatformService } from './platform.service.js';
+import { z } from 'zod';
 
 export const platformRouter = Router();
 function fail(res: Response, error: unknown, status = 400) { res.status(status).json({ error: (error as Error).message || 'Platform operation failed.' }); }
@@ -83,6 +84,18 @@ platformRouter.get('/audit-logs', requirePlatformRole('superadmin', 'admin', 'su
     const query = platformAuditQuerySchema.parse(req.query);
     if (req.platformAdmin!.role === 'support' && !query.tenant_id) return fail(res, new Error('Support access requires a tenant filter.'), 403);
     res.json(await PlatformService.listAuditLogs(req.platformAdmin!.platformAdminId, query));
+  } catch (error) { fail(res, error); }
+});
+const platformUsageQuerySchema = z.object({
+  from: z.coerce.date().optional(), to: z.coerce.date().optional(), tenant_id: z.string().uuid().optional(),
+}).strict();
+platformRouter.get('/usage/summary', requirePlatformRole('superadmin', 'admin'), async (req: PlatformRequest, res: Response) => {
+  try {
+    const query = platformUsageQuerySchema.parse(req.query);
+    const to = query.to || new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const from = query.from || new Date(to.getTime() - 30 * 24 * 60 * 60 * 1000);
+    if (from >= to || to.getTime() - from.getTime() > 366 * 24 * 60 * 60 * 1000) return fail(res, new Error('Usage date range is invalid.'));
+    res.json(await PlatformService.usageBreakdown(req.platformAdmin!.platformAdminId, from, to, query.tenant_id));
   } catch (error) { fail(res, error); }
 });
 

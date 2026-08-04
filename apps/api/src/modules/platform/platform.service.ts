@@ -730,4 +730,11 @@ export class PlatformService {
     `);
     return { audit_logs: rows, page: query.page, limit: query.limit, total: Number(rows[0]?.total_count || 0) };
   }
+
+  static async usageBreakdown(adminId: string, from: Date, to: Date, tenantId?: string) {
+    const rows: any[] = await this.platformQuery(adminId, (sql) => sql`
+      SELECT * FROM platform_usage_breakdown(${from}, ${to}, ${tenantId || null})
+    `);
+    return { from: from.toISOString(), to: to.toISOString(), breakdown: rows };
+  }
 }

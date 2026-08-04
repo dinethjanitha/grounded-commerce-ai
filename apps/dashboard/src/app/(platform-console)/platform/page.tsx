@@ -2,6 +2,7 @@ import { KeyRound, ShieldCheck, UserRoundCheck } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { PageHeader } from '@/components/layout/page-header';
 import { getPlatformProfile } from '@/lib/platform/cookies';
+import { PlatformUsageWorkspace } from '@/components/platform/platform-usage-workspace';
 
 export const metadata = { title: 'Platform control plane' };
 
@@ -25,6 +26,7 @@ export default async function PlatformOverviewPage() {
           <div><dt className="text-muted-foreground">Administrator ID</dt><dd className="mt-1 break-all font-mono text-[0.6875rem]">{profile?.admin.id}</dd></div>
         </dl>
       </section>
+      {profile?.admin.role !== 'support' && <PlatformUsageWorkspace />}
     </div>
   );
 }
