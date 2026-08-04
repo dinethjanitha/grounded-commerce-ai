@@ -79,6 +79,12 @@ const retrievalSearchSchema = z.object({
   strategy: z.enum(['hybrid', 'reranked']).default('hybrid'),
 }).strict();
 
+const groundedPrepareSchema = z.object({
+  query: z.string().trim().min(1).max(2000),
+  channel: z.enum(['web', 'whatsapp']).default('web'),
+  locale: z.string().regex(/^[A-Za-z]{2}(?:-[A-Za-z]{2})?$/).default('en'),
+}).strict();
+
 tenantRouter.post('/retrieval/search', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const payload = retrievalSearchSchema.parse(req.body);
@@ -86,6 +92,17 @@ tenantRouter.post('/retrieval/search', async (req: AuthenticatedRequest, res: Re
     res.setHeader('X-Request-ID', requestId);
     res.json(await RetrievalService.search(req.tenantId!, payload, requestId));
   } catch (error) { sendError(res, error, 'Retrieval search failed.'); }
+});
+
+tenantRouter.post('/assistant/prepare', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const payload = groundedPrepareSchema.parse(req.body);
+    const requestId = String(req.header('X-Request-ID') || crypto.randomUUID());
+    res.setHeader('X-Request-ID', requestId);
+    const tenant = await TenantService.getTenant(req.tenantId!);
+    const prepared = await RetrievalService.prepare(req.tenantId!, { ...payload, brandName: tenant.name }, requestId);
+    res.json({ contract: { template_version: prepared.request.template_version, channel: prepared.request.channel, locale: prepared.request.locale, state: prepared.request.state, evidence_count: prepared.request.evidence_references.length }, preview: prepared.preview });
+  } catch (error) { sendError(res, error, 'Response preparation failed.'); }
 });
 
 tenantRouter.get('/knowledge', async (req: AuthenticatedRequest, res: Response) => {

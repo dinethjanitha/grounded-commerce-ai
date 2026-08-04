@@ -2,10 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, vi } from 'vitest';
-import { searchKnowledge } from '@/lib/tenant/client';
+import { prepareGroundedResponse, searchKnowledge } from '@/lib/tenant/client';
 import { RetrievalInspector } from './retrieval-inspector';
 
-vi.mock('@/lib/tenant/client', () => ({ searchKnowledge: vi.fn() }));
+vi.mock('@/lib/tenant/client', () => ({ searchKnowledge: vi.fn(), prepareGroundedResponse: vi.fn() }));
 function renderInspector() { const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } }); return render(<QueryClientProvider client={client}><RetrievalInspector /></QueryClientProvider>); }
 async function submit(query = 'SKU-100') { const user = userEvent.setup(); await user.type(screen.getByLabelText('Retrieval query'), query); await user.click(screen.getByRole('button', { name: 'Search' })); }
 
@@ -25,5 +25,10 @@ describe('RetrievalInspector', () => {
     renderInspector(); await submit(); expect(await screen.findByRole('status')).toHaveTextContent('safe hybrid fallback');
     await userEvent.click(screen.getByRole('button', { name: 'Hybrid' })); await userEvent.click(screen.getByRole('button', { name: 'Search' }));
     await waitFor(() => expect(searchKnowledge).toHaveBeenLastCalledWith(expect.objectContaining({ strategy: 'hybrid', limit: 5 })));
+  });
+  it('renders a safe grounded product and citation preview', async () => {
+    vi.mocked(prepareGroundedResponse).mockResolvedValue({ contract: { template_version: '4.3.0', locale: 'en', channel: 'web', state: 'partially_supported', evidence_count: 1 }, preview: { template_version: '4.3.0', state: 'partially_supported', answer: 'Some verified product details are unavailable.', handoff: false, fallback: { code: 'PRODUCT_DETAILS_INCOMPLETE', message: 'Some verified product details are unavailable.', handoff: false }, product_cards: [{ name: 'Keyboard', sku: 'SKU-100', price: null, sale_price: null, currency: null, availability: null, image_url: null, product_url: null, category: null, source_reference: 'e1', buy_enabled: false, warnings: ['PRICE_MISSING', 'PRODUCT_URL_MISSING'] }], citations: [{ reference_id: 'e1', label: 'Keyboard, page 2', source_title: 'Keyboard', page: 2 }] } });
+    renderInspector(); const user = userEvent.setup(); await user.type(screen.getByLabelText('Retrieval query'), 'keyboard'); await user.click(screen.getByRole('button', { name: 'Prepare' }));
+    expect(await screen.findByText('Grounded contract preview')).toBeInTheDocument(); expect(screen.getByText(/PRODUCT_DETAILS_INCOMPLETE/)).toBeInTheDocument(); expect(screen.getByText(/Keyboard, page 2/)).toBeInTheDocument(); expect(screen.queryByText('Product link')).not.toBeInTheDocument();
   });
 });

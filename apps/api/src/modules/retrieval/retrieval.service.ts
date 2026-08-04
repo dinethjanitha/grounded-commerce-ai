@@ -33,4 +33,10 @@ export class RetrievalService {
       throw new RetrievalServiceError(503, 'Retrieval service is unavailable.');
     } finally { clearTimeout(timer); }
   }
+
+  static async prepare(tenantId: string, input: { query: string; channel: 'web' | 'whatsapp'; locale: string; brandName?: string }, requestId: string) {
+    const result = await this.search(tenantId, { query: input.query, limit: 3, exact_match: true, strategy: 'reranked' }, requestId) as { results?: unknown[] };
+    const { buildGroundedContract } = await import('@ai-saas/shared');
+    return buildGroundedContract({ ...input, tenantId, evidence: result.results || [] });
+  }
 }

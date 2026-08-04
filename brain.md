@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
 > Last repository audit: 2026-08-03
-> Current delivery point: Module 3, Module 4.1 retrieval, and Module 4.2 reranking are complete; grounded response contracts can begin.
+> Current delivery point: Module 3 and Modules 4.1-4.3 are complete; OpenRouter answer generation can begin as Module 4.4.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File
@@ -71,6 +71,7 @@ Product principles:
 - **Module 3.6** — provider-neutral Voyage/deterministic embeddings, versioned Qdrant collections, durable tenant-isolated index/delete jobs, operational APIs/dashboard, and live replacement/archive acceptance.
 - **Module 4.1** - tenant-isolated semantic plus PostgreSQL lexical/exact retrieval, deterministic fusion, lifecycle revalidation, evidence API/BFF/dashboard inspector, and deterministic quality evaluation.
 - **Module 4.2** - provider-neutral bounded Voyage/deterministic cross-encoder reranking, exact-code protection, safe fallback, Top-3 evidence contracts, sanitized telemetry, route strategy, dashboard modes, and live quality/fallback acceptance.
+- **Module 4.3** - strict grounded generation/response contracts, versioned sales/support prompt policies, product cards, citations, explicit fallback/conflict/handoff states, authenticated safe preparation preview, and deterministic contract validation without an LLM call.
 
 ### In Progress / Not Started
 
@@ -564,6 +565,8 @@ Start with the narrowest relevant command, then run the cumulative gate when the
 | Module 4.1 cumulative | `npm.cmd run verify:module4.1` | full local stack and Module 3 regressions |
 | Reranking live acceptance | `npm.cmd run module4:rerank-live` | full local stack; deterministic, configured Voyage, and safe fallback passes |
 | Module 4.2 cumulative | `npm.cmd run verify:module4.2` | full local stack and Module 3/4.1 regressions |
+| Grounded contract acceptance | `npm.cmd run module4:grounded-live` | static deterministic contract validation; no provider |
+| Module 4.3 focused gate | `npm.cmd run verify:module4.3` | shared/API contract build and deterministic validation |
 
 Also run `git diff --check` before handoff. Do not claim a live gate passed unless it ran successfully in the current implementation state or the task tracker explicitly records prior acceptance.
 
@@ -591,14 +594,14 @@ Also run `git diff --check` before handoff. Do not claim a live gate passed unle
 - Module 3 has production Voyage integration and versioned Qdrant indexing, but real Voyage live acceptance remains pending until a key is available. Deterministic acceptance does not establish real-provider quality, latency, quota, or billing behavior.
 - Module 4.1 retrieval is implemented, but its fixture remains intentionally small; broader tenant-domain evaluation is still required before release.
 - Module 4.2 real Voyage acceptance passed with `rerank-2.5-lite`; provider quota/billing behavior and production-scale quality remain deployment risks. The normal pipeline uses safe hybrid fallback for provider failures.
-- Grounded generation, generated-answer citations, OpenRouter integration, and answer-quality evaluation remain Module 4 work. Module 4.2 reranking is complete.
+- Actual answer generation, generated-answer evaluation, OpenRouter integration, and cost metering remain Module 4 work. Module 4.3 prepares and validates contracts but intentionally does not call a model.
 - OCR remains out of scope; scanned image-only PDFs fail explicitly and require a future approved OCR workflow.
 - Full product observability, usage/cost metering, conversation storage, retention/deletion policy, consent/follow-up compliance, and automated RAG quality evaluation remain future work.
 - Local development uses MinIO; production S3/R2 permissions, encryption, lifecycle/retention, CORS, and recovery must be deployment-tested.
 
-## 23. Exact Next Task: Module 4.3 Grounded Response Contracts
+## 23. Exact Next Task: Module 4.4 OpenRouter Answer Generation
 
-Add grounded response contracts over the verified Top-3 evidence boundary. Keep answer generation, citations, missing-evidence fallback, and provider calls behind explicit validated interfaces; do not weaken tenant/lifecycle safety or expose sensitive knowledge content. Module 4.2 is genuinely complete and Module 4.3 can safely begin; OpenRouter and cost metering remain later concerns.
+Integrate OpenRouter behind the Module 4.3 `GroundedGenerationRequest` and `validateGroundedResponse` boundaries. Keep model routing provider-neutral, validate every structured response and citation, preserve deterministic fallback on provider/schema failure, and do not add cost persistence until Module 4.5. Module 4.3 is complete with no migration or new configuration; Module 4.4 may introduce backend-only OpenRouter configuration.
 
 ## 24. Copy-Ready Prompt for a New Development Chat
 
@@ -607,9 +610,9 @@ You are continuing development of the repository at D:\01 TrpleWLabs\chatbot.
 
 First read brain.md completely. Then inspect the current code, TASKS.md, and DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md. Treat current code and immutable migrations as the source of truth. Preserve all unrelated dirty-worktree changes and never expose any .env values or secrets.
 
-Current state: Modules 1, 2, 2.5, 2.6, 2.7, 2.8, all six Module 3 tasks, Module 4.1, and Module 4.2 are complete. Module 4.2 adds provider-neutral bounded reranking after Module 4.1, Voyage `rerank-2.5-lite`, deterministic mode, strict validation, exact-code protection, safe fallback, Top-3 contracts, API/BFF strategy, dashboard modes, 67 RAG tests, 53 dashboard tests, and deterministic/configured Voyage/fallback live acceptance. `npm.cmd run verify:module4.2` passes.
+Current state: Modules 1, 2, 2.5, 2.6, 2.7, 2.8, all six Module 3 tasks, and Modules 4.1-4.3 are complete. Module 4.3 adds strict grounded request/response contracts, versioned prompt policies, product-card and citation formatting, stable fallback/conflict/handoff states, safe API/BFF/dashboard preparation preview, and deterministic validation without calling an LLM. No migration or new environment configuration was required.
 
-Implement Module 4.3: grounded response contracts over the validated Module 4.2 Top-3 evidence boundary. Do not implement OpenRouter, cost metering, or later conversation/product-card functionality in the same slice.
+Implement Module 4.4: provider-neutral OpenRouter answer generation behind the Module 4.3 contracts. Validate all structured responses and citations, retain deterministic safe fallbacks, and do not implement Module 4.5 cost metering or later conversation/channel work in the same slice.
 
 When finished, update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md so the next chat knows exactly what changed, which commands passed, any required environment variables, known risks, and the next task. Never modify an applied migration and never run npm audit fix --force.
 ```
