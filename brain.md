@@ -283,6 +283,8 @@ Security/reliability constraints:
 - Validate extension, MIME, signature, checksum, row/cell counts, and parser resource limits.
 - Do not expose credentials, private object keys, presigned URLs, or raw provider errors in logs/API responses.
 - Cancellation/retry/completion must be idempotent and tenant-bound.
+- If a browser upload is interrupted after checksum registration, selecting the same file returns a fresh presigned URL only while the document remains in `uploading`; the dashboard resumes completion and refreshes the relevant import queue without exposing the object key.
+- The dashboard CSP must allow the exact `OBJECT_STORAGE_PUBLIC_ORIGIN` in `connect-src`; MinIO health and CORS alone do not permit a browser request that CSP blocks.
 
 ## 12. CSV Catalog Workflow (Implemented)
 
@@ -496,13 +498,14 @@ Templates: root `.env.example` and `apps/dashboard/.env.example`. Actual `.env` 
 ### Dashboard
 
 - `API_INTERNAL_URL`
+- `OBJECT_STORAGE_PUBLIC_ORIGIN` - server-only origin added to the dashboard CSP for direct presigned uploads; local development uses `http://127.0.0.1:9000`
 - `NEXT_PUBLIC_APP_NAME`
 - `NEXT_PUBLIC_GOOGLE_CLIENT_ID` — same Google Web Client ID as backend; this ID is public by design
 
 ### RAG and Storage
 
 - `RAG_URL`, `RAG_PORT`, `RAG_INTERNAL_API_KEY`
-- `S3_ENDPOINT`, `S3_BUCKET_NAME`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`
+- `S3_ENDPOINT`, `S3_BUCKET_NAME`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`. Local host-run API development uses `http://127.0.0.1:9000` because Docker publishes MinIO on IPv4 loopback; signing local browser uploads for `localhost` can fail on systems that resolve it to IPv6 first.
 - FastAPI worker settings have safe defaults in `apps/rag-service/app/config.py`; production values should be explicit where operational tuning matters.
 - Document worker tuning uses `DOCUMENT_WORKER_ENABLED`, poll/stale timing, file/page/text/block/DOCX expansion limits, and `DOCUMENT_PROCESSING_TIMEOUT_SECONDS`. These are operational bounds, not secrets.
 

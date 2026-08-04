@@ -60,7 +60,11 @@ async function upload(token, filename, csv) {
   assert.equal(initiation.response.status, 201, `Upload initiation failed: ${JSON.stringify(initiation.body)}`);
   assert.ok(initiation.body.upload_url, 'A new upload did not return a presigned URL.');
   assert.equal('object_key' in initiation.body.document, false, 'Upload initiation exposed an object key.');
-  const put = await fetch(initiation.body.upload_url, { method: 'PUT', headers: { 'Content-Type': 'text/csv', 'Content-Length': String(data.length) }, body: data });
+  const resumed = await request('POST', '/api/v1/tenant/documents/upload-init', token, { filename, mime_type: 'text/csv', size_bytes: data.length, checksum_sha256: checksum });
+  assert.equal(resumed.response.status, 201); assert.equal(resumed.body.idempotent, true);
+  assert.equal(resumed.body.document.id, initiation.body.document.id); assert.ok(resumed.body.upload_url, 'An interrupted upload did not receive a fresh presigned URL.');
+  assert.equal('object_key' in resumed.body.document, false, 'A resumed upload exposed an object key.');
+  const put = await fetch(resumed.body.upload_url, { method: 'PUT', headers: { 'Content-Type': 'text/csv', 'Content-Length': String(data.length) }, body: data });
   assert.ok(put.ok, `Presigned MinIO PUT failed with ${put.status}.`);
   const completion = await request('POST', '/api/v1/tenant/documents/upload-complete', token, { document_id: initiation.body.document.id });
   assert.equal(completion.response.status, 200, `Upload completion failed: ${JSON.stringify(completion.body)}`);

@@ -31,10 +31,27 @@ export class DocumentService {
   static async initiate(tenantId: string, input: DocumentUploadInitDto) {
     const ext = assertFormat(input);
     return withTenantContext(tenantId, async (sql: any) => {
-      const existing = await sql`SELECT id, title, status, file_size_bytes, checksum_sha256, object_key, import_kind FROM documents WHERE tenant_id = ${tenantId} AND checksum_sha256 = ${input.checksum_sha256}`;
-      if (existing.length) {
-        if (existing[0].import_kind !== input.import_kind) throw new Error('This file is already registered as a different import type.');
-        return { idempotent: true, document: existing[0], upload_url: null };
+      const [existing] = await sql`SELECT id, title, original_filename, mime_type, file_extension, status,
+        file_size_bytes, checksum_sha256, object_key, import_kind, created_at
+        FROM documents WHERE tenant_id = ${tenantId} AND checksum_sha256 = ${input.checksum_sha256} FOR UPDATE`;
+      if (existing) {
+        if (existing.import_kind !== input.import_kind) throw new Error('This file is already registered as a different import type.');
+        const document = {
+          id: existing.id,
+          title: existing.title,
+          original_filename: existing.original_filename,
+          mime_type: existing.mime_type,
+          file_extension: existing.file_extension,
+          file_size_bytes: existing.file_size_bytes,
+          checksum_sha256: existing.checksum_sha256,
+          import_kind: existing.import_kind,
+          status: existing.status,
+          created_at: existing.created_at,
+        };
+        const uploadUrl = existing.status === 'uploading'
+          ? await createUploadUrl(existing.object_key, existing.mime_type, Number(existing.file_size_bytes))
+          : null;
+        return { idempotent: true, document, upload_url: uploadUrl };
       }
       const [quota] = await sql`SELECT p.max_documents, p.storage_bytes,
         (SELECT COUNT(*) FROM documents d WHERE d.tenant_id=${tenantId})::int AS current_documents,

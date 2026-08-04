@@ -248,7 +248,7 @@ export async function setTenantUsageBudget(budget_usd: string | null) { return (
 export async function generateGroundedResponse(input: { query: string; operation_id?: string; channel?: 'web' | 'whatsapp'; locale?: string }) { return (await dashboardApi.post<GroundedRespondResponse>('/tenant/assistant/respond', { ...input, operation_id: input.operation_id || crypto.randomUUID() }, { timeout: 135_000 })).data; }
 
 export async function initiateDocumentUpload(input: { filename: string; mime_type: string; size_bytes: number; checksum_sha256: string; import_kind: 'catalog' | 'faq' | 'document' }) {
-  return (await dashboardApi.post<{ document: { id: string; status: string }; upload_url: string | null; idempotent: boolean }>('/tenant/documents/upload-init', input)).data;
+  return (await dashboardApi.post<{ document: { id: string; status: string; mime_type: string }; upload_url: string | null; idempotent: boolean }>('/tenant/documents/upload-init', input)).data;
 }
 export async function completeDocumentUpload(document_id: string) {
   return (await dashboardApi.post<{ document: { id: string; status: string }; job: { status: string; stage: string; progress: number } }>('/tenant/documents/upload-complete', { document_id })).data;
