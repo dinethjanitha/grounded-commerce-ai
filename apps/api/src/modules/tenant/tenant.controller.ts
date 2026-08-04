@@ -76,6 +76,7 @@ const retrievalSearchSchema = z.object({
     availability: z.string().trim().min(1).max(100).optional(),
   }).default({}),
   exact_match: z.boolean().default(true),
+  strategy: z.enum(['hybrid', 'reranked']).default('hybrid'),
 }).strict();
 
 tenantRouter.post('/retrieval/search', async (req: AuthenticatedRequest, res: Response) => {

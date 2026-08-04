@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -10,6 +11,8 @@ from qdrant_client import AsyncQdrantClient, models
 from .config import Settings, get_settings
 from .embeddings import EmbeddingError, EmbeddingProvider, create_embedding_provider, validate_embeddings
 from .models import RetrievalSearchRequest
+from .observability import logger
+from .reranking import RerankError, RerankProvider, create_rerank_provider, rerank_candidates
 from .vector_index import TenantQdrantIndex
 
 
@@ -30,11 +33,15 @@ class Candidate:
     lexical_rank: int | None = None
     exact_match: bool = False
     combined_score: float = 0.0
+    original_hybrid_rank: int | None = None
+    rerank_rank: int | None = None
+    rerank_score: float | None = None
+    selection_reason: str | None = None
 
 
 class HybridRetriever:
     def __init__(self, settings: Settings | None = None, provider: EmbeddingProvider | None = None,
-                 qdrant_client: AsyncQdrantClient | None = None):
+                 qdrant_client: AsyncQdrantClient | None = None, rerank_provider: RerankProvider | None = None):
         self.settings = settings or get_settings()
         self.provider = provider or create_embedding_provider(self.settings)
         self.client = qdrant_client or AsyncQdrantClient(
@@ -43,17 +50,32 @@ class HybridRetriever:
             timeout=self.settings.qdrant_timeout_seconds,
         )
         self.index = TenantQdrantIndex(self.client)
+        self.rerank_provider = rerank_provider
 
     async def close(self):
         await self.client.close()
 
-    async def search(self, tenant_id: UUID, request: RetrievalSearchRequest) -> dict[str, Any]:
+    async def search(self, tenant_id: UUID, request: RetrievalSearchRequest, request_id: str | None = None) -> dict[str, Any]:
         query = " ".join(request.query.split())
         if not query:
             raise RetrievalError("QUERY_INVALID", "A non-empty search query is required.", 422)
         try:
             async with asyncio.timeout(self.settings.retrieval_timeout_seconds):
-                return await self._search(str(tenant_id), query, request)
+                started = time.perf_counter()
+                response = await self._search(str(tenant_id), query, request)
+                scores = [row.get("rerank_score") for row in response["results"] if row.get("rerank_score") is not None]
+                logger.info("retrieval_completed", extra={"request_id": request_id, "tenant_id": str(tenant_id),
+                    "strategy": request.strategy, "candidate_count": response.get("candidate_count", response["count"]),
+                    "selected_count": response["count"], "rerank_provider": response.get("rerank_provider"),
+                    "rerank_model": response.get("rerank_model"), "rerank_duration_ms": response.get("rerank_duration_ms"),
+                    "rerank_attempt_count": response.get("rerank_attempt_count", 0),
+                    "total_retrieval_duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                    "exact_match_preserved": any(row["exact_match"] for row in response["results"]),
+                    "rerank_status": response.get("rerank_status"), "fallback_reason": response.get("fallback_reason"),
+                    "rerank_score_min": min(scores) if scores else None, "rerank_score_max": max(scores) if scores else None})
+                response.pop("candidate_count", None)
+                response.pop("rerank_attempt_count", None)
+                return response
         except TimeoutError as error:
             raise RetrievalError("RETRIEVAL_TIMEOUT", "Retrieval timed out.") from error
         except EmbeddingError:
@@ -78,7 +100,8 @@ class HybridRetriever:
                 await transaction.rollback()
                 raise RetrievalError("ACTIVE_GENERATION_CONFIGURATION_MISMATCH", "The retrieval index is not available.")
             candidate_limit = min(self.settings.retrieval_max_candidates,
-                                  request.limit * self.settings.retrieval_candidate_multiplier)
+                                  self.settings.rerank_candidate_limit if request.strategy == "reranked"
+                                  else request.limit * self.settings.retrieval_candidate_multiplier)
             lexical = await self._lexical(connection, tenant_id, generation["id"], query, request, candidate_limit)
             await transaction.commit()
 
@@ -86,12 +109,31 @@ class HybridRetriever:
             semantic = await self._semantic(tenant_id, generation, vector, request, candidate_limit)
             allowed = await self._eligible(connection, tenant_id, generation["id"], semantic)
             semantic = [row for row in semantic if row.identity[0] in allowed]
-            results = self._fuse(semantic, lexical, request.limit)
+            hybrid_limit = self.settings.rerank_candidate_limit if request.strategy == "reranked" else request.limit
+            results = self._fuse(semantic, lexical, hybrid_limit)
+            rerank = {"status": "disabled", "provider": None, "model": None, "duration_ms": None, "reason": None, "attempts": 0}
+            if request.strategy == "reranked" and results:
+                started = time.perf_counter()
+                provider = self.rerank_provider
+                try:
+                    provider = provider or create_rerank_provider(self.settings)
+                    results, rerank = await rerank_candidates(query, results, self.settings, provider, request.limit)
+                except RerankError as error:
+                    results = results[:min(request.limit, self.settings.rerank_top_k)]
+                    rerank = {"status": "fallback", "provider": self.settings.rerank_provider,
+                        "model": self.settings.rerank_model, "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                        "reason": error.code, "attempts": getattr(provider, "last_attempts", 0)}
+                    for row in results: row.selection_reason = "hybrid_fallback"
             return {
                 "generation": {key: generation[key] for key in
                     ("generation", "provider", "model", "dimension", "distance_metric")},
                 "results": [self._response(row, rank) for rank, row in enumerate(results, 1)],
                 "count": len(results),
+                "rerank_status": rerank["status"], "rerank_provider": rerank["provider"],
+                "rerank_model": rerank["model"], "rerank_duration_ms": rerank["duration_ms"],
+                "fallback_reason": rerank["reason"],
+                "rerank_attempt_count": rerank.get("attempts", 0),
+                "candidate_count": len(semantic) + len(lexical),
             }
         finally:
             await connection.close()
@@ -180,6 +222,7 @@ class HybridRetriever:
                 ((1 / (60 + candidate.lexical_rank)) if candidate.lexical_rank else 0) + \
                 (1.0 if candidate.exact_match else 0)
         ordered = sorted(merged.values(), key=lambda row: (-row.combined_score, row.identity))
+        for rank, row in enumerate(ordered, 1): row.original_hybrid_rank = rank
         selected, per_item = [], {}
         for row in ordered:
             item_id = str(row.payload.get("knowledge_item_id"))
@@ -205,4 +248,7 @@ class HybridRetriever:
             "semantic_score": candidate.semantic_score, "semantic_rank": candidate.semantic_rank,
             "lexical_score": candidate.lexical_score, "lexical_rank": candidate.lexical_rank,
             "combined_score": candidate.combined_score, "combined_rank": rank, "exact_match": candidate.exact_match,
+            "original_hybrid_rank": candidate.original_hybrid_rank, "rerank_rank": candidate.rerank_rank,
+            "rerank_score": candidate.rerank_score, "final_context_rank": rank,
+            "selection_reason": candidate.selection_reason,
         }

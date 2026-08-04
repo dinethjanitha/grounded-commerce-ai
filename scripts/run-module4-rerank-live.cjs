@@ -1,0 +1,13 @@
+const { spawnSync } = require('node:child_process'); const path = require('node:path'); const dotenv = require('dotenv');
+const root = path.resolve(__dirname, '..'); dotenv.config({ path: path.join(root, '.env') });
+const hasVoyage = Boolean(process.env.VOYAGE_API_KEY); const base = { ...process.env, INDEX_WORKER_ENABLED: 'false' };
+if (!hasVoyage || base.EMBEDDING_PROVIDER !== 'voyage') { base.EMBEDDING_PROVIDER = 'deterministic'; base.EMBEDDING_MODEL = 'sha256-test-v1'; base.EMBEDDING_DIMENSION = base.EMBEDDING_DIMENSION || '1024'; }
+function run(command, args, env = base) { const result = spawnSync(command, args, { cwd: root, env, stdio: 'inherit', shell: false }); if (result.error) throw result.error; if (result.status !== 0) process.exit(result.status || 1); }
+function waitForRag(env) { for (let attempt = 0; attempt < 40; attempt += 1) { const result = spawnSync('docker', ['compose', 'exec', '-T', 'rag-service', 'python', '-c', "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=2)"], { cwd: root, env, stdio: 'ignore', shell: false }); if (result.status === 0) return; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500); } throw new Error('RAG service did not become ready.'); }
+function start(env) { run('docker', ['compose', 'up', '-d', '--build', '--force-recreate', 'postgres', 'redis', 'qdrant', 'minio', 'rag-service'], env); waitForRag(env); run(process.execPath, [process.env.npm_execpath, 'run', 'db:migrate'], env); run(process.execPath, [process.env.npm_execpath, 'run', 'build', '--workspace=packages/shared'], env); run(process.execPath, [process.env.npm_execpath, 'run', 'build', '--workspace=apps/api'], env); }
+const deterministic = { ...base, RERANK_PROVIDER: 'deterministic', RERANK_MODEL: 'deterministic-rerank-v1', EXPECT_RERANK_STATUS: 'completed' };
+start(deterministic); run(process.execPath, [path.join(root, 'apps/api/scripts/verify-module4-rerank-live.cjs')], deterministic);
+if (hasVoyage) { const voyage = { ...base, RERANK_PROVIDER: 'voyage', RERANK_MODEL: base.RERANK_MODEL || 'rerank-2.5-lite', EXPECT_RERANK_STATUS: 'completed' }; start(voyage); run(process.execPath, [path.join(root, 'apps/api/scripts/verify-module4-rerank-live.cjs')], voyage); }
+const fallback = { ...base, RERANK_PROVIDER: 'voyage', RERANK_MODEL: 'rerank-2.5-lite', VOYAGE_API_KEY: '', EXPECT_RERANK_STATUS: 'fallback' };
+start(fallback); run(process.execPath, [path.join(root, 'apps/api/scripts/verify-module4-rerank-live.cjs')], fallback);
+if (!hasVoyage) console.log('Real Voyage acceptance pending: VOYAGE_API_KEY is not configured.');

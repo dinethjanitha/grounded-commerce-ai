@@ -63,6 +63,16 @@ class Settings(BaseSettings):
     retrieval_candidate_multiplier: int = Field(default=5, ge=2, le=20)
     retrieval_max_chunks_per_item: int = Field(default=2, ge=1, le=10)
     retrieval_semantic_min_score: float = Field(default=0.2, ge=-1, le=1)
+    rerank_provider: Literal["voyage", "deterministic", "disabled"] = "voyage"
+    rerank_model: str = Field(default="rerank-2.5-lite", min_length=1, max_length=120)
+    rerank_candidate_limit: int = Field(default=20, ge=3, le=100)
+    rerank_top_k: int = Field(default=3, ge=1, le=10)
+    rerank_timeout_seconds: float = Field(default=10, ge=1, le=60)
+    rerank_max_attempts: int = Field(default=3, ge=1, le=8)
+    rerank_concurrency: int = Field(default=2, ge=1, le=16)
+    rerank_max_query_chars: int = Field(default=8_000, ge=100, le=50_000)
+    rerank_max_candidate_chars: int = Field(default=12_000, ge=100, le=100_000)
+    rerank_max_total_chars: int = Field(default=160_000, ge=1_000, le=1_000_000)
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../../.env"),

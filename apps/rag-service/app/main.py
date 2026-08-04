@@ -171,7 +171,7 @@ def create_app() -> FastAPI:
         retriever = None
         try:
             retriever = HybridRetriever()
-            return await retriever.search(tenant_id, payload)
+            return await retriever.search(tenant_id, payload, getattr(request.state, "request_id", None))
         except RetrievalError as error:
             return JSONResponse(status_code=error.status_code, content={
                 "error": "Retrieval Unavailable", "code": error.code,

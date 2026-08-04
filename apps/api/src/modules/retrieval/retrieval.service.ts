@@ -5,6 +5,7 @@ export type RetrievalSearchInput = {
   limit?: number;
   filters?: { knowledge_kind?: string; category?: string; source?: string; language?: string; availability?: string };
   exact_match?: boolean;
+  strategy?: 'hybrid' | 'reranked';
 };
 
 export class RetrievalServiceError extends Error {

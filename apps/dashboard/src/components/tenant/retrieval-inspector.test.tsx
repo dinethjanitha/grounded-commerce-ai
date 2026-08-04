@@ -12,12 +12,18 @@ async function submit(query = 'SKU-100') { const user = userEvent.setup(); await
 describe('RetrievalInspector', () => {
   beforeEach(() => vi.clearAllMocks());
   it('renders ranked evidence with branch scores and revision traceability', async () => {
-    vi.mocked(searchKnowledge).mockResolvedValue({ generation: { generation: 2, provider: 'deterministic', model: 'sha256-test-v1', dimension: 1024, distance_metric: 'Cosine' }, count: 1, results: [{ knowledge_item_id: 'i1', revision_id: 'r1', document_id: null, chunk_id: 'SKU-100', chunk_type: 'product', content: 'Product: Keyboard', title: 'Keyboard', source: null, page: null, heading: null, hierarchy: [], source_location: {}, product: { sku: 'SKU-100' }, faq: {}, semantic_score: .8, semantic_rank: 2, lexical_score: .5, lexical_rank: 1, combined_score: 1.03, combined_rank: 1, exact_match: true }] });
-    renderInspector(); await submit(); expect(await screen.findByText('Keyboard')).toBeInTheDocument(); expect(screen.getByText('Exact match')).toBeInTheDocument(); expect(screen.getByText(/Revision r1/)).toBeInTheDocument();
+    vi.mocked(searchKnowledge).mockResolvedValue({ generation: { generation: 2, provider: 'deterministic', model: 'sha256-test-v1', dimension: 1024, distance_metric: 'Cosine' }, count: 1, rerank_status: 'completed', rerank_provider: 'deterministic', rerank_model: 'deterministic-rerank-v1', rerank_duration_ms: 2.1, results: [{ knowledge_item_id: 'i1', revision_id: 'r1', document_id: null, chunk_id: 'SKU-100', chunk_type: 'product', content: 'Product: Keyboard', title: 'Keyboard', source: null, page: null, heading: null, hierarchy: [], source_location: {}, product: { sku: 'SKU-100' }, faq: {}, semantic_score: .8, semantic_rank: 2, lexical_score: .5, lexical_rank: 1, combined_score: 1.03, combined_rank: 1, exact_match: true, original_hybrid_rank: 2, rerank_rank: 1, rerank_score: .9, final_context_rank: 1, selection_reason: 'exact_match_protected' }] });
+    renderInspector(); await submit(); expect(await screen.findByText('Keyboard')).toBeInTheDocument(); expect(screen.getByText('Exact match')).toBeInTheDocument(); expect(screen.getByText(/Revision r1/)).toBeInTheDocument(); expect(screen.getByText(/deterministic-rerank-v1/)).toBeInTheDocument(); expect(searchKnowledge).toHaveBeenCalledWith(expect.objectContaining({ strategy: 'reranked', limit: 3 }));
   });
   it('renders empty and unavailable states', async () => {
     vi.mocked(searchKnowledge).mockResolvedValueOnce({ generation: { generation: 1, provider: 'deterministic', model: 'test', dimension: 8, distance_metric: 'Cosine' }, count: 0, results: [] });
     const view = renderInspector(); await submit('missing'); expect(await screen.findByText(/No published evidence/)).toBeInTheDocument(); view.unmount();
     vi.mocked(searchKnowledge).mockRejectedValueOnce(new Error('unavailable')); renderInspector(); await submit('failure'); await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+  });
+  it('switches modes and renders fallback status', async () => {
+    vi.mocked(searchKnowledge).mockResolvedValue({ generation: { generation: 1, provider: 'deterministic', model: 'test', dimension: 8, distance_metric: 'Cosine' }, count: 1, rerank_status: 'fallback', fallback_reason: 'RERANK_NETWORK_ERROR', results: [{ knowledge_item_id: 'i1', revision_id: 'r1', document_id: null, chunk_id: 'c1', chunk_type: 'faq', content: 'Answer', title: 'FAQ', source: null, page: null, heading: null, hierarchy: [], source_location: {}, product: {}, faq: {}, semantic_score: .5, semantic_rank: 1, lexical_score: null, lexical_rank: null, combined_score: .1, combined_rank: 1, exact_match: false }] });
+    renderInspector(); await submit(); expect(await screen.findByRole('status')).toHaveTextContent('safe hybrid fallback');
+    await userEvent.click(screen.getByRole('button', { name: 'Hybrid' })); await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(searchKnowledge).toHaveBeenLastCalledWith(expect.objectContaining({ strategy: 'hybrid', limit: 5 })));
   });
 });

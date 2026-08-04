@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
 > Last repository audit: 2026-08-03
-> Current delivery point: Module 3 and Module 4.1 retrieval are complete; Module 4.2 reranking can begin.
+> Current delivery point: Module 3, Module 4.1 retrieval, and Module 4.2 reranking are complete; grounded response contracts can begin.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File
@@ -70,10 +70,11 @@ Product principles:
 - **Module 3.5** — deterministic PDF/DOCX/TXT/Markdown extraction, hierarchical chunk review, stable document revisions, dashboard workflow, and live MinIO acceptance.
 - **Module 3.6** — provider-neutral Voyage/deterministic embeddings, versioned Qdrant collections, durable tenant-isolated index/delete jobs, operational APIs/dashboard, and live replacement/archive acceptance.
 - **Module 4.1** - tenant-isolated semantic plus PostgreSQL lexical/exact retrieval, deterministic fusion, lifecycle revalidation, evidence API/BFF/dashboard inspector, and deterministic quality evaluation.
+- **Module 4.2** - provider-neutral bounded Voyage/deterministic cross-encoder reranking, exact-code protection, safe fallback, Top-3 evidence contracts, sanitized telemetry, route strategy, dashboard modes, and live quality/fallback acceptance.
 
 ### In Progress / Not Started
 
-- **Module 4** — high-accuracy retrieval/answer engine, reranking, grounded sales output, cost metering.
+- **Module 4** — high-accuracy retrieval/answer engine, grounded sales output, cost metering.
 - **Module 5** — embeddable web widget.
 - **Module 6** — Meta WhatsApp Cloud API.
 - **Module 7** — conversations, lead capture, human takeover, and agent workspace.
@@ -344,6 +345,8 @@ Security/reliability constraints:
 - Semantic and lexical candidates use reciprocal rank fusion with `k=60`, an exact SKU/product-code boost of `1.0`, stable revision/chunk deduplication, deterministic tie-breaking, and a default two-chunk per-item cap. PostgreSQL revalidates published version and active indexed-revision eligibility before semantic evidence is returned.
 - Authenticated tenant users access retrieval through `POST /api/v1/tenant/retrieval/search` and `POST /api/bff/tenant/retrieval/search`; existing tenant rate limiting applies. The dashboard inspector renders bounded filters, loading/error/empty states, ranked content, revision/source traceability, and semantic/lexical/combined scores. It does not generate an answer.
 - `npm.cmd run verify:module4.1` passed on 2026-08-03 with 23 migrations, 54 RAG tests, 52 dashboard tests plus production build, all Module 3 live regressions, and deterministic live evaluation: Recall@5/10 1.0, MRR 1.0, exact hit rate 1.0, empty correctness 1.0, zero leakage, zero stale results, and 182 ms p95. Real Voyage acceptance remains pending because no real key was configured.
+- Module 4.2 adds `apps/rag-service/app/reranking.py` with provider-neutral metadata/results, Voyage `rerank-2.5-lite`, deterministic reranking, strict response validation, bounded 20-candidate/3-result inputs, 10-second timeout, three attempts, and concurrency limits. `strategy=reranked` preserves all Module 4.1 scores/ranks, protects strong exact codes, enforces deduplication/per-item caps, and returns safe hybrid fallback metadata on provider failure. No migration or persistent result storage was added.
+- `npm.cmd run verify:module4.2` passed on 2026-08-03 with 67 RAG tests, 53 dashboard tests, Module 3/4.1 regressions, and deterministic/configured Voyage/fallback live passes. Live Recall@3/MRR@3/nDCG@3/rank-1 and exact retention were 1.0 with zero leakage/stale results; configured Voyage p95 was 667 ms reranker / 782 ms end-to-end. Voyage official docs currently recommend `rerank-2.5` and `rerank-2.5-lite`, return `relevance_score` (higher is more relevant), support `top_k`, and cap 2.5-model query length at 8,000 tokens, query+document at 32,000, total rerank input at 600K, and documents at 1,000; local bounds are much lower.
 
 ## 13. RAG and Chunking Decisions
 
@@ -371,7 +374,7 @@ Do not put secret or unnecessary sensitive data in Qdrant payloads.
 ### Retrieval Direction
 
 - Strict tenant filters, active-generation semantic search, lexical/exact retrieval, metadata filters, lifecycle revalidation, traceable evidence, and deterministic quality evaluation are implemented in Module 4.1.
-- Cross-encoder/reranker after initial retrieval, followed by a small high-confidence context set, is the next task.
+- Cross-encoder/reranker after initial retrieval, followed by a small high-confidence context set, is implemented in Module 4.2.
 - Grounded answer prompts, citations in generated answers, and explicit missing-information fallback remain later Module 4 work.
 - Token/cost/latency logging and safe caching only after correctness is established.
 
@@ -559,6 +562,8 @@ Start with the narrowest relevant command, then run the cumulative gate when the
 | Module 3.6 cumulative | `npm.cmd run verify:module3.6` | full local stack; deterministic fallback without Voyage key |
 | Retrieval live acceptance | `npm.cmd run module4:retrieval-live` | full local stack; deterministic fallback without Voyage key |
 | Module 4.1 cumulative | `npm.cmd run verify:module4.1` | full local stack and Module 3 regressions |
+| Reranking live acceptance | `npm.cmd run module4:rerank-live` | full local stack; deterministic, configured Voyage, and safe fallback passes |
+| Module 4.2 cumulative | `npm.cmd run verify:module4.2` | full local stack and Module 3/4.1 regressions |
 
 Also run `git diff --check` before handoff. Do not claim a live gate passed unless it ran successfully in the current implementation state or the task tracker explicitly records prior acceptance.
 
@@ -584,15 +589,16 @@ Also run `git diff --check` before handoff. Do not claim a live gate passed unle
 - Next.js 16.2.12 currently embeds advisory-affected PostCSS 8.4.31 and Sharp 0.34.5. npm proposes an unsafe downgrade to Next.js 9 through forced audit remediation. Recheck patched stable releases during dependency maintenance; meanwhile avoid untrusted CSS processing and unnecessary image transformations.
 - The repository contains older model/provider/version examples that are no longer authoritative.
 - Module 3 has production Voyage integration and versioned Qdrant indexing, but real Voyage live acceptance remains pending until a key is available. Deterministic acceptance does not establish real-provider quality, latency, quota, or billing behavior.
-- Module 4.1 retrieval is implemented, but the deterministic fixture is intentionally small and does not establish production Voyage relevance, latency, quota, or billing behavior. Real Voyage acceptance and a broader tenant-domain evaluation set remain required before release.
-- Reranking, grounded generation, generated-answer citations, OpenRouter integration, and answer-quality evaluation remain Module 4 work.
+- Module 4.1 retrieval is implemented, but its fixture remains intentionally small; broader tenant-domain evaluation is still required before release.
+- Module 4.2 real Voyage acceptance passed with `rerank-2.5-lite`; provider quota/billing behavior and production-scale quality remain deployment risks. The normal pipeline uses safe hybrid fallback for provider failures.
+- Grounded generation, generated-answer citations, OpenRouter integration, and answer-quality evaluation remain Module 4 work. Module 4.2 reranking is complete.
 - OCR remains out of scope; scanned image-only PDFs fail explicitly and require a future approved OCR workflow.
 - Full product observability, usage/cost metering, conversation storage, retention/deletion policy, consent/follow-up compliance, and automated RAG quality evaluation remain future work.
 - Local development uses MinIO; production S3/R2 permissions, encryption, lifecycle/retention, CORS, and recovery must be deployment-tested.
 
-## 23. Exact Next Task: Module 4.2 Reranking
+## 23. Exact Next Task: Module 4.3 Grounded Response Contracts
 
-Add a provider-neutral cross-encoder/reranker boundary after the verified Module 4.1 hybrid candidate stage. Rerank only bounded tenant-safe, lifecycle-validated candidates; preserve exact SKU/product-code behavior, source traceability, timeouts, safe failures, and a deterministic test provider. Do not add LLM answer generation, OpenRouter, prompts, product-card formatting, or cost metering in the same slice. Verify reranking quality against the retrieval fixture and keep a safe retrieval-only fallback when the reranker is unavailable.
+Add grounded response contracts over the verified Top-3 evidence boundary. Keep answer generation, citations, missing-evidence fallback, and provider calls behind explicit validated interfaces; do not weaken tenant/lifecycle safety or expose sensitive knowledge content. Module 4.2 is genuinely complete and Module 4.3 can safely begin; OpenRouter and cost metering remain later concerns.
 
 ## 24. Copy-Ready Prompt for a New Development Chat
 
@@ -601,9 +607,9 @@ You are continuing development of the repository at D:\01 TrpleWLabs\chatbot.
 
 First read brain.md completely. Then inspect the current code, TASKS.md, and DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md. Treat current code and immutable migrations as the source of truth. Preserve all unrelated dirty-worktree changes and never expose any .env values or secrets.
 
-Current state: Modules 1, 2, 2.5, 2.6, 2.7, 2.8, all six Module 3 tasks, and Module 4.1 are complete. Module 4.1 adds migration `0021`, active-generation query embedding, mandatory tenant-filtered Qdrant search, PostgreSQL lexical/exact retrieval, RRF with exact-code boost and per-item caps, lifecycle revalidation, evidence API/BFF/dashboard inspector, 54 RAG tests, 52 dashboard tests, and deterministic evaluation with perfect fixture recall/MRR/exact/empty metrics, zero leakage/stale results, and 182 ms p95. `npm.cmd run verify:module4.1` passes. Real Voyage live acceptance remains pending because no key was available.
+Current state: Modules 1, 2, 2.5, 2.6, 2.7, 2.8, all six Module 3 tasks, Module 4.1, and Module 4.2 are complete. Module 4.2 adds provider-neutral bounded reranking after Module 4.1, Voyage `rerank-2.5-lite`, deterministic mode, strict validation, exact-code protection, safe fallback, Top-3 contracts, API/BFF strategy, dashboard modes, 67 RAG tests, 53 dashboard tests, and deterministic/configured Voyage/fallback live acceptance. `npm.cmd run verify:module4.2` passes.
 
-Implement Module 4.2: a provider-neutral bounded reranking stage over Module 4.1 candidates with deterministic tests, safe timeout/failure fallback, preserved exact-code behavior and traceability, and retrieval-quality comparison. Do not implement answer generation or OpenRouter in the same slice.
+Implement Module 4.3: grounded response contracts over the validated Module 4.2 Top-3 evidence boundary. Do not implement OpenRouter, cost metering, or later conversation/product-card functionality in the same slice.
 
 When finished, update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md so the next chat knows exactly what changed, which commands passed, any required environment variables, known risks, and the next task. Never modify an applied migration and never run npm audit fix --force.
 ```

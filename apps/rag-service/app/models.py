@@ -100,6 +100,7 @@ class RetrievalSearchRequest(StrictModel):
     limit: int = Field(default=5, ge=1, le=20)
     filters: RetrievalFilters = Field(default_factory=RetrievalFilters)
     exact_match: bool = True
+    strategy: Literal["hybrid", "reranked"] = "hybrid"
 
 
 class RetrievalGeneration(StrictModel):
@@ -132,9 +133,19 @@ class RetrievalEvidence(StrictModel):
     combined_score: float
     combined_rank: int
     exact_match: bool = False
+    original_hybrid_rank: int | None = None
+    rerank_rank: int | None = None
+    rerank_score: float | None = None
+    final_context_rank: int | None = None
+    selection_reason: str | None = None
 
 
 class RetrievalSearchResponse(StrictModel):
     generation: RetrievalGeneration
     results: list[RetrievalEvidence]
     count: int
+    rerank_status: Literal["completed", "fallback", "disabled"] = "disabled"
+    rerank_provider: str | None = None
+    rerank_model: str | None = None
+    rerank_duration_ms: float | None = None
+    fallback_reason: str | None = None
