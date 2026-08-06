@@ -31,11 +31,20 @@ export class DocumentService {
   static async initiate(tenantId: string, input: DocumentUploadInitDto) {
     const ext = assertFormat(input);
     return withTenantContext(tenantId, async (sql: any) => {
-      const [existing] = await sql`SELECT id, title, original_filename, mime_type, file_extension, status,
+      let [existing] = await sql`SELECT id, title, original_filename, mime_type, file_extension, status,
         file_size_bytes, checksum_sha256, object_key, import_kind, created_at
         FROM documents WHERE tenant_id = ${tenantId} AND checksum_sha256 = ${input.checksum_sha256} FOR UPDATE`;
       if (existing) {
-        if (existing.import_kind !== input.import_kind) throw new Error('This file is already registered as a different import type.');
+        if (existing.import_kind !== input.import_kind) {
+          const resumable = existing.status === 'uploading'
+            && existing.file_extension === ext
+            && Number(existing.file_size_bytes) === input.size_bytes;
+          if (!resumable) throw new Error('This file is already registered as a different import type.');
+          [existing] = await sql`UPDATE documents SET title=${input.filename},original_filename=${input.filename},
+            mime_type=${input.mime_type},import_kind=${input.import_kind},updated_at=CURRENT_TIMESTAMP
+            WHERE id=${existing.id} RETURNING id,title,original_filename,mime_type,file_extension,status,
+              file_size_bytes,checksum_sha256,object_key,import_kind,created_at`;
+        }
         const document = {
           id: existing.id,
           title: existing.title,

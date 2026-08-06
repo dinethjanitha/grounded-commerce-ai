@@ -107,8 +107,10 @@ class HybridRetriever:
 
             vector = validate_embeddings([await self.provider.embed_query(query)], 1, generation["dimension"])[0]
             semantic = await self._semantic(tenant_id, generation, vector, request, candidate_limit)
-            allowed = await self._eligible(connection, tenant_id, generation["id"], semantic)
-            semantic = [row for row in semantic if row.identity[0] in allowed]
+            eligible = await self._eligible(connection, tenant_id, generation["id"], semantic)
+            semantic = [row for row in semantic if row.identity[0] in eligible]
+            for row in semantic:
+                row.payload.update(self._canonical_structured_fields(eligible[row.identity[0]]))
             hybrid_limit = self.settings.rerank_candidate_limit if request.strategy == "reranked" else request.limit
             results = self._fuse(semantic, lexical, hybrid_limit)
             rerank = {"status": "disabled", "provider": None, "model": None, "duration_ms": None, "reason": None, "attempts": 0}
@@ -171,7 +173,9 @@ class HybridRetriever:
             AND (l.search_vector @@ plainto_tsquery('simple',$3) OR ($10 AND
               (lower(coalesce(l.sku,''))=lower($3) OR lower(coalesce(l.product_code,''))=lower($3)
                OR lower(coalesce(l.product_name,''))=lower($3))))
-        ) SELECT * FROM ranked ORDER BY exact_match DESC, text_score DESC, version_id, chunk_id LIMIT $9""",
+        ) SELECT ranked.*,v.structured_data AS revision_structured_data FROM ranked
+          JOIN knowledge_item_versions v ON v.tenant_id=ranked.tenant_id AND v.id=ranked.version_id
+          ORDER BY exact_match DESC, text_score DESC, version_id, chunk_id LIMIT $9""",
           UUID(tenant_id), generation_id, query, filters.knowledge_kind, filters.category, filters.source,
           filters.language, filters.availability, limit, request.exact_match)
         candidates = []
@@ -179,7 +183,10 @@ class HybridRetriever:
             raw_metadata = row["metadata"] or {}
             payload = json.loads(raw_metadata) if isinstance(raw_metadata, str) else dict(raw_metadata)
             payload.update({key: row[key] for key in ("knowledge_item_id", "version_id", "chunk_id", "chunk_type",
-                "title", "content", "source", "sku", "product_code", "product_name", "category", "availability")})
+                "title", "content", "sku", "product_code", "product_name", "category", "availability")})
+            payload.update(self._canonical_structured_fields(row["revision_structured_data"]))
+            if row["source"] is not None:
+                payload["source"] = row["source"]
             payload["revision_id"] = payload.pop("version_id")
             candidates.append(Candidate((str(row["version_id"]), row["chunk_id"]), payload,
                 lexical_score=float(row["text_score"]), lexical_rank=rank, exact_match=row["exact_match"]))
@@ -193,13 +200,13 @@ class HybridRetriever:
         await transaction.start()
         try:
             await connection.execute("SELECT set_config('app.current_tenant_id',$1,true)", tenant_id)
-            rows = await connection.fetch("""SELECT v.id FROM knowledge_item_versions v
+            rows = await connection.fetch("""SELECT v.id,v.structured_data FROM knowledge_item_versions v
               JOIN knowledge_items i ON i.tenant_id=v.tenant_id AND i.id=v.knowledge_item_id
               JOIN knowledge_indexed_revisions r ON r.tenant_id=v.tenant_id AND r.version_id=v.id
               WHERE v.id=ANY($1::uuid[]) AND r.generation_id=$2 AND r.deactivated_at IS NULL
                 AND i.status='published' AND i.published_version=v.version""", revision_ids, generation_id)
             await transaction.commit()
-            return {str(row["id"]) for row in rows}
+            return {str(row["id"]): row["structured_data"] for row in rows}
         except Exception:
             await transaction.rollback()
             raise
@@ -234,16 +241,66 @@ class HybridRetriever:
                 break
         return selected
 
+    @staticmethod
+    def _canonical_structured_fields(raw: Any) -> dict[str, Any]:
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw)
+            except json.JSONDecodeError:
+                return {}
+        if not isinstance(raw, dict):
+            return {}
+        fields = ("name", "sku", "product_code", "code", "brand", "category", "availability",
+            "stock_quantity", "price", "sale_price", "currency", "description", "image_url", "product_url",
+            "question", "answer")
+        return {key: raw[key] for key in fields if raw.get(key) is not None}
+
+    @staticmethod
+    def _source_fields(payload: dict[str, Any]) -> tuple[str | None, dict[str, Any]]:
+        raw_source = payload.get("source")
+        raw_location = payload.get("source_location")
+        if isinstance(raw_location, str):
+            try:
+                raw_location = json.loads(raw_location)
+            except json.JSONDecodeError:
+                raw_location = None
+        source_location = dict(raw_location) if isinstance(raw_location, dict) else {}
+        source = None
+        if isinstance(raw_source, str):
+            source = raw_source.strip()[:500] or None
+        elif isinstance(raw_source, dict):
+            source_location = {**{str(key): value for key, value in raw_source.items()}, **source_location}
+            for key in ("label", "filename", "url", "name"):
+                value = raw_source.get(key)
+                if isinstance(value, str) and value.strip():
+                    source = value.strip()[:500]
+                    break
+        return source, source_location
+
+    @staticmethod
+    def _hierarchy(payload: dict[str, Any]) -> list[str]:
+        raw = payload.get("hierarchy_path")
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw)
+            except json.JSONDecodeError:
+                return []
+        if not isinstance(raw, (list, tuple)):
+            return []
+        return [item.strip() for item in raw if isinstance(item, str) and item.strip()]
+
     def _response(self, candidate, rank):
         p = candidate.payload
+        source, source_location = self._source_fields(p)
         return {
             "knowledge_item_id": p["knowledge_item_id"], "revision_id": p["revision_id"],
             "document_id": p.get("document_id"), "chunk_id": str(p["chunk_id"]),
             "chunk_type": p["chunk_type"], "content": p["content"], "title": p.get("title", "Untitled"),
-            "source": p.get("source"), "page": p.get("page_number"), "heading": p.get("heading"),
-            "hierarchy": p.get("hierarchy_path", []), "source_location": p.get("source_location", {}),
+            "source": source, "page": p.get("page_number"), "heading": p.get("heading"),
+            "hierarchy": self._hierarchy(p), "source_location": source_location,
             "product": {key: p[key] for key in ("sku", "product_code", "name", "product_name", "brand",
-                "category", "availability", "price", "sale_price", "currency") if p.get(key) is not None},
+                "category", "availability", "stock_quantity", "price", "sale_price", "currency", "description",
+                "image_url", "product_url") if p.get(key) is not None},
             "faq": {key: p[key] for key in ("question", "answer", "category") if p.get(key) is not None},
             "semantic_score": candidate.semantic_score, "semantic_rank": candidate.semantic_rank,
             "lexical_score": candidate.lexical_score, "lexical_rank": candidate.lexical_rank,

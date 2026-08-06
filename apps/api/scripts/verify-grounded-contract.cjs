@@ -22,4 +22,11 @@ assert.equal(conflict.preview.state, 'conflicting_evidence');
 assert.equal(conflict.preview.product_cards.length, 0);
 const handoff = shared.buildGroundedContract({ query: 'I need a human agent', locale: 'en', channel: 'web', evidence });
 assert.equal(handoff.preview.fallback.code, 'HUMAN_HANDOFF');
+const canonicalProduct = shared.buildGroundedContract({ query: 'How much is the stand?', locale: 'en', channel: 'web', evidence: [{
+  ...evidence[0], title: 'ViewStand Foldable', content: 'Product: ViewStand Foldable\nSKU: NS-STAND-410\nPrice: 29.00\nCurrency: USD\nAvailability: in stock',
+  product: { name: 'ViewStand Foldable', sku: 'NS-STAND-410', price: '29.99', currency: 'USD', availability: 'in stock', product_url: 'https://shop.example.com/products/viewstand-foldable' },
+}] });
+assert.match(canonicalProduct.request.evidence_blocks[0].content, /Price: 29\.99/);
+assert.doesNotMatch(canonicalProduct.request.evidence_blocks[0].content, /Price: 29\.00/);
+assert.match(canonicalProduct.request.evidence_blocks[0].content, /Product URL: https:\/\/shop\.example\.com\/products\/viewstand-foldable/);
 console.log('Grounded contract verification passed.');

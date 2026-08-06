@@ -75,6 +75,10 @@ export type TenantUpdateDto = z.infer<typeof tenantUpdateSchema>;
 export const knowledgeKindSchema = z.enum(['product', 'faq', 'policy', 'article']);
 export const knowledgeStatusSchema = z.enum(['draft', 'published', 'archived']);
 export const knowledgeIdSchema = z.string().uuid('Knowledge item ID must be a valid UUID');
+export const bulkPublishKnowledgeSchema = z.object({
+  item_ids: z.array(knowledgeIdSchema).min(1, 'Select at least one knowledge item.').max(100, 'Publish at most 100 knowledge items at once.'),
+}).refine((value) => new Set(value.item_ids).size === value.item_ids.length, 'Knowledge item IDs must be unique.');
+export type BulkPublishKnowledgeDto = z.infer<typeof bulkPublishKnowledgeSchema>;
 
 const knowledgeTitle = z.string().trim().min(2, 'A knowledge title is required.').max(255);
 const knowledgeContent = z.string().trim().min(1, 'Knowledge content is required.').max(500_000);

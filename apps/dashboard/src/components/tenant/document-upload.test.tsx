@@ -49,4 +49,16 @@ describe('DocumentUpload', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Object storage could not be reached. Check that MinIO is running, then select the same file to resume.'));
     expect(completeDocumentUpload).not.toHaveBeenCalled();
   });
+
+  it('shows the backend validation reason instead of the generic Axios status', async () => {
+    vi.mocked(initiateDocumentUpload).mockRejectedValue(Object.assign(new Error('Request failed with status code 400'), {
+      isAxiosError: true,
+      response: { data: { error: 'This file is already registered as a different import type.' } },
+    }));
+    renderUpload();
+    await userEvent.click(screen.getByRole('button', { name: 'FAQ' }));
+    await userEvent.upload(screen.getByLabelText('Upload'), catalogFile());
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('This file is already registered as a different import type.'));
+    expect(completeDocumentUpload).not.toHaveBeenCalled();
+  });
 });

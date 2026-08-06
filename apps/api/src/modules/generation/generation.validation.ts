@@ -8,9 +8,18 @@ const htmlPattern = /<\/?[a-z][^>]*>|javascript:|data:text\/html/i;
 const internalPattern = /\b(chain[- ]of[- ]thought|hidden reasoning|system prompt|developer message|internal instruction)\b/i;
 const numericPattern = /(?:[$€£¥]\s*)?\d+(?:[.,]\d+)*(?:\s*%|\s*[A-Z]{3})?/g;
 const productCodePattern = /\b(?=[A-Z0-9-]{5,}\b)(?=[A-Z0-9-]*\d)[A-Z0-9]+(?:-[A-Z0-9]+)+\b/g;
-const availabilityPattern = /\b(in stock|out of stock|available|unavailable|pre-?order|back-?order|sold out)\b/gi;
+const availabilityPattern = /\b(not available|in stock|out of stock|available|unavailable|pre-?order|back-?order|sold out)\b/gi;
 
 function normalized(value: string) { return value.toLowerCase().replace(/\s+/g, ' ').trim(); }
+
+function availabilityState(value: string) {
+  const normalizedValue = normalized(value);
+  if (/\b(out of stock|not available|unavailable|sold out)\b/.test(normalizedValue)) return 'unavailable';
+  if (/\b(in stock|available)\b/.test(normalizedValue)) return 'available';
+  if (/\bpre-?order\b/.test(normalizedValue)) return 'preorder';
+  if (/\bback-?order\b/.test(normalizedValue)) return 'backorder';
+  return null;
+}
 
 export function safeGenerationFallback(preview: GroundedResponse): GroundedResponse {
   if (['no_evidence', 'conflicting_evidence', 'human_handoff'].includes(preview.state)) return preview;
@@ -43,7 +52,9 @@ export function finalizeGeneratedResponse(
     ...preview.product_cards.flatMap((card) => Object.values(card).filter((value): value is string => typeof value === 'string')),
   ].join(' '));
   for (const url of parsed.answer.match(urlPattern) || []) {
-    const allowed = preview.product_cards.some((card) => card.product_url === url || card.image_url === url);
+    const withoutSentencePunctuation = url.replace(/[.,;:!?]+$/, '');
+    const allowed = preview.product_cards.some((card) => card.product_url === url || card.image_url === url
+      || card.product_url === withoutSentencePunctuation || card.image_url === withoutSentencePunctuation);
     if (!allowed) throw new Error('INVENTED_URL');
   }
   for (const claim of parsed.answer.match(numericPattern) || []) {
@@ -54,7 +65,9 @@ export function finalizeGeneratedResponse(
     if (!evidenceText.includes(normalized(code))) throw new Error('UNSUPPORTED_PRODUCT_CODE');
   }
   for (const availability of parsed.answer.match(availabilityPattern) || []) {
-    if (!evidenceText.includes(normalized(availability))) throw new Error('UNSUPPORTED_AVAILABILITY_CLAIM');
+    const claimState = availabilityState(availability);
+    const supportedStates = new Set((evidenceText.match(availabilityPattern) || []).map(availabilityState));
+    if (!claimState || !supportedStates.has(claimState)) throw new Error('UNSUPPORTED_AVAILABILITY_CLAIM');
   }
 
   const canonical = new Map(preview.citations.map((citation) => [citation.reference_id, citation]));

@@ -220,6 +220,14 @@ export async function publishKnowledgeItem(itemId: string) {
   return (await dashboardApi.post<{ item: KnowledgeItem }>(`/tenant/knowledge/${encodeURIComponent(itemId)}/publish`)).data.item;
 }
 
+export interface BulkPublishResult {
+  requested: number; published: number; already_published: number; failed: number;
+  results: Array<{ item_id: string; status: 'published' | 'already_published' | 'failed'; error?: 'NOT_FOUND' | 'ARCHIVED' }>;
+}
+export async function bulkPublishKnowledgeItems(item_ids: string[]) {
+  return (await dashboardApi.post<BulkPublishResult>('/tenant/knowledge/bulk-publish', { item_ids })).data;
+}
+
 export async function archiveKnowledgeItem(itemId: string) {
   return (await dashboardApi.post<{ item: KnowledgeItem }>(`/tenant/knowledge/${encodeURIComponent(itemId)}/archive`)).data.item;
 }
@@ -310,6 +318,7 @@ export async function updateFaqMapping(importId: string, column_mapping: Record<
 export async function correctFaqPair(importId: string, pairId: string, values: Partial<Record<FaqField, string | string[]>>) { return (await dashboardApi.patch(`/tenant/faq-imports/${encodeURIComponent(importId)}/pairs/${encodeURIComponent(pairId)}`, { values })).data; }
 export async function decideFaqPair(importId: string, pairId: string, decision: 'include' | 'exclude') { return (await dashboardApi.patch(`/tenant/faq-imports/${encodeURIComponent(importId)}/pairs/${encodeURIComponent(pairId)}/decision`, { decision })).data; }
 export async function confirmFaqImport(importId: string) { return (await dashboardApi.post(`/tenant/faq-imports/${encodeURIComponent(importId)}/confirm`)).data; }
+export async function publishFaqImport(importId: string) { return (await dashboardApi.post<BulkPublishResult>(`/tenant/faq-imports/${encodeURIComponent(importId)}/publish`)).data; }
 export async function cancelFaqImport(importId: string) { return (await dashboardApi.post(`/tenant/faq-imports/${encodeURIComponent(importId)}/cancel`)).data; }
 
 export interface DocumentImportSummary {

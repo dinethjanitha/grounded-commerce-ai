@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 
+from app.models import RetrievalEvidence
 from app.retrieval import Candidate, HybridRetriever
 
 
@@ -31,3 +32,76 @@ def test_exact_code_boost_wins_and_per_item_limit_prevents_domination():
     results = retriever(per_item=1)._fuse(semantic, lexical, 5)
     assert [row.identity for row in results] == [("r2", "sku"), ("r1", "c1")]
     assert results[0].combined_score > 1
+
+
+def test_structured_catalog_source_becomes_location_without_breaking_response_contract():
+    value = candidate("11111111-1111-4111-8111-111111111111", "sku-1",
+        "22222222-2222-4222-8222-222222222222")
+    value.payload["source"] = {
+        "document_id": "33333333-3333-4333-8333-333333333333",
+        "catalog_import_id": "44444444-4444-4444-8444-444444444444",
+        "source_identity": "catalog-row-hash",
+        "source_row_number": 4,
+    }
+    response = retriever()._response(value, 1)
+    evidence = RetrievalEvidence.model_validate(response)
+    assert evidence.source is None
+    assert evidence.source_location["source_row_number"] == 4
+    assert evidence.source_location["catalog_import_id"] == "44444444-4444-4444-8444-444444444444"
+
+
+def test_structured_source_uses_safe_display_label_and_preserves_explicit_location():
+    value = candidate("11111111-1111-4111-8111-111111111111", "chunk-1",
+        "22222222-2222-4222-8222-222222222222")
+    value.payload.update({"source": {"filename": "catalog.csv", "source_row_number": 7},
+        "source_location": {"row": 7}})
+    response = retriever()._response(value, 1)
+    assert response["source"] == "catalog.csv"
+    assert response["source_location"] == {"filename": "catalog.csv", "source_row_number": 7, "row": 7}
+
+
+def test_canonical_revision_fields_hydrate_product_links_and_price():
+    value = candidate("11111111-1111-4111-8111-111111111111", "sku-1",
+        "22222222-2222-4222-8222-222222222222")
+    value.payload.update(retriever()._canonical_structured_fields({
+        "name": "ViewStand Foldable",
+        "sku": "NS-STAND-410",
+        "price": "29.99",
+        "currency": "USD",
+        "availability": "in stock",
+        "product_url": "https://shop.example.com/products/viewstand-foldable",
+        "image_url": "https://shop.example.com/images/viewstand-foldable.jpg",
+    }))
+
+    response = retriever()._response(value, 1)
+
+    assert response["product"]["price"] == "29.99"
+    assert response["product"]["product_url"] == "https://shop.example.com/products/viewstand-foldable"
+    assert response["product"]["image_url"] == "https://shop.example.com/images/viewstand-foldable.jpg"
+
+
+def test_serialized_document_hierarchy_and_location_validate_as_native_json():
+    value = candidate("11111111-1111-4111-8111-111111111111", "policy-1",
+        "22222222-2222-4222-8222-222222222222")
+    value.payload.update({
+        "chunk_type": "policy",
+        "hierarchy_path": '["Northstar Gear Customer Policy Manual", "Product warranties"]',
+        "source_location": '{"page": 4, "section": "Product warranties"}',
+    })
+
+    response = retriever()._response(value, 1)
+    evidence = RetrievalEvidence.model_validate(response)
+
+    assert evidence.hierarchy == ["Northstar Gear Customer Policy Manual", "Product warranties"]
+    assert evidence.source_location == {"page": 4, "section": "Product warranties"}
+
+
+def test_invalid_serialized_document_metadata_falls_back_safely():
+    value = candidate("11111111-1111-4111-8111-111111111111", "policy-1",
+        "22222222-2222-4222-8222-222222222222")
+    value.payload.update({"hierarchy_path": "not-json", "source_location": "not-json"})
+
+    response = retriever()._response(value, 1)
+
+    assert response["hierarchy"] == []
+    assert response["source_location"] == {}

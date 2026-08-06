@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { CollapsibleKnowledgeSection } from '@/components/tenant/collapsible-knowledge-section';
 import { Input } from '@/components/ui/input';
 import { getApiErrorMessage } from '@/lib/auth/client';
 import {
@@ -35,15 +35,17 @@ export function DocumentImportReview({ canManage }: { canManage: boolean }) {
   const retry = useMutation({ mutationFn: retryDocumentImport, onSuccess() { toast.success('Document queued for retry.'); refresh(); }, onError(error) { toast.error(getApiErrorMessage(error, 'Document could not be retried.')); } });
   const cancelJob = useMutation({ mutationFn: cancelDocumentImportJob, onSuccess() { toast.success('Document processing cancelled.'); refresh(); }, onError(error) { toast.error(getApiErrorMessage(error, 'Document processing could not be cancelled.')); } });
   const items = imports.data?.imports || [];
-  if (imports.isLoading) return <Card><CardHeader><CardTitle>Document extraction</CardTitle></CardHeader><CardContent><State icon={LoaderCircle} text="Loading document imports..." spin /></CardContent></Card>;
-  if (imports.isError) return <Card><CardHeader><CardTitle>Document extraction</CardTitle></CardHeader><CardContent><State icon={AlertTriangle} text="Document imports could not be loaded." /></CardContent></Card>;
-  if (!items.length) return <Card><CardHeader><CardTitle>Document extraction</CardTitle><CardDescription>PDF, DOCX, text, and Markdown imports will appear here.</CardDescription></CardHeader><CardContent><State icon={FileText} text="No document imports yet." /></CardContent></Card>;
-  return <Card><CardHeader><CardTitle>Document extraction</CardTitle><CardDescription>Review hierarchical PDF, DOCX, text, and Markdown extraction before creating a draft.</CardDescription></CardHeader><CardContent className="space-y-4">
+  const needsAttention = items.filter((item) => item.status === 'awaiting_review' || item.job_status === 'failed').length;
+  const summary = needsAttention > 0 ? <Badge variant="warning">{needsAttention} need review</Badge> : items.length ? <Badge variant="neutral">{items.length} imports</Badge> : undefined;
+  if (imports.isLoading) return <CollapsibleKnowledgeSection sectionId="document-extraction" title="Document extraction"><State icon={LoaderCircle} text="Loading document imports..." spin /></CollapsibleKnowledgeSection>;
+  if (imports.isError) return <CollapsibleKnowledgeSection sectionId="document-extraction" title="Document extraction" summary={<Badge variant="danger">Unavailable</Badge>}><State icon={AlertTriangle} text="Document imports could not be loaded." /></CollapsibleKnowledgeSection>;
+  if (!items.length) return <CollapsibleKnowledgeSection sectionId="document-extraction" title="Document extraction" description="PDF, DOCX, text, and Markdown imports will appear here."><State icon={FileText} text="No document imports yet." /></CollapsibleKnowledgeSection>;
+  return <CollapsibleKnowledgeSection sectionId="document-extraction" title="Document extraction" description="Review hierarchical PDF, DOCX, text, and Markdown extraction before creating a draft." summary={summary} contentClassName="space-y-4">
     <div className="flex gap-2 overflow-x-auto pb-1" aria-label="Document imports">{items.map((item) => <div key={item.job_id} className={cn('min-w-52 rounded-md border px-3 py-2', selectedId === item.id && 'border-primary bg-primary-soft')}><button type="button" onClick={() => { setActiveId(item.id); setPage(1); }} disabled={!item.id} className="block w-full text-left"><span className="flex items-center justify-between gap-2"><span className="truncate text-xs font-semibold">{item.filename}</span><Badge variant={item.job_status === 'failed' ? 'danger' : item.status === 'confirmed' ? 'success' : item.status === 'awaiting_review' ? 'warning' : 'neutral'}>{item.job_status === 'processing' ? `${item.job_stage} ${item.job_progress}%` : item.status || item.job_status}</Badge></span><span className="mt-1 block text-[0.6875rem] text-muted-foreground">{item.file_extension.toUpperCase()} / attempt {item.attempts}</span>{item.job_status === 'failed' && <span className="mt-2 block text-[0.6875rem] text-danger">{item.error_message || 'Extraction failed.'}</span>}</button><div className="flex gap-1">{item.job_status === 'failed' && canManage && <Button size="sm" variant="outline" className="mt-2" disabled={retry.isPending} onClick={() => retry.mutate(item.job_id)}><RotateCcw className="size-3.5" /> Retry</Button>}{canManage && !item.id && ['queued', 'processing'].includes(item.job_status) && <Button size="sm" variant="ghost" className="mt-2" disabled={cancelJob.isPending} onClick={() => cancelJob.mutate(item.job_id)}><X className="size-3.5" /> Cancel</Button>}</div></div>)}</div>
     {detail.isLoading && <State icon={LoaderCircle} text="Loading document preview..." spin />}
     {detail.isError && <State icon={AlertTriangle} text="Document preview could not be loaded." />}
     {detail.data && <DocumentDetail key={detail.data.import.id} data={detail.data} canManage={canManage} page={page} setPage={setPage} status={status} setStatus={(value) => { setStatus(value); setPage(1); }} heading={heading} setHeading={(value) => { setHeading(value); setPage(1); }} search={search} setSearch={(value) => { setSearch(value); setPage(1); }} refresh={refresh} confirm={() => confirm.mutate()} cancel={() => cancel.mutate()} pending={confirm.isPending || cancel.isPending} />}
-  </CardContent></Card>;
+  </CollapsibleKnowledgeSection>;
 }
 
 function DocumentDetail({ data, canManage, page, setPage, status, setStatus, heading, setHeading, search, setSearch, refresh, confirm, cancel, pending }: {

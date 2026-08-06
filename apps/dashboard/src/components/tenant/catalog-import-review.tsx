@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { CollapsibleKnowledgeSection } from '@/components/tenant/collapsible-knowledge-section';
 import { Input } from '@/components/ui/input';
 import { getApiErrorMessage } from '@/lib/auth/client';
 import { cancelCatalogImport, confirmCatalogImport, correctCatalogRow, getCatalogImport, getCatalogImports, updateCatalogMapping, type CatalogField, type CatalogImportRow, type CatalogRowStatus } from '@/lib/tenant/client';
@@ -27,12 +27,15 @@ export function CatalogImportReview({ canManage }: { canManage: boolean }) {
   const confirm = useMutation({ mutationFn: () => confirmCatalogImport(activeId!), onSuccess() { toast.success('Product drafts created.'); refresh(); }, onError(error) { toast.error(getApiErrorMessage(error, 'Catalog could not be confirmed.')); } });
   const cancel = useMutation({ mutationFn: () => cancelCatalogImport(activeId!), onSuccess() { toast.success('Catalog import cancelled.'); refresh(); }, onError(error) { toast.error(getApiErrorMessage(error, 'Catalog could not be cancelled.')); } });
   const list = imports.data?.imports || [];
-  return <Card><CardHeader className="flex-row items-start justify-between gap-3"><div><CardTitle>Catalog imports</CardTitle><CardDescription>Review CSV mappings and product rows before creating drafts.</CardDescription></div><Button size="icon-sm" variant="ghost" aria-label="Refresh catalog imports" onClick={refresh}><RefreshCw className="size-4" /></Button></CardHeader><CardContent>
+  const needsAttention = list.filter((item) => item.status === 'awaiting_review' || item.job_status === 'failed').length;
+  return <CollapsibleKnowledgeSection sectionId="catalog-imports" title="Catalog imports" description="Review CSV mappings and product rows before creating drafts."
+    summary={needsAttention > 0 ? <Badge variant="warning">{needsAttention} need review</Badge> : list.length ? <Badge variant="neutral">{list.length} imports</Badge> : undefined}
+    actions={<Button size="icon-sm" variant="ghost" aria-label="Refresh catalog imports" onClick={refresh}><RefreshCw className="size-4" /></Button>}>
     {imports.isLoading && <State icon={LoaderCircle} text="Loading catalog imports..." spin />}
     {imports.isError && <State icon={CircleX} text="Catalog imports could not be loaded." action={<Button size="sm" variant="outline" onClick={() => imports.refetch()}>Retry</Button>} />}
     {!imports.isLoading && !imports.isError && !list.length && <State icon={FileSpreadsheet} text="No CSV imports yet." />}
     {list.length > 0 && <div className="grid gap-4 xl:grid-cols-[16rem_minmax(0,1fr)]"><div className="divide-y border-r border-border pr-3">{list.map((item) => <button key={item.id || item.job_id} className={cn('w-full px-2 py-3 text-left hover:bg-surface-muted', item.id === activeId && 'bg-primary-soft')} onClick={() => { if (item.id) { setSelectedId(item.id); setRowPage(1); } }} disabled={!item.id}><span className="block truncate text-xs font-semibold">{item.filename}</span><span className="mt-1 flex items-center gap-2 text-[0.6875rem] text-muted-foreground"><Badge variant={item.job_status === 'failed' ? 'danger' : item.status === 'confirmed' ? 'success' : 'warning'}>{item.status || item.job_stage}</Badge>{item.job_progress}%</span>{item.error_code && <span className="mt-1 block text-[0.6875rem] text-danger">{item.error_code}</span>}</button>)}</div><div className="min-w-0">{activeId && detail.isLoading && <State icon={LoaderCircle} text="Loading review..." spin />}{activeId && detail.isError && <State icon={CircleX} text="Review could not be loaded." action={<Button size="sm" variant="outline" onClick={() => detail.refetch()}>Retry</Button>} />}{detail.data && <ImportDetail key={`${detail.data.import.id}-${detail.data.import.updated_at}`} data={detail.data} canManage={canManage} rowStatus={rowStatus} setRowStatus={(status) => { setRowStatus(status); setRowPage(1); }} rowPage={rowPage} setRowPage={setRowPage} saveMapping={(value) => mapping.mutate(value)} saving={mapping.isPending} confirm={() => confirm.mutate()} cancel={() => cancel.mutate()} pending={confirm.isPending || cancel.isPending} onCorrect={async (rowId, values) => { await correctCatalogRow(activeId!, rowId, values); refresh(); }} />}</div></div>}
-  </CardContent></Card>;
+  </CollapsibleKnowledgeSection>;
 }
 
 function ImportDetail({ data, canManage, rowStatus, setRowStatus, rowPage, setRowPage, saveMapping, saving, confirm, cancel, pending, onCorrect }: { data: Awaited<ReturnType<typeof getCatalogImport>>; canManage: boolean; rowStatus?: CatalogRowStatus; setRowStatus: (value?: CatalogRowStatus) => void; rowPage: number; setRowPage: (value: number) => void; saveMapping: (value: Record<string, CatalogField | null>) => void; saving: boolean; confirm: () => void; cancel: () => void; pending: boolean; onCorrect: (rowId: string, values: Partial<Record<CatalogField, string>>) => Promise<void> }) {

@@ -3,6 +3,7 @@ import { FileQuestion, FileSpreadsheet, Files, Upload } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { getApiErrorMessage } from '@/lib/auth/client';
 import { completeDocumentUpload, initiateDocumentUpload } from '@/lib/tenant/client';
 export function DocumentUpload({ disabled = false }: { disabled?: boolean }) {
   const queryClient = useQueryClient();
@@ -35,7 +36,7 @@ export function DocumentUpload({ disabled = false }: { disabled?: boolean }) {
         : `${label} upload queued.`);
     } catch (error) {
       setProgress(null);
-      toast.error(error instanceof Error ? error.message : 'Upload failed.');
+      toast.error(getApiErrorMessage(error, error instanceof Error ? error.message : 'Upload failed.'));
     }
   }
   const accept = kind === 'catalog' ? '.csv' : kind === 'faq' ? '.csv,.txt,.md' : '.pdf,.docx,.txt,.md';

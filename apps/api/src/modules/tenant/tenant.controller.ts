@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { Request, Response, Router } from 'express';
 import {
   acceptInvitationSchema, createInvitationSchema, invitationIdSchema, memberIdSchema,
-  createKnowledgeItemSchema, knowledgeIdSchema, knowledgeListQuerySchema, paginationSchema,
+  createKnowledgeItemSchema, knowledgeIdSchema, knowledgeListQuerySchema, bulkPublishKnowledgeSchema, paginationSchema,
   tenantUpdateSchema, updateKnowledgeItemSchema, updateMemberSchema,
   documentUploadInitSchema, documentUploadCompleteSchema,
   catalogImportIdSchema, catalogRowIdSchema, catalogImportListQuerySchema, catalogRowsQuerySchema,
@@ -159,6 +159,11 @@ tenantRouter.post('/knowledge', requireRoles('owner', 'admin'), async (req: Auth
   catch (error) { sendError(res, error, 'Knowledge item creation failed.'); }
 });
 
+tenantRouter.post('/knowledge/bulk-publish', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json(await KnowledgeService.bulkPublish(req.tenantId!, bulkPublishKnowledgeSchema.parse(req.body).item_ids, knowledgeContext(req))); }
+  catch (error) { sendError(res, error, 'Knowledge items could not be published.'); }
+});
+
 tenantRouter.get('/knowledge-index/status', async (req: AuthenticatedRequest, res: Response) => {
   try { res.json(await KnowledgeService.indexStatus(req.tenantId!)); }
   catch (error) { sendError(res,error,'Index status could not be loaded.'); }
@@ -237,6 +242,11 @@ tenantRouter.patch('/faq-imports/:importId/pairs/:pairId/decision', requireRoles
 tenantRouter.post('/faq-imports/:importId/confirm', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
   try { res.json(await FaqService.confirm(req.tenantId!, faqImportIdSchema.parse(req.params.importId), knowledgeContext(req))); }
   catch (error) { sendError(res, error, 'FAQ import could not be confirmed.'); }
+});
+
+tenantRouter.post('/faq-imports/:importId/publish', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json(await KnowledgeService.publishFaqImport(req.tenantId!, faqImportIdSchema.parse(req.params.importId), knowledgeContext(req))); }
+  catch (error) { sendError(res, error, 'FAQ knowledge could not be published.'); }
 });
 
 tenantRouter.post('/faq-imports/:importId/cancel', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {

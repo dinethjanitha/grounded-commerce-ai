@@ -8,7 +8,14 @@ import { GenerationProviderError, type GenerationProvider, type GenerationServic
 import { UsageService } from '../usage/usage.service.js';
 
 const skipStates = new Set(['no_evidence', 'conflicting_evidence', 'human_handoff', 'unsafe_product_data']);
+const safeRejectionCodes = new Set(['GENERATION_NOT_ALLOWED', 'DETERMINISTIC_STATE_TAMPERING', 'MODEL_PRODUCT_CARDS_REJECTED',
+  'CITATIONS_REQUIRED', 'UNSAFE_ANSWER_CONTENT', 'INVENTED_URL', 'UNSUPPORTED_NUMERIC_CLAIM',
+  'UNSUPPORTED_PRODUCT_CODE', 'UNSUPPORTED_AVAILABILITY_CLAIM', 'UNKNOWN_CITATION']);
 export function shouldSkipGeneration(state: string) { return skipStates.has(state); }
+
+function rejectionCode(error: unknown) {
+  return error instanceof Error && safeRejectionCodes.has(error.message) ? error.message : 'GENERATED_OUTPUT_REJECTED';
+}
 
 function skippedResponse(preview: GroundedResponse, started: number): GenerationServiceResponse {
   return {
@@ -44,10 +51,10 @@ async function executePreparedResponse(
     let reason: string | null = generated.fallbackModelUsed ? 'FALLBACK_MODEL_USED' : null;
     try {
       response = finalizeGeneratedResponse(generated.output, prepared.request, prepared.preview);
-    } catch {
+    } catch (error) {
       response = safeGenerationFallback(prepared.preview);
       status = 'invalid_output';
-      reason = 'GENERATED_OUTPUT_REJECTED';
+      reason = rejectionCode(error);
     }
     const attempts = generated.attemptRecords || [];
     if (attempts.length) attempts[attempts.length - 1] = { ...attempts[attempts.length - 1], status, failureCode: reason };

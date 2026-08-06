@@ -8,6 +8,12 @@ export interface KnowledgeAuditContext {
   requestId?: string;
 }
 
+type BulkPublishItemResult = {
+  item_id: string;
+  status: 'published' | 'already_published' | 'failed';
+  error?: 'NOT_FOUND' | 'ARCHIVED';
+};
+
 export class KnowledgeService {
   private static async audit(sql: any, tenantId: string, context: KnowledgeAuditContext, action: string, itemId: string, previous: unknown, next: unknown) {
     await sql`
@@ -130,34 +136,78 @@ export class KnowledgeService {
 
   static async publish(tenantId: string, itemId: string, context: KnowledgeAuditContext) {
     return withTenantContext(tenantId, async (sql: any) => {
-      const items = await sql`SELECT * FROM knowledge_items WHERE id = ${itemId} FOR UPDATE`;
-      if (!items.length) throw new Error('Knowledge item was not found.');
-      if (items[0].status === 'archived') throw new Error('Archived knowledge cannot be published.');
-      if (items[0].status === 'published' && Number(items[0].published_version) === Number(items[0].current_version)) return items[0];
-      const updated = await sql`
-        UPDATE knowledge_items SET status = 'published', published_version = current_version,
-          published_at = CURRENT_TIMESTAMP, updated_by = ${context.actorId}, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ${itemId}
-        RETURNING id, tenant_id, kind, source_type, language, status, current_version, published_version,
-          tags, metadata, created_by, updated_by, created_at, updated_at, published_at
-      `;
-      await sql`
-        INSERT INTO knowledge_jobs (tenant_id, knowledge_item_id, version_id, job_type, generation_id, configuration_checksum)
-        SELECT ${tenantId}, ${itemId}, v.id, 'index', g.id, g.configuration_checksum
-        FROM knowledge_item_versions v CROSS JOIN LATERAL (
-          SELECT id,configuration_checksum FROM embedding_index_generations
-          WHERE status IN ('building','active') ORDER BY CASE status WHEN 'building' THEN 0 ELSE 1 END,created_at DESC LIMIT 1
-        ) g WHERE v.knowledge_item_id = ${itemId} AND v.version = ${updated[0].published_version}
-        ON CONFLICT DO NOTHING
-      `;
-      await sql`
-        INSERT INTO knowledge_jobs (tenant_id, knowledge_item_id, version_id, job_type)
-        SELECT ${tenantId}, ${itemId}, v.id, 'index' FROM knowledge_item_versions v
-        WHERE v.knowledge_item_id=${itemId} AND v.version=${updated[0].published_version}
-          AND NOT EXISTS (SELECT 1 FROM embedding_index_generations WHERE status IN ('building','active'))
-      `;
-      await this.audit(sql, tenantId, context, 'knowledge.published', itemId, { status: items[0].status, published_version: items[0].published_version }, updated[0]);
-      return updated[0];
+      const [item] = await sql`SELECT * FROM knowledge_items WHERE id=${itemId} FOR UPDATE`;
+      if (!item) throw new Error('Knowledge item was not found.');
+      if (item.status === 'archived') throw new Error('Archived knowledge cannot be published.');
+      return (await this.publishLockedItem(sql,tenantId,item,context)).item;
+    });
+  }
+
+  private static async publishLockedItem(sql: any, tenantId: string, item: any, context: KnowledgeAuditContext) {
+    if (item.status === 'published' && Number(item.published_version) === Number(item.current_version)) {
+      return { item,status: 'already_published' as const };
+    }
+    const [updated] = await sql`
+      UPDATE knowledge_items SET status='published',published_version=current_version,published_at=CURRENT_TIMESTAMP,
+        updated_by=${context.actorId},updated_at=CURRENT_TIMESTAMP WHERE id=${item.id}
+      RETURNING id,tenant_id,kind,source_type,language,status,current_version,published_version,tags,metadata,
+        created_by,updated_by,created_at,updated_at,published_at
+    `;
+    await sql`
+      INSERT INTO knowledge_jobs (tenant_id,knowledge_item_id,version_id,job_type,generation_id,configuration_checksum)
+      SELECT ${tenantId},${item.id},v.id,'index',g.id,g.configuration_checksum
+      FROM knowledge_item_versions v CROSS JOIN LATERAL (
+        SELECT id,configuration_checksum FROM embedding_index_generations WHERE status IN ('building','active')
+        ORDER BY CASE status WHEN 'building' THEN 0 ELSE 1 END,created_at DESC LIMIT 1
+      ) g WHERE v.knowledge_item_id=${item.id} AND v.version=${updated.published_version}
+      ON CONFLICT DO NOTHING
+    `;
+    await sql`
+      INSERT INTO knowledge_jobs (tenant_id,knowledge_item_id,version_id,job_type)
+      SELECT ${tenantId},${item.id},v.id,'index' FROM knowledge_item_versions v
+      WHERE v.knowledge_item_id=${item.id} AND v.version=${updated.published_version}
+        AND NOT EXISTS (SELECT 1 FROM embedding_index_generations WHERE status IN ('building','active'))
+      ON CONFLICT DO NOTHING
+    `;
+    await this.audit(sql,tenantId,context,'knowledge.published',item.id,
+      { status: item.status,published_version: item.published_version },updated);
+    return { item: updated,status: 'published' as const };
+  }
+
+  private static async bulkPublishWithSql(sql: any, tenantId: string, itemIds: string[], context: KnowledgeAuditContext) {
+    const items: any[] = await sql`SELECT * FROM knowledge_items WHERE id=ANY(${itemIds}::uuid[]) ORDER BY id FOR UPDATE`;
+    const byId = new Map(items.map((item) => [String(item.id),item]));
+    const results: BulkPublishItemResult[] = [];
+    for (const itemId of itemIds) {
+      const item = byId.get(itemId);
+      if (!item) { results.push({ item_id: itemId,status: 'failed',error: 'NOT_FOUND' }); continue; }
+      if (item.status === 'archived') { results.push({ item_id: itemId,status: 'failed',error: 'ARCHIVED' }); continue; }
+      const published = await this.publishLockedItem(sql,tenantId,item,context);
+      results.push({ item_id: itemId,status: published.status });
+    }
+    return {
+      requested: itemIds.length,
+      published: results.filter((item) => item.status === 'published').length,
+      already_published: results.filter((item) => item.status === 'already_published').length,
+      failed: results.filter((item) => item.status === 'failed').length,
+      results,
+    };
+  }
+
+  static async bulkPublish(tenantId: string, itemIds: string[], context: KnowledgeAuditContext) {
+    return withTenantContext(tenantId,(sql: any) => this.bulkPublishWithSql(sql,tenantId,itemIds,context));
+  }
+
+  static async publishFaqImport(tenantId: string, importId: string, context: KnowledgeAuditContext) {
+    return withTenantContext(tenantId,async (sql: any) => {
+      const [faqImport] = await sql`SELECT id,status FROM faq_imports WHERE id=${importId}`;
+      if (!faqImport) throw new Error('FAQ import was not found.');
+      if (faqImport.status !== 'confirmed') throw new Error('Confirm the FAQ import before publishing it.');
+      const rows: any[] = await sql`SELECT knowledge_item_id FROM faq_sources WHERE last_import_id=${importId} ORDER BY last_source_pair_number`;
+      const itemIds = rows.map((row) => String(row.knowledge_item_id));
+      if (itemIds.length > 100) throw new Error('This FAQ import has more than 100 items. Publish it in selected batches from the knowledge library.');
+      if (!itemIds.length) return { requested: 0,published: 0,already_published: 0,failed: 0,results: [] };
+      return this.bulkPublishWithSql(sql,tenantId,itemIds,context);
     });
   }
 
@@ -184,16 +234,21 @@ export class KnowledgeService {
   static async indexStatus(tenantId: string) {
     return withTenantContext(tenantId, async (sql) => {
       const [configuration] = await sql`
-        SELECT logical_name,generation,provider,model,dimension,distance_metric,
+        SELECT id,logical_name,generation,provider,model,dimension,distance_metric,
           document_input_mode,query_input_mode,status,created_at,activated_at,draining_at
-        FROM embedding_index_generations WHERE status IN ('building','active','draining')
-        ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'building' THEN 1 ELSE 2 END,created_at DESC LIMIT 1
+        FROM embedding_index_generations
+        WHERE logical_name='tenant_knowledge' AND status IN ('building','active')
+        ORDER BY CASE status WHEN 'building' THEN 0 ELSE 1 END,created_at DESC LIMIT 1
       `;
+      const generationId = configuration?.id ?? null;
       const jobs = await sql`
         SELECT j.id,j.knowledge_item_id,j.version_id,j.job_type,j.status,j.stage,j.progress,j.attempts,j.max_attempts,
           j.expected_point_count,j.actual_point_count,j.retryable,j.error_code,j.error_message,j.next_retry_at,
           j.created_at,j.started_at,j.completed_at,i.title,i.kind
         FROM knowledge_jobs j LEFT JOIN knowledge_items i ON i.id=j.knowledge_item_id AND i.tenant_id=j.tenant_id
+        WHERE j.job_type='index'
+          AND ((${generationId}::uuid IS NOT NULL AND j.generation_id=${generationId}::uuid)
+            OR (${generationId}::uuid IS NULL AND j.generation_id IS NULL))
         ORDER BY j.created_at DESC LIMIT 50
       `;
       const [summary] = await sql`
@@ -201,8 +256,24 @@ export class KnowledgeService {
           count(*) FILTER (WHERE status IN ('queued','processing'))::int AS pending,
           count(*) FILTER (WHERE status='failed')::int AS failed
         FROM knowledge_jobs WHERE job_type='index'
+          AND ((${generationId}::uuid IS NOT NULL AND generation_id=${generationId}::uuid)
+            OR (${generationId}::uuid IS NULL AND generation_id IS NULL))
       `;
-      return { configuration: configuration || null, summary, jobs };
+      const safeConfiguration = configuration ? {
+        logical_name: configuration.logical_name,
+        generation: configuration.generation,
+        provider: configuration.provider,
+        model: configuration.model,
+        dimension: configuration.dimension,
+        distance_metric: configuration.distance_metric,
+        document_input_mode: configuration.document_input_mode,
+        query_input_mode: configuration.query_input_mode,
+        status: configuration.status,
+        created_at: configuration.created_at,
+        activated_at: configuration.activated_at,
+        draining_at: configuration.draining_at,
+      } : null;
+      return { configuration: safeConfiguration, summary, jobs };
     });
   }
 

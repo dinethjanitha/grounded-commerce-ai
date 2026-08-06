@@ -13,6 +13,15 @@ from .embeddings import EmbeddingMetadata
 VECTOR_NAMESPACE = UUID("4e4c6613-c96c-4d68-9f4d-921874836356")
 
 
+def decoded_json(value: Any, fallback: Any) -> Any:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            return fallback
+    return value
+
+
 @dataclass(frozen=True)
 class IndexChunk:
     chunk_id: str
@@ -37,14 +46,16 @@ def build_index_chunks(revision: dict[str, Any], document_chunks: list[dict[str,
             str(row.get("effective_content") or row["content"]), {
                 "page_number": row.get("page_number"), "block_index": row.get("block_index"),
                 "heading": row.get("heading_title"), "parent_heading": row.get("parent_heading"),
-                "hierarchy_path": row.get("hierarchy_path") or [], "source_location": row.get("source_location") or {},
+                "hierarchy_path": decoded_json(row.get("hierarchy_path"), []) or [],
+                "source_location": decoded_json(row.get("source_location"), {}) or {},
             }) for row in document_chunks]
     source = structured.get("source")
     source_identity = source.get("source_identity") if isinstance(source, dict) else None
     identity = str(structured.get("sku") or source_identity or revision["id"])
     metadata = {key: structured.get(key) for key in (
         "name", "sku", "product_code", "code", "brand", "category", "availability", "stock_quantity",
-        "price", "sale_price", "currency", "question", "answer", "tags", "source")
+        "price", "sale_price", "currency", "description", "image_url", "product_url", "question", "answer",
+        "tags", "source")
         if structured.get(key) is not None}
     return [IndexChunk(identity, kind, str(revision["content"]), metadata)]
 

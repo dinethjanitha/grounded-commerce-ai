@@ -30,6 +30,16 @@ def test_document_payload_preserves_hierarchy_and_location():
     assert chunks[0].metadata["page_number"] == 2
 
 
+def test_document_payload_decodes_database_json_metadata():
+    revision = {"kind": "policy", "id": "revision-1"}
+    chunks = build_index_chunks(revision, [{
+        "deterministic_chunk_id": "chunk-1", "chunk_type": "section", "content": "Warranty details",
+        "hierarchy_path": '["Policies", "Warranties"]', "source_location": '{"page": 3}',
+    }])
+    assert chunks[0].metadata["hierarchy_path"] == ["Policies", "Warranties"]
+    assert chunks[0].metadata["source_location"] == {"page": 3}
+
+
 def test_policy_accepts_plain_text_source_metadata():
     row = revision("policy")
     row["structured_data"] = {"source": "handbook"}
