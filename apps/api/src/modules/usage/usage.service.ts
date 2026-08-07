@@ -20,6 +20,16 @@ function numericSetting(value: unknown) {
 export interface UsageReservation { ledgerId: string; operationId: string; quotaLimit: number; quotaUsed: number; budgetUsd: string | null }
 
 export class UsageService {
+  static async reserveOrResume(tenantId: string, operationId: string, correlationRequestId: string): Promise<UsageReservation> {
+    const existing = await withTenantContext(tenantId, async (sql: any) => {
+      const [row] = await sql`SELECT id, operation_id, status FROM usage_request_ledger WHERE operation_id=${operationId}`;
+      return row;
+    });
+    if (!existing) return this.reserve(tenantId, operationId, correlationRequestId);
+    if (existing.status !== 'reserved') throw new UsageMeteringError('OPERATION_ALREADY_FINALIZED', 409);
+    return { ledgerId: existing.id, operationId: existing.operation_id, quotaLimit: 0, quotaUsed: 0, budgetUsd: null };
+  }
+
   static async reserve(tenantId: string, operationId: string, correlationRequestId: string): Promise<UsageReservation> {
     return withTenantContext(tenantId, async (sql: any) => {
       const [tenant] = await sql`

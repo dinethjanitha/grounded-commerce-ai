@@ -183,6 +183,28 @@ async function verifyRls() {
       || !ledgerAcl?.can_select || !ledgerAcl?.can_insert || !ledgerAcl?.can_update || ledgerAcl?.can_delete) {
       throw new Error('Usage metering ACL is not least-privilege compliant.');
     }
+    const conversationAcl = await appSql`
+      SELECT table_name,
+        has_table_privilege(current_user, table_name, 'SELECT') AS can_select,
+        has_table_privilege(current_user, table_name, 'INSERT') AS can_insert,
+        has_table_privilege(current_user, table_name, 'UPDATE') AS can_update,
+        has_table_privilege(current_user, table_name, 'DELETE') AS can_delete
+      FROM (VALUES ('conversation_customers'),('conversation_identities'),('conversations'),('messages'),
+        ('message_citations'),('conversation_summaries'),('conversation_events')) AS tables(table_name)
+    `;
+    if (conversationAcl.length !== 7 || conversationAcl.some((table) => !table.can_select || !table.can_insert || table.can_delete)
+      || conversationAcl.find((table) => table.table_name === 'conversation_events')?.can_update) {
+      throw new Error('Conversation storage ACL is not least-privilege compliant.');
+    }
+    const conversationForeignKeys = await adminSql`
+      SELECT conname FROM pg_constraint WHERE contype='f' AND conname IN (
+        'conversation_identities_tenant_customer_fkey','conversation_identities_tenant_user_fkey',
+        'conversations_tenant_customer_fkey','conversations_tenant_identity_fkey','conversations_tenant_creator_fkey',
+        'messages_tenant_conversation_fkey','messages_tenant_usage_fkey','message_citations_tenant_message_fkey',
+        'message_citations_tenant_item_fkey','message_citations_tenant_revision_fkey',
+        'conversation_summaries_tenant_conversation_fkey','conversation_events_tenant_conversation_fkey')
+    `;
+    if (conversationForeignKeys.length !== 12) throw new Error('Conversation relationships are not fully tenant-scoped.');
     const retrievalForeignKeys = await adminSql`
       SELECT conname FROM pg_constraint WHERE contype='f' AND conname IN
         ('lexical_chunk_tenant_item_fkey','lexical_chunk_tenant_version_fkey')
@@ -219,7 +241,7 @@ async function verifyRls() {
     `;
     const [conversationA] = await adminSql`
       INSERT INTO conversations (tenant_id, channel, customer_identifier, assigned_agent_id)
-      VALUES (${tenantA.id}, 'widget', ${`customer-${suffix}`}, ${agentA.id})
+      VALUES (${tenantA.id}, 'web', ${`customer-${suffix}`}, ${agentA.id})
       RETURNING id
     `;
 
@@ -227,7 +249,7 @@ async function verifyRls() {
     try {
       await adminSql`
         INSERT INTO conversations (tenant_id, channel, customer_identifier, assigned_agent_id)
-        VALUES (${tenantA.id}, 'widget', ${`forbidden-agent-${suffix}`}, ${agentB.id})
+        VALUES (${tenantA.id}, 'web', ${`forbidden-agent-${suffix}`}, ${agentB.id})
       `;
     } catch (error) {
       crossTenantAgentRejected = error.code === '23503';
@@ -239,8 +261,8 @@ async function verifyRls() {
     let crossTenantMessageRejected = false;
     try {
       await adminSql`
-        INSERT INTO messages (tenant_id, conversation_id, sender_type, content)
-        VALUES (${tenantB.id}, ${conversationA.id}, 'customer', 'Forbidden relationship')
+        INSERT INTO messages (tenant_id, conversation_id, sender_type, content, sequence_number, role)
+        VALUES (${tenantB.id}, ${conversationA.id}, 'customer', 'Forbidden relationship', 1, 'customer')
       `;
     } catch (error) {
       crossTenantMessageRejected = error.code === '23503';

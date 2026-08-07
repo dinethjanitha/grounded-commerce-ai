@@ -21,7 +21,8 @@
     "platform-admin:bootstrap": "node scripts/bootstrap-platform-admin.cjs",
     "module4:grounded-live": "npm run build && node scripts/verify-grounded-contract.cjs",
     "module4:generation-live": "npm run build && node scripts/verify-module4-generation.cjs",
-    "module4:usage-live": "npm run build && node scripts/verify-module4-usage-live.cjs"
+    "module4:usage-live": "npm run build && node scripts/verify-module4-usage-live.cjs",
+    "module4:conversation-live": "npm run build && node scripts/verify-module4-conversation-live.cjs"
   },
   "dependencies": {
     "@ai-saas/shared": "*",

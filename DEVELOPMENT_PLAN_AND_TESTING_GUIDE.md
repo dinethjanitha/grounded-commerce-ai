@@ -44,6 +44,7 @@ Every line of code written across all 8 modules must strictly comply with these 
 | Module 2.7: Incremental Dashboard & API Testing UI                                |
 | Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking (PDF/CSV/FAQ)         |
 | Module 4: High-Accuracy RAG, Sales Prompt Engine & API Cost Metering              |
+| Module 4.6: Conversation Core & Tenant Chat Playground                            |
 | Module 5: Embeddable Web Sales Widget (Shadow DOM SDK & Streaming UI)             |
 | Module 6: Meta WhatsApp Business Cloud API Integration                            |
 | Module 7: Live Agent Takeover Workspace & Lead Capture System                     |
@@ -321,6 +322,67 @@ Routes are internal `POST /v1/retrieval/search`, authenticated tenant `POST /api
 * **Test 4.2 (Zero Hallucination Test)**: Send query about a product NOT in the ingested data (e.g., *"Do you sell flying cars?"*).
   * **Expected Result**: AI replies with fallback message: *"I don't have details on that item. Let me connect you with our team."* (No made-up answers).
 * **Test 4.3 (Cost Telemetry Verification)**: Check `usage_logs` table after sending 5 chat queries. Verify 5 rows exist with accurate token counts and non-zero USD cost estimates.
+
+---
+
+## Module 4.6: Conversation Core & Tenant Chat Playground
+
+**Status: COMPLETE (2026-08-07).** The implementation uses immutable migration `0025_conversation_core.sql`, encrypted PostgreSQL payloads, rebuildable Redis hot state, authenticated Express/BFF routes, and the tenant dashboard playground. `npm.cmd run verify:module4.6` passed end to end.
+
+### 4.6.1 Development Goals
+
+Create the channel-neutral conversation boundary required by the web widget, WhatsApp, and live-agent workspace, while giving authenticated companies a realistic dashboard playground for testing published RAG knowledge. The language-model provider remains stateless: the application owns memory selection and sends only bounded context on each request.
+
+Memory is split into explicit layers:
+
+- **PostgreSQL durable memory**: authoritative customers, identities, conversations, ordered messages, summaries, citations, state events, retention, and usage linkage.
+- **Redis hot memory**: recent-turn cache, per-conversation generation coordination, TTL session state, and idempotency assistance. Redis is never the only copy and must be rebuildable.
+- **Qdrant knowledge memory**: published company knowledge only. Raw transcripts must not enter the existing knowledge collection.
+- **Optional semantic customer memory**: deferred. Mem0, Zep, a separate Qdrant memory collection, or provider-managed threads require later opt-in consent, correction, export, deletion, retention, and tenant-isolation design.
+
+Local development continues with the existing Docker PostgreSQL and Redis. Production should use managed PostgreSQL and managed Redis in the same private network/region as the API, with TLS, encryption at rest, backups/PITR, restricted network access, and monitored capacity. Conversation content should use per-tenant envelope encryption backed by a production KMS/key manager; a separate `CONVERSATION_ENCRYPTION_KEY` is acceptable only for local development and must not reuse MFA/JWT keys.
+
+### 4.6.2 Functional Checklist
+
+- [x] Add immutable forced-RLS tables for conversation customers/identities, conversations, ordered messages, message citations, rolling summaries, and append-only lifecycle/state events. Composite tenant foreign keys, least-privilege grants, retention indexes, and Module 4.5 usage linkage are included.
+- [x] Support `playground`, `web`, and `whatsapp` channels in contracts while exposing authenticated `playground` identity/session flows only.
+- [x] Support `open`, `resolved`, and `archived` lifecycle plus `bot_active` and `human_takeover` handling state.
+- [x] Persist customer messages before retrieval/provider work, enforce monotonic sequences and one active generation, and make tenant + `operation_id` retries idempotent.
+- [x] Assemble bounded model context from a versioned rolling summary, recent turns within a strict token ceiling, and the current message; rebuild it from PostgreSQL after Redis loss.
+- [x] Treat history and customer preferences as non-authoritative context and retrieve current published business facts on every answer.
+- [x] Persist only encrypted customer/finalized assistant content, approved cards/citations/fallbacks, safe generation metadata, and usage linkage; prompts, raw evidence, vectors, secrets, and provider bodies are excluded.
+- [x] Enforce configurable retention, archive/delete distinction, bounded idempotent hard purge, associated Redis cleanup, and content-free audit metadata.
+- [x] Provide authenticated Express APIs, secure same-origin BFF routes, and a responsive dashboard playground with complete conversation workflows and safe diagnostics.
+- [x] Emit safe progress states and reveal assistant content only after grounded validation.
+
+### 4.6.3 Memory and Retention Rules
+
+- PostgreSQL is authoritative and Redis failure must degrade to slower database reads rather than lost memory.
+- Default and plan-specific retention periods must be explicit configuration, stored as `retention_expires_at`, and applied to messages, summaries, customer identities, citations, and events. Archive is not deletion; a deletion request schedules a hard purge.
+- Playground identity comes from the authenticated tenant user. Future web customers receive opaque rotated HttpOnly session tokens without fingerprinting. Future WhatsApp identities use tenant-scoped encrypted identifiers plus a keyed lookup hash.
+- Context size is bounded independently from provider context limits to control latency and cost. Old turns are replaced by a versioned structured summary; summaries never become authoritative company evidence.
+- Cross-conversation personalization is out of scope. If added later, memories must be inspectable, correctable, consented, expirable, and deletable; raw transcripts must not be embedded by default.
+
+### 4.6.4 Verification & Testing Plan
+
+- [x] Migration/RLS/grant verification covers no-context denial, tenant reads/writes, cross-tenant IDs/foreign keys, append-only events, retention indexes, application-role ACLs, and applied migration checksums.
+- [x] Service acceptance covers ordered messages, concurrent submissions, one active generation, duplicate `operation_id`, failure persistence, Redis cache reconstruction, and PostgreSQL recovery.
+- [x] Memory acceptance verifies bounded recent turns, token ceilings, incremental summary rollover, encrypted persistence, and no authoritative use of conversation memory.
+- [x] Grounding/usage acceptance verifies canonical citations/cards/fallbacks, quota/cost attribution, and conversation/message-to-ledger traceability.
+- [x] Retention acceptance verifies archive versus deletion, expiration, dependent hard purge, Redis key cleanup, and idempotent cleanup.
+- [x] Dashboard tests cover accessible loading/error/empty/history states, lifecycle actions, channel/locale controls, cards/citations/fallbacks, cost metadata, responsive behavior, XSS-safe rendering, and read-only authorization.
+- [x] Live acceptance proves cross-tenant concealment, deterministic and configured OpenRouter turns, memory continuity, fallback persistence, summary rollover, and final purge.
+
+Verification record: `npm.cmd run verify:module4.6` passed on 2026-08-07. It covered environment validation; 27 migration-file checksum, forced-RLS, ACL, auth-RLS, and Qdrant checks; shared/API builds; dashboard typecheck, lint, 69 tests, and production build; 73 RAG tests; CSV, FAQ, document, embedding, retrieval, reranking, grounding, generation, and usage regressions; deterministic and real Voyage reranking; deterministic and real OpenRouter generation/conversation turns; conversation encryption, ordering, idempotency, concurrency exclusion, tenant concealment, usage linkage, bounded summary/cache rebuild, fallback persistence, hard purge; and `git diff --check`.
+
+Required local configuration: backend-only `CONVERSATION_ENCRYPTION_KEY` plus the documented retention/context/cache/generation/purge settings in `.env.example`. Production must use KMS-backed per-tenant envelope encryption with rotation and re-encryption procedures; a single static local key is not a production design.
+
+### 4.6.5 Explicit Deferrals
+
+- Public embeddable widget and anonymous customer session issuance: Module 5.
+- Meta Embedded Signup, webhook identity, templates, and delivery: Module 6.
+- Agent WebSockets, assignment, human replies, auto-handback, and lead alerts: Module 7.
+- Mem0/Zep/provider-managed memory and semantic cross-conversation personalization: post-channel privacy review.
 
 ---
 

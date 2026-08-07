@@ -4,6 +4,20 @@ import type { ApiKeyFormValues, CompanySettingsFormValues, InvitationAcceptanceV
 export type TenantRole = 'owner' | 'admin' | 'agent' | 'viewer';
 export type ApiKeyPermission = 'chat:read' | 'chat:write' | 'config:read';
 
+export interface PlaygroundConversation { id:string;channel:'playground';locale:string;title:string;lifecycle_status:'open'|'resolved'|'archived';handling_mode:'bot_active'|'human_takeover';generation_status:'accepted'|'retrieving'|'reranking'|'generating'|'completed'|'failed';active_operation_id:string|null;last_message_at:string|null;created_at:string;updated_at:string;retention_expires_at:string;deletion_requested_at:string|null }
+export interface PlaygroundCitation { reference_id:string;knowledge_item_id:string;revision_id:string;chunk_id:string;label:string;source_title:string;page:number|null }
+export interface PlaygroundProductCard { name:string;sku:string|null;price:string|null;sale_price:string|null;currency:string|null;availability:string|null;image_url:string|null;product_url:string|null;category:string|null;source_reference:string;buy_enabled:boolean;warnings:string[] }
+export interface PlaygroundMessage { id:string;conversation_id:string;sequence_number:number;role:'customer'|'assistant'|'human'|'system_event';content:string;operation_id:string|null;status:'accepted'|'completed'|'failed';response_state:string|null;product_cards:PlaygroundProductCard[];citations:PlaygroundCitation[];fallback:Record<string,unknown>|null;usage:{provider:string|null;model:string|null;prompt_tokens:number|null;completion_tokens:number|null;total_tokens:number|null;provider_cost_usd:string|null;cost_status:string|null};safe_diagnostics:Record<string,unknown>;created_at:string }
+
+export async function listPlaygroundConversations(){return (await dashboardApi.get<{conversations:PlaygroundConversation[];next_cursor:string|null}>('/tenant/conversations',{params:{limit:50}})).data;}
+export async function createPlaygroundConversation(locale='en'){return (await dashboardApi.post<{conversation:PlaygroundConversation}>('/tenant/conversations',{channel:'playground',locale})).data.conversation;}
+export async function getPlaygroundConversation(id:string){return (await dashboardApi.get<{conversation:PlaygroundConversation}>(`/tenant/conversations/${encodeURIComponent(id)}`)).data.conversation;}
+export async function getPlaygroundMessages(id:string){return (await dashboardApi.get<{messages:PlaygroundMessage[];next_before_sequence:number|null}>(`/tenant/conversations/${encodeURIComponent(id)}/messages`,{params:{limit:100}})).data;}
+export async function sendPlaygroundMessage(id:string,content:string){return (await dashboardApi.post<{conversation:PlaygroundConversation;messages:PlaygroundMessage[]}>(`/tenant/conversations/${encodeURIComponent(id)}/messages`,{operation_id:crypto.randomUUID(),content})).data;}
+export async function resetPlaygroundConversation(id:string){return (await dashboardApi.post<{conversation:PlaygroundConversation}>(`/tenant/conversations/${encodeURIComponent(id)}/reset`)).data.conversation;}
+export async function archivePlaygroundConversation(id:string){return (await dashboardApi.post<{conversation:PlaygroundConversation}>(`/tenant/conversations/${encodeURIComponent(id)}/archive`)).data.conversation;}
+export async function deletePlaygroundConversation(id:string){await dashboardApi.delete(`/tenant/conversations/${encodeURIComponent(id)}`);}
+
 export interface TenantApiKey {
   id: string;
   key_prefix: string;

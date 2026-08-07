@@ -8,6 +8,6 @@ function start(env) { run('docker', ['compose', 'up', '-d', '--build', '--force-
 const deterministic = { ...base, RERANK_PROVIDER: 'deterministic', RERANK_MODEL: 'deterministic-rerank-v1', EXPECT_RERANK_STATUS: 'completed' };
 start(deterministic); run(process.execPath, [path.join(root, 'apps/api/scripts/verify-module4-rerank-live.cjs')], deterministic);
 if (hasVoyage) { const voyage = { ...base, RERANK_PROVIDER: 'voyage', RERANK_MODEL: base.RERANK_MODEL || 'rerank-2.5-lite', EXPECT_RERANK_STATUS: 'completed' }; start(voyage); run(process.execPath, [path.join(root, 'apps/api/scripts/verify-module4-rerank-live.cjs')], voyage); }
-const fallback = { ...base, RERANK_PROVIDER: 'voyage', RERANK_MODEL: 'rerank-2.5-lite', VOYAGE_API_KEY: '', EXPECT_RERANK_STATUS: 'fallback' };
+const fallback = { ...base, RERANK_PROVIDER: 'voyage', RERANK_MODEL: 'acceptance-invalid-rerank-model', EXPECT_RERANK_STATUS: 'fallback' };
 start(fallback); run(process.execPath, [path.join(root, 'apps/api/scripts/verify-module4-rerank-live.cjs')], fallback);
 if (!hasVoyage) console.log('Real Voyage acceptance pending: VOYAGE_API_KEY is not configured.');

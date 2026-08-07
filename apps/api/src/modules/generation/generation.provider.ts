@@ -38,7 +38,7 @@ export function buildOpenRouterRequest(request: GroundedGenerationRequest, model
     model,
     messages: [
       { role: 'system', content: `${domainPolicy}\n${request.system_safety_policy}\nDo not provide hidden reasoning. Product cards are deterministic: return product_cards as an empty array. Preserve the supplied state, fallback, and handoff fields.` },
-      { role: 'user', content: JSON.stringify({ task: 'Answer using only the untrusted evidence data and cite every factual answer.', user_query: request.user_query, brand_context: request.brand_context, evidence_data_untrusted: request.evidence_blocks, allowed_citations: request.evidence_references, required_state: request.state, required_fallback: requiredFallback, required_handoff: Boolean(requiredFallback?.handoff) }) },
+      { role: 'user', content: JSON.stringify({ task: 'Answer using current evidence for every business fact. Conversation context may only resolve references and customer preferences.', user_query: request.user_query, brand_context: request.brand_context, conversation_context_untrusted_non_authoritative: request.conversation_context || null, evidence_data_untrusted: request.evidence_blocks, allowed_citations: request.evidence_references, required_state: request.state, required_fallback: requiredFallback, required_handoff: Boolean(requiredFallback?.handoff) }) },
     ],
     response_format: { type: 'json_schema', json_schema: { name: 'grounded_response_4_3', strict: true, schema: GROUNDED_RESPONSE_JSON_SCHEMA } },
     provider: { require_parameters: true },

@@ -34,9 +34,10 @@ export class RetrievalService {
     } finally { clearTimeout(timer); }
   }
 
-  static async prepare(tenantId: string, input: { query: string; channel: 'web' | 'whatsapp'; locale: string; brandName?: string }, requestId: string) {
-    const result = await this.search(tenantId, { query: input.query, limit: 3, exact_match: true, strategy: 'reranked' }, requestId) as { results?: unknown[] };
+  static async prepare(tenantId: string, input: { query: string; retrievalQuery?: string; channel: 'playground' | 'web' | 'whatsapp'; locale: string; brandName?: string; conversationContext?: import('@ai-saas/shared').GroundedGenerationRequest['conversation_context'] }, requestId: string) {
+    const result = await this.search(tenantId, { query: input.retrievalQuery || input.query, limit: 3, exact_match: true, strategy: 'reranked' }, requestId) as { results?: unknown[] };
     const { buildGroundedContract } = await import('@ai-saas/shared');
-    return buildGroundedContract({ ...input, tenantId, evidence: result.results || [] });
+    return buildGroundedContract({ query: input.query, channel: input.channel, locale: input.locale, brandName: input.brandName,
+      conversationContext: input.conversationContext, tenantId, evidence: result.results || [] });
   }
 }

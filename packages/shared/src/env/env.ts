@@ -81,6 +81,15 @@ export const envSchema = z.object({
   PLATFORM_JWT_REFRESH_EXPIRES_IN: z.string().default('1d'),
   REQUIRE_EMAIL_VERIFICATION: booleanSchema.default(false),
   MFA_ENCRYPTION_KEY: z.string().min(32).optional(),
+  CONVERSATION_ENCRYPTION_KEY: z.string().min(32).optional(),
+  CONVERSATION_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+  CONVERSATION_CONTEXT_MAX_TOKENS: z.coerce.number().int().min(256).max(20_000).default(4000),
+  CONVERSATION_RECENT_TURNS: z.coerce.number().int().min(8).max(12).default(10),
+  CONVERSATION_CACHE_TTL_SECONDS: z.coerce.number().int().min(30).max(86400).default(900),
+  CONVERSATION_GENERATION_STALE_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+  CONVERSATION_PURGE_WORKER_ENABLED: booleanSchema.default(true),
+  CONVERSATION_PURGE_POLL_SECONDS: z.coerce.number().int().min(10).max(86400).default(300),
+  CONVERSATION_PURGE_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(100),
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().email().default('noreply@example.com'),
   APP_WEB_URL: z.string().url().default('http://localhost:3000'),
@@ -102,6 +111,9 @@ export const envSchema = z.object({
 }).superRefine((value, context) => {
   if (value.NODE_ENV === 'production' && !value.MFA_ENCRYPTION_KEY) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['MFA_ENCRYPTION_KEY'], message: 'MFA_ENCRYPTION_KEY is required in production' });
+  }
+  if (value.NODE_ENV === 'production' && !value.CONVERSATION_ENCRYPTION_KEY) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['CONVERSATION_ENCRYPTION_KEY'], message: 'CONVERSATION_ENCRYPTION_KEY is required in production' });
   }
   if (value.NODE_ENV === 'production' && value.EMBEDDING_PROVIDER === 'voyage' && !value.VOYAGE_API_KEY) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['VOYAGE_API_KEY'], message: 'VOYAGE_API_KEY is required for Voyage embeddings in production' });

@@ -37,7 +37,7 @@ export async function generatePreparedResponse(
   return (await executePreparedResponse(prepared, provider, started)).result;
 }
 
-async function executePreparedResponse(
+export async function executePreparedResponse(
   prepared: { request: GroundedGenerationRequest; preview: GroundedResponse },
   provider: GenerationProvider,
   started = performance.now(),
@@ -85,7 +85,7 @@ async function executePreparedResponse(
 export class GenerationService {
   static async respond(
     tenantId: string,
-    input: { query: string; channel: 'web' | 'whatsapp'; locale: string; brandName?: string },
+    input: { query: string; channel: 'playground' | 'web' | 'whatsapp'; locale: string; brandName?: string; conversationContext?: GroundedGenerationRequest['conversation_context'] },
     requestId: string,
     operationId: string,
   ): Promise<GenerationServiceResponse> {

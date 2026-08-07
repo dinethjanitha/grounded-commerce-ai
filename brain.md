@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
-> Last repository audit: 2026-08-05
-> Current delivery point: Modules 1-4 are complete; Module 5 embeddable web widget can begin.
+> Last repository audit: 2026-08-07
+> Current delivery point: Modules 1-4.6 are complete; Module 5 public embeddable web widget is next.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File
@@ -77,10 +77,11 @@ Product principles:
 
 ### In Progress / Not Started
 
+- **Module 4.6** - conversation persistence, bounded memory, retention, customer/session identity, and tenant chat playground.
 - **Module 5** — embeddable web widget.
 - **Module 6** — Meta WhatsApp Cloud API.
-- **Module 7** — conversations, lead capture, human takeover, and agent workspace.
-- **Module 8** — foundation, current feature screens, and Module 4.5 usage/provider-cost views exist; simulator, leads/history, widget customization, and real profit reporting remain.
+- **Module 7** — live-agent assignment, human takeover messaging, lead capture, and agent workspace.
+- **Module 8** — foundation, current feature screens, and Module 4.5 usage/provider-cost views exist; leads/history, widget customization, and real profit reporting remain.
 
 Do not interpret the early dashboard work as completion of all Module 8 product features.
 
@@ -374,6 +375,18 @@ Security/reliability constraints:
 - The retrieval inspector adds a Generate answer action and completed/skipped/fallback/provider-error/invalid-output presentation with validated answer, approved citations, deterministic cards, route/model, prompt/completion/total tokens, generation/end-to-end latency, attempts, and fallback-model status.
 - `npm.cmd run module4:generation-live` passed deterministic provider-contract acceptance and a real configured OpenRouter structured-output call on 2026-08-04. `npm.cmd run verify:module4.4` passed shared/API checks, dashboard typecheck/lint/57 tests/production build, deterministic acceptance, and real OpenRouter acceptance. Requested Module 3.6 and Modules 4.1-4.3 cumulative regressions also passed. No migration or usage/cost persistence was added.
 
+## 12.6 Conversation Memory and Playground (Implemented Module 4.6)
+
+- PostgreSQL is the authoritative durable store for tenant customers/identities, conversations, ordered encrypted messages, summaries, citations, state events, retention deadlines, and Module 4.5 usage-ledger linkage. Migration `0025_conversation_core.sql` is applied and checksum-verified.
+- Redis holds only rebuildable TTL hot context, per-conversation generation locks, coordination, and idempotency assistance. Redis loss or restart falls back to PostgreSQL without losing conversation history.
+- Qdrant remains the store for published business knowledge. Raw conversation transcripts must not be added to the existing knowledge collection or treated as verified company evidence.
+- OpenRouter and future generation providers remain stateless. The application assembles bounded context from a versioned structured rolling summary, approximately 8-12 recent relevant turns within a token ceiling, the current message, and fresh RAG evidence.
+- Customer preferences and prior conversational claims are context, not authoritative business facts. Prices, availability, policies, product links, and other company facts must be retrieved again from the current published knowledge revision for every answer.
+- Retention is configurable and enforced with explicit expiration timestamps, user-visible archive/reset/delete controls, and an idempotent hard-purge worker that also clears associated Redis state. Archive is not deletion.
+- Local encrypted persistence requires the dedicated `CONVERSATION_ENCRYPTION_KEY`; it never reuses MFA or JWT keys. Production must replace the local static-key scheme with per-tenant envelope encryption backed by the deployment KMS/key manager.
+- Mem0, Zep, provider-managed threads, a separate semantic memory collection, and cross-conversation personalization are deferred until opt-in consent, inspection, correction, export, deletion, retention, and tenant-isolation requirements are designed and tested.
+- Module 4.6 stores and audits `bot_active` / `human_takeover` state and exposes an authenticated tenant playground. Public anonymous widget identity remains Module 5, WhatsApp identity/onboarding remains Module 6, and live-agent WebSockets, assignment, and human replies remain Module 7.
+
 ## 13. RAG and Chunking Decisions
 
 The target is a high-accuracy, manageable RAG system, not a single generic text splitter.
@@ -612,6 +625,8 @@ Start with the narrowest relevant command, then run the cumulative gate when the
 | Module 4.4 focused gate | `npm.cmd run verify:module4.4` | shared/API/dashboard plus deterministic and configured real generation acceptance |
 | Usage live acceptance | `npm.cmd run module4:usage-live` | PostgreSQL; deterministic fixtures, no provider key |
 | Module 4.5 cumulative | `npm.cmd run verify:module4.5` | migrations/RLS/ACL, Module 4.4 regressions, dashboard, usage acceptance |
+| Conversation live acceptance | `npm.cmd run module4:conversation-live` | PostgreSQL, Redis, Qdrant, deterministic plus configured OpenRouter conversation turns |
+| Module 4.6 cumulative | `npm.cmd run verify:module4.6` | full Module 3/4 regressions, dashboard, provider acceptance, conversation security/retention |
 
 Also run `git diff --check` before handoff. Do not claim a live gate passed unless it ran successfully in the current implementation state or the task tracker explicitly records prior acceptance.
 
@@ -644,12 +659,12 @@ Also run `git diff --check` before handoff. Do not claim a live gate passed unle
 - OpenRouter estimates depend on the checked-in versioned pricing snapshot when a validated actual provider cost is absent. Provider price changes require a new pricing version; unknown models remain unavailable. Budget reservations are deliberately conservative and may reject a request whose eventual actual cost would have fit.
 - The durable ledger makes an interrupted post-provider write observable and prevents an unsafe duplicate operation, but exact token/cost recovery still depends on the provider returning retrievable usage for that request ID.
 - OCR remains out of scope; scanned image-only PDFs fail explicitly and require a future approved OCR workflow.
-- Full product observability, usage/cost metering, conversation storage, retention/deletion policy, consent/follow-up compliance, and automated RAG quality evaluation remain future work.
+- Conversation persistence is locally encrypted, but production KMS-backed envelope encryption, key rotation/re-encryption, restore drills, and retention-worker monitoring remain deployment work. Full production observability, consent/follow-up compliance, and automated RAG quality evaluation remain future risks.
 - Local development uses MinIO; production S3/R2 permissions, encryption, lifecycle/retention, CORS, and recovery must be deployment-tested.
 
-## 23. Exact Next Task: Module 5 Embeddable Web Widget
+## 23. Exact Next Task: Module 5 Embeddable Web Sales Widget
 
-Build the smallest complete public web-widget slice against the existing grounded assistant API. Preserve tenant isolation, browser-safe public configuration, CSP/origin controls, Shadow DOM style isolation, accessibility, bounded bundle size, and the Module 4 quota/budget/idempotency contract. Do not add conversations, WhatsApp, lead automation, Stripe, invoices, or customer billing unless the Module 5 task explicitly requires them.
+Module 4.6 is complete. `npm.cmd run verify:module4.6` passed on 2026-08-07, including immutable migration checksum validation, forced RLS, 73 RAG tests, 69 dashboard tests and production build, Module 3/4 regressions, real Voyage reranking, real OpenRouter generation/conversation acceptance, usage linkage, encryption, ordering, idempotency, one-active-generation enforcement, bounded summary/cache reconstruction, and hard purge. The next slice is Module 5's public embeddable widget and anonymous web identity/session design, reusing the channel-neutral conversation contracts without weakening tenant isolation or exposing provider credentials.
 
 ## 24. Copy-Ready Prompt for a New Development Chat
 
@@ -658,9 +673,15 @@ You are continuing development of the repository at D:\01 TrpleWLabs\chatbot.
 
 First read brain.md completely. Then inspect the current code, TASKS.md, and DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md. Treat current code and immutable migrations as the source of truth. Preserve all unrelated dirty-worktree changes and never expose any .env values or secrets.
 
-Current state: Modules 1-4 are complete. Module 4.5 adds durable logical request reservations, concurrent monthly quota/budget enforcement, append-only attempt-level tokens and provider cost, exact versioned pricing snapshots, authenticated tenant/platform reports and BFF routes, and tenant/platform usage dashboards. `npm.cmd run verify:module4.5` passed, including real configured OpenRouter generation and deterministic usage acceptance.
+Current state: Modules 1-4.6 are complete. Module 4.6 adds encrypted PostgreSQL conversation persistence, Redis rebuildable hot state, bounded summaries/recent context, authenticated tenant conversation APIs/BFF routes, a responsive dashboard playground, retention/purge, and usage-ledger linkage. `npm.cmd run verify:module4.6` passed on 2026-08-07, including configured Voyage and OpenRouter acceptance.
 
-Implement Module 5: the embeddable web widget. Preserve the existing grounded generation, `operation_id`, quota/budget, tenant isolation, and browser security contracts. Do not expand into conversations, WhatsApp, follow-up automation, Stripe, invoices, or customer billing in the same slice.
+Implement Module 5: Embeddable Web Sales Widget, following TASKS.md and DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md. Reuse the Module 4.6 `web` channel contract while designing public tenant discovery and opaque, rotated, HttpOnly anonymous customer sessions. Keep PostgreSQL authoritative, Redis rebuildable, Qdrant knowledge-only, and providers stateless.
+
+Do not modify applied migration `0025_conversation_core.sql`. Keep `CONVERSATION_ENCRYPTION_KEY` backend-only and preserve the production requirement for KMS-backed per-tenant envelope encryption. Never expose secret values, raw evidence, prompts, vectors, or provider bodies.
+
+Verify Shadow DOM isolation, public session/token security, tenant routing, conversation continuity, XSS-safe rendering, mobile layout, product cards/citations/fallbacks, rate limiting, origin controls, and regressions through `verify:module4.6`.
+
+Do not implement the public widget (Module 5), WhatsApp identity/onboarding (Module 6), live-agent WebSockets/assignment/human replies (Module 7), Mem0/Zep/provider-managed memory, semantic cross-conversation personalization, follow-up automation, Stripe, invoices, or customer billing in this slice. Preserve existing behavior and regressions for Modules 3 and 4.
 
 When finished, update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md so the next chat knows exactly what changed, which commands passed, any required environment variables, known risks, and the next task. Never modify an applied migration and never run npm audit fix --force.
 ```
