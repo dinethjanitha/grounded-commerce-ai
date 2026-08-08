@@ -188,8 +188,8 @@ This file is the **permanent task tracking document** for the project. Tasks are
 ## 📌 Module 5: Human Agent Conversation Operations, Routing & Takeover
 *Status*: **IN PROGRESS - Module 5.1 is the current implementation slice**
 
-### Current Slice: Module 5.1 - Agent Presence, Profiles, Capacity & Heartbeat
-*Status*: **COMPLETE (2026-08-08) - Module 5.1 only**
+### Current Slice: Module 5.2 - Queue and Assignment Persistence
+*Status*: **COMPLETE (2026-08-08) - Module 5.2 only**
 
 - [x] Define a tenant-scoped operational agent profile without changing the existing membership role model.
 - [x] Add presence states: `available`, `busy`, `away`, and `offline`.
@@ -205,7 +205,7 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] Update `brain.md` and `DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md` with the Module 5.1 contract and test commands.
 
 - [x] **Task 5.1 - Agent presence and routing profile**: Added migration `0028_agent_operational_profiles.sql`, tenant-isolated APIs/BFF routes, Redis-TTL heartbeat handling with PostgreSQL fallback, capacity-safe workload updates, audit events, and dashboard controls. Verified with `npm.cmd run verify:module5.1`.
-- [ ] **Task 5.2 - Queue and assignment persistence**: Add immutable forced-RLS tenant-scoped queues, routing rules, handoff requests, assignment leases/history, priorities, deadlines, internal notes, tags, and append-only operational events. Enforce one active assignment per conversation and idempotent claim operations.
+- [x] **Task 5.2 - Queue and assignment persistence**: Migrations `0029_queue_assignment_persistence.sql` and `0030_assignment_operation_idempotency.sql` add forced-RLS queues, eligible operational profiles, idempotent handoff requests, append-only assignment leases/history, tenant-wide operation compatibility, conversation priority/deadline state, encrypted notes, tags, and append-only safe operational events. Management APIs/BFF routes, internal transactional offer/accept/release primitives, and the owner/admin queue screen are implemented. Automatic routing, takeover transitions, and the inbox remain deferred.
 - [ ] **Task 5.3 - Handoff policy and triggers**: Replace the Module 4.7 placeholder handoff tools with deterministic policy for customer requests, low confidence, repeated no-evidence/provider failures, complaints, sensitive actions, configured business rules, and manual staff takeover.
 - [ ] **Task 5.4 - Eligibility and automatic routing engine**: Filter by tenant, active membership, availability, capacity, language, channel, skill, working hours, and permissions. Support least-loaded and round-robin routing, priority ordering, assignment leases, acceptance timeout, requeue/reassignment, and honest queued responses.
 - [ ] **Task 5.5 - Handoff state machine**: Implement `bot_active -> handoff_requested -> queued -> assigned -> human_takeover -> resolved`, plus transfer, snooze, reopen, reassignment, and `human_takeover -> bot_active` handback transitions. AI must not send customer-facing messages during human takeover.

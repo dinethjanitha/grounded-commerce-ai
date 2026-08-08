@@ -8,6 +8,7 @@ import { tenantRouter } from './modules/tenant/tenant.controller.js';
 import { platformRouter } from './modules/platform/platform.controller.js';
 import { accountRouter } from './modules/account/account.controller.js';
 import { conversationRouter } from './modules/conversations/conversation.controller.js';
+import { operationsRouter } from './modules/operations/operations.controller.js';
 
 const allowedOrigins = new Set(
   env.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean)
@@ -37,6 +38,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/auth', accountRouter);
 app.use('/api/v1/tenant/conversations', conversationRouter);
+app.use('/api/v1/tenant', operationsRouter);
 app.use('/api/v1/tenant', tenantRouter);
 app.use('/api/v1/platform', platformRouter);
 

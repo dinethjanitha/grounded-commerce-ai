@@ -99,7 +99,7 @@ export class AgentService {
         WHERE tenant_id=${tenantId} AND user_id=${agentId}
         RETURNING *`;
       await this.audit(sql, tenantId, context, 'agent.profile_updated', agentId, current[0], rows[0]);
-      return this.getOrCreate(tenantId, agentId);
+      return effective({ ...current[0], ...rows[0] }, await heartbeatFresh(tenantId, agentId, rows[0].heartbeat_at));
     });
   }
 
@@ -111,24 +111,24 @@ export class AgentService {
       const rows = await sql`UPDATE agent_operational_profiles SET configured_presence=${dto.presence}, presence_reason=${dto.reason ?? null}, updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${tenantId} AND user_id=${agentId} RETURNING *`;
       await this.audit(sql, tenantId, context, 'agent.presence_changed', agentId, profile[0], rows[0]);
       await setHeartbeat(tenantId, agentId);
-      return this.getOrCreate(tenantId, agentId);
+      return effective({ ...profile[0], ...rows[0] }, await heartbeatFresh(tenantId, agentId, rows[0].heartbeat_at));
     });
   }
 
   static async heartbeat(tenantId: string, agentId: string, context: AuditContext) {
     return withTenantContext(tenantId, async (sql) => {
-      const rows = await sql`UPDATE agent_operational_profiles p SET heartbeat_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP FROM users u WHERE p.tenant_id=${tenantId} AND p.user_id=${agentId} AND u.id=p.user_id AND u.tenant_id=p.tenant_id AND u.is_active AND u.role IN ('owner','admin','agent') RETURNING p.*`;
+      const rows = await sql`UPDATE agent_operational_profiles p SET heartbeat_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP FROM users u WHERE p.tenant_id=${tenantId} AND p.user_id=${agentId} AND u.id=p.user_id AND u.tenant_id=p.tenant_id AND u.is_active AND u.role IN ('owner','admin','agent') RETURNING p.*,u.role,u.is_active`;
       if (!rows.length) throw Object.assign(new Error('Active agent profile was not found.'), { statusCode: 403 });
       await setHeartbeat(tenantId, agentId);
-      return this.getOrCreate(tenantId, agentId);
+      return effective(rows[0], true);
     });
   }
 
   static async adjustWorkload(tenantId: string, agentId: string, delta: number) {
     if (!Number.isInteger(delta) || Math.abs(delta) > 1) throw new Error('Workload changes must be a single increment or decrement.');
     return withTenantContext(tenantId, async (sql) => {
-      const rows = await sql`UPDATE agent_operational_profiles SET active_conversations=GREATEST(0, active_conversations + ${delta}), updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${tenantId} AND user_id=${agentId} RETURNING active_conversations`;
-      if (!rows.length) throw new Error('Agent profile was not found.');
+      const rows = await sql`UPDATE agent_operational_profiles SET active_conversations=GREATEST(0, active_conversations + ${delta}), updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${tenantId} AND user_id=${agentId} AND (${delta}<0 OR active_conversations<max_concurrent_conversations) RETURNING active_conversations`;
+      if (!rows.length) throw Object.assign(new Error('Agent profile was not found or is already at capacity.'), { statusCode: 409 });
       return Number(rows[0].active_conversations);
     });
   }

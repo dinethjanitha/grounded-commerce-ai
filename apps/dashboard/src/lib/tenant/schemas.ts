@@ -51,3 +51,14 @@ export const apiKeyFormSchema = z.object({
 });
 
 export type ApiKeyFormValues = z.infer<typeof apiKeyFormSchema>;
+
+export const queueFormSchema = z.object({
+  name:z.string().trim().min(2,'Queue name must contain at least 2 characters.').max(120),
+  description:z.string().trim().max(500).optional(), supported_channels:z.array(z.enum(['web','whatsapp','playground'])).min(1,'Select at least one channel.'),
+  supported_languages:z.string().trim().min(2,'Enter at least one language code.'), required_skills:z.string().max(500), preferred_skills:z.string().max(500),
+  default_priority:z.enum(['low','normal','high','urgent']), strategy:z.enum(['manual','least_loaded','round_robin']),
+  acceptance_timeout_seconds:z.coerce.number().int().min(10).max(3600), sla_target_seconds:z.union([z.coerce.number().int().min(60).max(604800),z.literal('')]),
+});
+export type QueueFormValues=z.infer<typeof queueFormSchema>; export type QueueFormInput=z.input<typeof queueFormSchema>;
+export const tagFormSchema=z.object({name:z.string().trim().min(1,'Enter a tag name.').max(60),color:z.string().regex(/^#[0-9A-Fa-f]{6}$/,'Select a valid color.')});
+export type TagFormValues=z.infer<typeof tagFormSchema>;

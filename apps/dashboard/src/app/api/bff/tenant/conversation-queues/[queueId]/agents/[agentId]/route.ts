@@ -1,0 +1,2 @@
+import { authorizedBackendRequest } from '@/lib/api/authorized-backend';import { errorResponse,forwardedRequestHeaders } from '@/lib/api/backend-client';
+export async function DELETE(request:Request,{params}:{params:Promise<{queueId:string;agentId:string}>}){try{const {queueId,agentId}=await params;return Response.json(await authorizedBackendRequest(`/api/v1/tenant/conversation-queues/${encodeURIComponent(queueId)}/agents/${encodeURIComponent(agentId)}`,{method:'DELETE',headers:forwardedRequestHeaders(request)}));}catch(e){return errorResponse(e);}}

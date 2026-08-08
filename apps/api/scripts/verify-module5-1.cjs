@@ -9,4 +9,6 @@ for (const required of ['agent_operational_profiles', 'FORCE ROW LEVEL SECURITY'
 for (const required of ['/agents/me', '/agents/:agentId/profile', 'agentProfileUpdateSchema']) {
   if (!service.includes(required) && !fs.readFileSync(path.join(root, 'apps/api/src/modules/tenant/tenant.controller.ts'), 'utf8').includes(required)) throw new Error(`Module 5.1 API missing: ${required}`);
 }
+if (!service.includes('active_conversations<max_concurrent_conversations')) throw new Error('Module 5.1 workload increments are not capacity bounded.');
+if ((service.match(/return this\.getOrCreate\(tenantId, agentId\)/g)||[]).length > 1) throw new Error('Module 5.1 mutations must not re-enter tenant transactions while holding row locks.');
 console.log('Module 5.1 contract verification passed.');

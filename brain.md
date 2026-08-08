@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
 > Last repository audit: 2026-08-07
-> Current delivery point: Modules 1-4.7 are complete; Module 5 public embeddable web widget is next.
+> Current delivery point: Modules 1-4.7 and live-agent persistence slices 5.1-5.2 are complete; Module 5.3 handoff policy is next.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File
@@ -234,6 +234,9 @@ Current migration sequence:
 0025_conversation_core.sql
 0026_ai_sales_orchestration.sql
 0027_orchestration_history_maintenance.sql
+0028_agent_operational_profiles.sql
+0029_queue_assignment_persistence.sql
+0030_assignment_operation_idempotency.sql
 ```
 
 Rules for every schema change:
@@ -683,9 +686,9 @@ Also run `git diff --check` before handoff. Do not claim a live gate passed unle
 - Module 4.7 intent classification uses conservative deterministic signals and a low-cost structured provider for ambiguity. Production multilingual evaluation, intent drift monitoring, classifier pricing/version tracking, tool latency SLOs, and broader domain conversation fixtures remain necessary.
 - Local development uses MinIO; production S3/R2 permissions, encryption, lifecycle/retention, CORS, and recovery must be deployment-tested.
 
-## 23. Exact Next Task: Module 5.2 Queue and Assignment Persistence
+## 23. Exact Next Task: Module 5.3 Handoff Policy and Triggers
 
-Modules 4.6, 4.7, and 5.1 are complete. Module 5.1 adds durable tenant-scoped agent operational profiles, configured/effective presence, capacity and workload safety, Redis-TTL heartbeats with PostgreSQL reconstruction, authenticated APIs/BFF routes, and team-management controls. The next slice is Module 5.2 queue and assignment persistence; queues and assignments remain intentionally out of scope for 5.1.
+Modules 5.1 and 5.2 are complete. Migrations `0029_queue_assignment_persistence.sql` and `0030_assignment_operation_idempotency.sql` establish durable queues, operational-profile eligibility, idempotent handoff requests, append-only assignment lease/history boundaries, tenant-wide compatible operation IDs, conversation priority/deadline metadata, encrypted internal notes, tenant tags, and append-only safe operational events. All tables use composite tenant foreign keys and forced RLS; partial unique indexes enforce one unresolved handoff and one active/accepted assignment per conversation. The API exposes management/read persistence routes and internal transactional offer/accept/release primitives; the dashboard exposes owner/admin queue management. No routing engine, AI trigger policy, takeover state machine, inbox, WebSocket delivery, or human messaging was added. Verify with `npm.cmd run verify:module5.2`; the command includes Module 5.1 regression coverage.
 
 ## 24. Copy-Ready Prompt for a New Development Chat
 

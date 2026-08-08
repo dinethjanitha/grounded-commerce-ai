@@ -64,6 +64,26 @@ export async function getAgentProfiles(page = 1, search = '') { return (await da
 export async function updateAgentProfile(agentId: string, values: Record<string, unknown>) { return (await dashboardApi.patch<{ profile: AgentOperationalProfile }>(`/tenant/agents/${encodeURIComponent(agentId)}/profile`, values)).data.profile; }
 export async function updateAgentPresence(agentId: string, presence: AgentPresence, reason?: string | null) { return (await dashboardApi.patch<{ profile: AgentOperationalProfile }>(`/tenant/agents/${encodeURIComponent(agentId)}/presence`, { presence, reason })).data.profile; }
 
+export type QueuePriority = 'low' | 'normal' | 'high' | 'urgent';
+export interface ConversationQueue {
+  id: string; name: string; description: string | null; is_active: boolean;
+  supported_channels: Array<'playground' | 'web' | 'whatsapp'>; supported_languages: string[];
+  required_skills: string[]; preferred_skills: string[]; default_priority: QueuePriority;
+  routing_strategy_config: { strategy?: string }; acceptance_timeout_seconds: number;
+  sla_target_seconds: number | null; business_hours_ref: string | null; created_at: string; updated_at: string;
+}
+export interface QueueEligibility { id:string;agent_profile_id:string;is_active:boolean;priority_weight:number;user_id:string;full_name:string;email:string }
+export interface ConversationQueueDetail extends ConversationQueue { agents: QueueEligibility[] }
+export interface ConversationTag { id:string;name:string;normalized_name:string;color:string|null;created_at:string }
+export async function getConversationQueues(){return (await dashboardApi.get<{queues:ConversationQueue[]}>('/tenant/conversation-queues')).data.queues;}
+export async function getConversationQueue(queueId:string){return (await dashboardApi.get<{queue:ConversationQueueDetail}>(`/tenant/conversation-queues/${encodeURIComponent(queueId)}`)).data.queue;}
+export async function createConversationQueue(values:Record<string,unknown>){return (await dashboardApi.post<{queue:ConversationQueue}>('/tenant/conversation-queues',values)).data.queue;}
+export async function updateConversationQueue(queueId:string,values:Record<string,unknown>){return (await dashboardApi.patch<{queue:ConversationQueue}>(`/tenant/conversation-queues/${encodeURIComponent(queueId)}`,values)).data.queue;}
+export async function addQueueAgent(queueId:string,agentProfileId:string){return (await dashboardApi.post(`/tenant/conversation-queues/${encodeURIComponent(queueId)}/agents`,{agent_profile_id:agentProfileId,priority_weight:1})).data;}
+export async function removeQueueAgent(queueId:string,agentProfileId:string){await dashboardApi.delete(`/tenant/conversation-queues/${encodeURIComponent(queueId)}/agents/${encodeURIComponent(agentProfileId)}`);}
+export async function getConversationTags(){return (await dashboardApi.get<{tags:ConversationTag[]}>('/tenant/conversation-tags')).data.tags;}
+export async function createConversationTag(values:{name:string;color:string|null}){return (await dashboardApi.post<{tag:ConversationTag}>('/tenant/conversation-tags',values)).data.tag;}
+
 export interface TenantInvitation {
   id: string;
   email: string;

@@ -1,0 +1,3 @@
+import { authorizedBackendRequest } from '@/lib/api/authorized-backend';import { errorResponse,forwardedRequestHeaders } from '@/lib/api/backend-client';
+export async function GET(request:Request){try{return Response.json(await authorizedBackendRequest('/api/v1/tenant/conversation-queues',{headers:forwardedRequestHeaders(request)}));}catch(e){return errorResponse(e);}}
+export async function POST(request:Request){try{return Response.json(await authorizedBackendRequest('/api/v1/tenant/conversation-queues',{method:'POST',body:JSON.stringify(await request.json()),headers:forwardedRequestHeaders(request)}),{status:201});}catch(e){return errorResponse(e);}}
