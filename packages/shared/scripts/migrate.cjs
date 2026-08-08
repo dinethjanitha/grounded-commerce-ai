@@ -171,7 +171,7 @@ async function migrate() {
       await sql.unsafe(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${roleIdentifier}`);
       await sql.unsafe(
         `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE ` +
-        'tenants, users, documents, conversations, messages, conversation_customers, conversation_identities, message_citations, conversation_summaries, conversation_events, api_keys, usage_logs, usage_request_ledger, refresh_tokens, auth_tokens, ' +
+        'tenants, users, documents, conversations, messages, conversation_customers, conversation_identities, message_citations, conversation_summaries, conversation_events, tenant_assistant_profiles, conversation_agent_states, assistant_turn_decisions, conversion_events, api_keys, usage_logs, usage_request_ledger, refresh_tokens, auth_tokens, ' +
         'plan_entitlements, tenant_invitations, platform_admins, platform_refresh_tokens, ' +
         'platform_mfa_challenges, platform_admin_invitations, platform_admin_mfa_resets, ' +
         'platform_email_outbox, platform_auth_tokens, email_outbox, ' +
@@ -187,6 +187,8 @@ async function migrate() {
       await sql.unsafe(`REVOKE DELETE ON TABLE usage_request_ledger FROM ${roleIdentifier}`);
       await sql.unsafe(`REVOKE DELETE ON TABLE conversations, messages, conversation_customers, conversation_identities, message_citations, conversation_summaries, conversation_events FROM ${roleIdentifier}`);
       await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE conversation_events FROM ${roleIdentifier}`);
+      await sql.unsafe(`REVOKE DELETE ON TABLE tenant_assistant_profiles, conversation_agent_states, assistant_turn_decisions, conversion_events FROM ${roleIdentifier}`);
+      await sql.unsafe(`REVOKE UPDATE ON TABLE assistant_turn_decisions, conversion_events FROM ${roleIdentifier}`);
       await sql.unsafe(`GRANT SELECT, INSERT, UPDATE ON TABLE document_ingestion_jobs TO ${roleIdentifier}`);
       await sql.unsafe(`REVOKE DELETE ON TABLE document_ingestion_jobs FROM ${roleIdentifier}`);
       await sql.unsafe(`REVOKE DELETE ON TABLE catalog_imports, catalog_import_rows, catalog_product_sources FROM ${roleIdentifier}`);

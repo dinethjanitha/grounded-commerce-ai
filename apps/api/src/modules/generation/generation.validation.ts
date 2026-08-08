@@ -1,5 +1,5 @@
 import {
-  SAFE_FALLBACK_MESSAGE, groundedResponseSchema, validateGroundedResponse,
+  INVALID_GENERATED_OUTPUT_MESSAGE, PROVIDER_UNAVAILABLE_MESSAGE, groundedResponseSchema, validateGroundedResponse,
   type GroundedGenerationRequest, type GroundedResponse,
 } from '@ai-saas/shared';
 
@@ -21,15 +21,16 @@ function availabilityState(value: string) {
   return null;
 }
 
-export function safeGenerationFallback(preview: GroundedResponse): GroundedResponse {
+export function safeGenerationFallback(preview: GroundedResponse, reason: 'PROVIDER_UNAVAILABLE' | 'INVALID_GENERATED_OUTPUT' = 'INVALID_GENERATED_OUTPUT'): GroundedResponse {
   if (['no_evidence', 'conflicting_evidence', 'human_handoff'].includes(preview.state)) return preview;
+  const message = reason === 'PROVIDER_UNAVAILABLE' ? PROVIDER_UNAVAILABLE_MESSAGE : INVALID_GENERATED_OUTPUT_MESSAGE;
   return groundedResponseSchema.parse({
     ...preview,
     state: 'partially_supported',
-    answer: SAFE_FALLBACK_MESSAGE,
-    citations: [],
-    fallback: { code: 'INSUFFICIENT_EVIDENCE', message: SAFE_FALLBACK_MESSAGE, handoff: true },
-    handoff: true,
+    answer: message,
+    citations: preview.citations,
+    fallback: { code: reason, message, handoff: false },
+    handoff: false,
   });
 }
 

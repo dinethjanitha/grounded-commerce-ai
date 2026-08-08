@@ -14,6 +14,18 @@ assert.equal(empty.preview.fallback.code, 'NO_EVIDENCE');
 const incomplete = shared.buildGroundedContract({ query: 'keyboard', locale: 'en', channel: 'web', evidence: [{ ...evidence[0], product: { name: 'Keyboard', sku: 'SKU-1' } }] });
 assert.equal(incomplete.preview.state, 'partially_supported');
 assert.equal(incomplete.preview.product_cards[0].buy_enabled, false);
+const faqWithProductShape = shared.buildGroundedContract({ query: 'Does AeroBuds Pro include active noise cancellation?', locale: 'en', channel: 'web', evidence: [{
+  ...evidence[0], chunk_id: 'faq:aerobuds-anc', chunk_type: 'faq', title: 'Does AeroBuds Pro include active noise cancellation?',
+  content: 'AeroBuds Pro includes active noise cancellation.', faq: { question: 'Does AeroBuds Pro include active noise cancellation?', answer: 'Yes.' },
+  product: { name: 'AeroBuds Pro', sku: 'NS-AUDIO-100', price: '79.99', currency: 'USD' },
+}] });
+assert.equal(faqWithProductShape.request.evidence_references[0].source_type, 'faq');
+assert.equal(faqWithProductShape.preview.product_cards.length, 0);
+const directProduct = shared.buildGroundedContract({ query: 'Give me product details about this AeroBuds Pro', locale: 'en', channel: 'web', evidence: [
+  { ...evidence[0], chunk_id: 'product:aeropro', title: 'AeroBuds Pro', product: { name: 'AeroBuds Pro', sku: 'NS-AUDIO-100', price: '79.99', currency: 'USD' } },
+  { ...evidence[0], chunk_id: 'product:aerolite', title: 'AeroBuds Lite', product: { name: 'AeroBuds Lite', sku: 'NS-AUDIO-110', price: '59.99', currency: 'USD' } },
+] });
+assert.deepEqual(directProduct.preview.product_cards.map((card) => card.name), ['AeroBuds Pro']);
 const invalidCurrency = shared.buildGroundedContract({ query: 'keyboard', locale: 'en', channel: 'web', evidence: [{ ...evidence[0], product: { ...evidence[0].product, currency: 'dollars' } }] });
 assert.equal(invalidCurrency.preview.product_cards[0].currency, null);
 assert.ok(invalidCurrency.preview.product_cards[0].warnings.includes('CURRENCY_INVALID'));

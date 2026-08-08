@@ -16,6 +16,7 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking** (6/6 Tasks Completed - COMPLETED)
 - [x] **Module 4: High-Accuracy RAG Engine, Sales Prompts & Cost Metering** (5/5 Tasks Completed - COMPLETED)
 - [x] **Module 4.6: Conversation Core & Tenant Chat Playground** (7/7 Tasks Completed - COMPLETED)
+- [x] **Module 4.7: AI Conversation & Sales Orchestration Core** (10/10 Tasks Completed - COMPLETED)
 - [ ] **Module 5: Embeddable Web Sales Widget (Shadow DOM SDK)** (0/5 Tasks Completed - NEXT)
 - [ ] **Module 6: Meta WhatsApp Business Cloud API Integration** (0/5 Tasks Completed)
 - [ ] **Module 7: Live Agent Takeover Workspace & Lead Capture System** (0/5 Tasks Completed)
@@ -154,7 +155,7 @@ This file is the **permanent task tracking document** for the project. Tasks are
 ---
 
 ## Module 4.6: Conversation Core & Tenant Chat Playground
-*Status*: **NOT STARTED - NEXT**
+*Status*: **COMPLETED (2026-08-07)**
 
 - [x] **Task 4.6.1 - Contracts and persistence**: Immutable `0025_conversation_core.sql` adds tenant-scoped customer/identity/conversation/message/citation/summary/event persistence, forced RLS, composite tenant foreign keys, indexes, least-privilege grants, monotonic sequences, explicit retention, and lifecycle/handling state. PostgreSQL is durable truth.
 - [x] **Task 4.6.2 - Identity and lifecycle APIs**: Authenticated playground identity plus create/list/read/archive/reset/delete, paginated message history, and lifecycle/status APIs are available through Express and same-origin BFF routes. `web` and `whatsapp` remain contract-only channels.
@@ -166,6 +167,21 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Memory decision**: PostgreSQL is authoritative, Redis is rebuildable hot state, and Qdrant remains published knowledge only. Mem0, Zep, provider threads, and cross-conversation semantic memory remain deferred pending privacy design.
 - [x] **Security configuration**: Local persistence uses a dedicated backend-only `CONVERSATION_ENCRYPTION_KEY`, never MFA/JWT keys. Production requires KMS-backed per-tenant envelope encryption and rotation procedures.
 - [x] *Verification*: On 2026-08-07, `npm.cmd run verify:module4.6` passed environment, 27 migration-file checksum/RLS/ACL checks, Qdrant, 73 RAG tests, Module 3 live ingestion/embedding regressions, retrieval/rerank deterministic/real-Voyage/fallback acceptance, Module 4 generation/usage regressions, 69 dashboard tests/lint/production build, deterministic conversation acceptance, configured OpenRouter conversation acceptance, hard purge, and `git diff --check`.
+
+## Module 4.7: AI Conversation & Sales Orchestration Core
+*Status*: **COMPLETED (2026-08-08)**
+
+- [x] **Task 4.7.1 - Versioned contracts**: Added strict shared `AssistantTurnResult` envelopes for social, grounded, clarification, action, handoff, and boundary turns, preserving `GroundedResponse` for grounded turns plus intent, confidence, sales stage, next action, tools, policy, handoff, conversion, and safe diagnostics schemas.
+- [x] **Task 4.7.2 - Persistence**: Added immutable forced-RLS migration `0026_ai_sales_orchestration.sql` for tenant assistant profiles, conversation agent/sales state, append-only turn decisions, and append-only conversion events. `0027_orchestration_history_maintenance.sql` preserves append-only behavior while allowing the existing privileged cleanup context.
+- [x] **Task 4.7.3 - Controlled orchestration**: Added deterministic intent fast paths, provider-neutral low-cost classification boundary, policy routing, sales-stage tracking, typed tool registry, honest handoff requests, and no-evidence clarification without automatic takeover.
+- [x] **Task 4.7.4 - Memory and evidence boundaries**: Customer preferences remain encrypted non-authoritative context; every business turn retrieves fresh published evidence, and temporary embedding outages use tenant/lifecycle-validated lexical-only fallback.
+- [x] **Task 4.7.5 - Profile APIs and authorization**: Added owner/admin profile update API, authenticated read API, secure same-origin BFF route, audit logging, structured controls, and viewer/agent read-only behavior.
+- [x] **Task 4.7.6 - Conversation integration**: Existing send APIs remain compatible, one quota unit and `operation_id` idempotency remain authoritative, decisions/events are persisted, and handling stays `bot_active` until a future live-agent assignment.
+- [x] **Task 4.7.7 - Playground**: Added profile controls, intent/stage/next-action diagnostics, CTA and handoff-requested presentation, collapsible usage diagnostics, duplicate fallback suppression, accessible states, and XSS-safe rendering.
+- [x] **Task 4.7.8 - Operational health**: API health now surfaces safe orchestration stage readiness; deterministic Docker verification restores the normal environment-resolved RAG service after tests.
+- [x] **Task 4.7.9 - Verification**: RAG tests pass with lexical fallback coverage; dashboard lint, 71 tests, typecheck, and production build pass; database migration, forced-RLS, auth-RLS, and Module 4.7 live acceptance pass with configured OpenRouter.
+- [x] **Task 4.7.10 - Scope guard**: No agent framework, arbitrary URL tool, credential exposure, raw transcript evidence, live presence/assignment, public widget, WhatsApp delivery, payments, or destructive business action was added.
+- [x] *Verification*: Final `npm.cmd run verify:module4.7` passed on 2026-08-08 in 8m24s. It covered Module 3 ingestion/indexing, real Voyage embedding/retrieval, reranking/fallback, grounded and real OpenRouter generation, usage, 29 migrations, forced/auth RLS, Qdrant isolation, 74 RAG tests, 71 dashboard tests/build, and the expanded orchestration scenarios plus `git diff --check`.
 
 ---
 

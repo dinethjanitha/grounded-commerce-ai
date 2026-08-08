@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
 > Last repository audit: 2026-08-07
-> Current delivery point: Modules 1-4.6 are complete; Module 5 public embeddable web widget is next.
+> Current delivery point: Modules 1-4.7 are complete; Module 5 public embeddable web widget is next.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File
@@ -74,10 +74,11 @@ Product principles:
 - **Module 4.3** - strict grounded generation/response contracts, versioned sales/support prompt policies, product cards, citations, explicit fallback/conflict/handoff states, authenticated safe preparation preview, and deterministic contract validation without an LLM call.
 - **Module 4.4** - provider-neutral deterministic/OpenRouter generation, tiered deterministic routing, strict structured output and usage validation, deterministic product-data finalization, safe retries/model fallback, authenticated respond API/BFF, and dashboard generation inspection.
 - **Module 4.5** - durable tenant-isolated logical request, quota, budget, attempt-level token/provider-cost metering, reporting APIs/BFF, tenant usage dashboard, and restricted platform cost breakdown.
+- **Module 4.6** - encrypted conversation persistence, bounded memory, Redis coordination, retention, usage linkage, and tenant playground.
+- **Module 4.7** - controlled AI conversation/sales orchestration, typed tools, intent/policy routing, tenant assistant profiles, sales state, decisions/conversion events, and safe social/clarification/handoff behavior.
 
 ### In Progress / Not Started
 
-- **Module 4.6** - conversation persistence, bounded memory, retention, customer/session identity, and tenant chat playground.
 - **Module 5** — embeddable web widget.
 - **Module 6** — Meta WhatsApp Cloud API.
 - **Module 7** — live-agent assignment, human takeover messaging, lead capture, and agent workspace.
@@ -230,6 +231,9 @@ Current migration sequence:
 0022_tenant_usage_metering.sql
 0023_usage_cascade_trigger_hardening.sql
 0024_embedding_stale_generation_job_cleanup.sql
+0025_conversation_core.sql
+0026_ai_sales_orchestration.sql
+0027_orchestration_history_maintenance.sql
 ```
 
 Rules for every schema change:
@@ -386,6 +390,20 @@ Security/reliability constraints:
 - Local encrypted persistence requires the dedicated `CONVERSATION_ENCRYPTION_KEY`; it never reuses MFA or JWT keys. Production must replace the local static-key scheme with per-tenant envelope encryption backed by the deployment KMS/key manager.
 - Mem0, Zep, provider-managed threads, a separate semantic memory collection, and cross-conversation personalization are deferred until opt-in consent, inspection, correction, export, deletion, retention, and tenant-isolation requirements are designed and tested.
 - Module 4.6 stores and audits `bot_active` / `human_takeover` state and exposes an authenticated tenant playground. Public anonymous widget identity remains Module 5, WhatsApp identity/onboarding remains Module 6, and live-agent WebSockets, assignment, and human replies remain Module 7.
+
+## 12.7 AI Conversation and Sales Orchestration (Implemented Module 4.7)
+
+- One Express/TypeScript `AgentOrchestrator` owns assistant turns. It combines a bounded intent router, explicit policy, sales state, typed tools, the existing grounded response validator, usage attribution, and append-only decisions/events. No autonomous-agent framework was added.
+- Strict shared `assistant-turn-v1` contracts distinguish social, grounded, clarification, action, handoff, and boundary turns. Only grounded turns contain `GroundedResponse`, so citation, product-card, tenant, lifecycle, and hallucination defenses remain authoritative.
+- Obvious social/human/product/support/comparison signals use deterministic bounded routing. Greetings skip Voyage, retrieval, and OpenRouter, but still consume the existing one logical monthly quota unit with explicit zero provider cost. Ambiguous messages use a structured low-cost OpenRouter boundary when configured or clarify safely.
+- Migration `0026_ai_sales_orchestration.sql` adds forced-RLS assistant profiles, conversation sales/agent state, append-only turn decisions, and append-only conversion events. Migration `0027_orchestration_history_maintenance.sql` permits only established purge/security-maintenance cascade cleanup while preserving normal append-only behavior.
+- Customer goals/preferences may be stored only as encrypted `customer_context_only` state. They are never business evidence. Prices, availability, policies, URLs, and product facts continue to require fresh current published knowledge.
+- Typed tools are `knowledge.search`, `products.compare`, `handoff.check_availability`, and `handoff.request`. Each has Zod boundaries, role authorization, a timeout, safe errors, idempotent/audit metadata, and logical-turn usage attribution. Tools cannot call arbitrary model-selected URLs or receive credentials.
+- `NO_EVIDENCE` now becomes one honest clarification and never changes handling mode. Explicit human requests create a durable unassigned handoff request (`assigned=false`) while the bot stays active; live presence, assignment, human replies, and return-to-AI remain Module 7.
+- Tenant assistant profiles support name, company identity, tone, response length, welcome/goodbye behavior, locales, sales objective, CTA/handoff wording, and enabled capabilities. Owner/admin mutation and audit logging are enforced in API/BFF; other authenticated roles are read-only. Arbitrary system prompts are not supported.
+- The playground shows safe intent, sales-stage, next-action, CTA, handoff-requested, usage, and provider diagnostics in collapsible UI, suppresses duplicate fallback text, and retains XSS-safe text rendering and responsive behavior.
+- Query-embedding network/temporary-provider failures can fall back to PostgreSQL lexical evidence after the existing tenant/generation/publication validation. Authentication, configuration, and malformed-output embedding errors remain hard failures.
+- Final `verify:module4.7` passed on 2026-08-08 in 8m24s with the complete Module 3 and Module 4.1-4.6 regression chain, configured Voyage/OpenRouter, 29 migration files, forced/auth RLS, 74 RAG tests, 71 dashboard tests/build, and deterministic greeting, discovery, recommendation, comparison, CTA, support, complaint, ambiguity, no-evidence, handoff, timeout, idempotency, concurrency, Redis reconstruction, encrypted persistence, decision/conversion integrity, and purge checks.
 
 ## 13. RAG and Chunking Decisions
 
@@ -627,6 +645,8 @@ Start with the narrowest relevant command, then run the cumulative gate when the
 | Module 4.5 cumulative | `npm.cmd run verify:module4.5` | migrations/RLS/ACL, Module 4.4 regressions, dashboard, usage acceptance |
 | Conversation live acceptance | `npm.cmd run module4:conversation-live` | PostgreSQL, Redis, Qdrant, deterministic plus configured OpenRouter conversation turns |
 | Module 4.6 cumulative | `npm.cmd run verify:module4.6` | full Module 3/4 regressions, dashboard, provider acceptance, conversation security/retention |
+| Agent orchestration acceptance | `npm.cmd run module4:agent-live` | PostgreSQL/Redis plus deterministic and configured OpenRouter turns; restores normal RAG config |
+| Module 4.7 cumulative | `npm.cmd run verify:module4.7` | migrations/RLS/Qdrant, shared/API/dashboard, RAG and orchestration acceptance |
 
 Also run `git diff --check` before handoff. Do not claim a live gate passed unless it ran successfully in the current implementation state or the task tracker explicitly records prior acceptance.
 
@@ -660,11 +680,12 @@ Also run `git diff --check` before handoff. Do not claim a live gate passed unle
 - The durable ledger makes an interrupted post-provider write observable and prevents an unsafe duplicate operation, but exact token/cost recovery still depends on the provider returning retrievable usage for that request ID.
 - OCR remains out of scope; scanned image-only PDFs fail explicitly and require a future approved OCR workflow.
 - Conversation persistence is locally encrypted, but production KMS-backed envelope encryption, key rotation/re-encryption, restore drills, and retention-worker monitoring remain deployment work. Full production observability, consent/follow-up compliance, and automated RAG quality evaluation remain future risks.
+- Module 4.7 intent classification uses conservative deterministic signals and a low-cost structured provider for ambiguity. Production multilingual evaluation, intent drift monitoring, classifier pricing/version tracking, tool latency SLOs, and broader domain conversation fixtures remain necessary.
 - Local development uses MinIO; production S3/R2 permissions, encryption, lifecycle/retention, CORS, and recovery must be deployment-tested.
 
 ## 23. Exact Next Task: Module 5 Embeddable Web Sales Widget
 
-Module 4.6 is complete. `npm.cmd run verify:module4.6` passed on 2026-08-07, including immutable migration checksum validation, forced RLS, 73 RAG tests, 69 dashboard tests and production build, Module 3/4 regressions, real Voyage reranking, real OpenRouter generation/conversation acceptance, usage linkage, encryption, ordering, idempotency, one-active-generation enforcement, bounded summary/cache reconstruction, and hard purge. The next slice is Module 5's public embeddable widget and anonymous web identity/session design, reusing the channel-neutral conversation contracts without weakening tenant isolation or exposing provider credentials.
+Modules 4.6 and 4.7 are complete. Module 4.7 adds the controlled `assistant-turn-v1` orchestrator, structured tenant profiles, sales state, typed tools, append-only decisions/conversion events, zero-provider social routing, safe clarification, and honest unassigned handoff requests. Migration/RLS gates, 74 RAG tests, 71 dashboard tests and production build, deterministic live scenarios, and configured OpenRouter conversation acceptance passed on 2026-08-08. The next slice is Module 5's public embeddable widget and anonymous web identity/session design, reusing these channel-neutral contracts without weakening tenant isolation or exposing provider credentials.
 
 ## 24. Copy-Ready Prompt for a New Development Chat
 
@@ -673,9 +694,9 @@ You are continuing development of the repository at D:\01 TrpleWLabs\chatbot.
 
 First read brain.md completely. Then inspect the current code, TASKS.md, and DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md. Treat current code and immutable migrations as the source of truth. Preserve all unrelated dirty-worktree changes and never expose any .env values or secrets.
 
-Current state: Modules 1-4.6 are complete. Module 4.6 adds encrypted PostgreSQL conversation persistence, Redis rebuildable hot state, bounded summaries/recent context, authenticated tenant conversation APIs/BFF routes, a responsive dashboard playground, retention/purge, and usage-ledger linkage. `npm.cmd run verify:module4.6` passed on 2026-08-07, including configured Voyage and OpenRouter acceptance.
+Current state: Modules 1-4.7 are complete. Module 4.7 adds a controlled provider-neutral orchestrator, strict assistant turn contracts, tenant assistant profiles, sales state, typed tools, append-only decisions/conversion events, zero-provider social turns, clarification without forced takeover, and honest handoff requests. `npm.cmd run module4:agent-live` passed on 2026-08-08 with configured OpenRouter.
 
-Implement Module 5: Embeddable Web Sales Widget, following TASKS.md and DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md. Reuse the Module 4.6 `web` channel contract while designing public tenant discovery and opaque, rotated, HttpOnly anonymous customer sessions. Keep PostgreSQL authoritative, Redis rebuildable, Qdrant knowledge-only, and providers stateless.
+Implement Module 5: Embeddable Web Sales Widget, following TASKS.md and DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md. Reuse the Module 4.7 `AssistantTurnResult` and Module 4.6 `web` channel contract while designing public tenant discovery and opaque, rotated, HttpOnly anonymous customer sessions. Keep PostgreSQL authoritative, Redis rebuildable, Qdrant knowledge-only, and providers stateless.
 
 Do not modify applied migration `0025_conversation_core.sql`. Keep `CONVERSATION_ENCRYPTION_KEY` backend-only and preserve the production requirement for KMS-backed per-tenant envelope encryption. Never expose secret values, raw evidence, prompts, vectors, or provider bodies.
 

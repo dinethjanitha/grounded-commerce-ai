@@ -13,6 +13,9 @@ import { UsageService } from '../usage/usage.service.js';
 import { ConversationCache } from './conversation.cache.js';
 import { ConversationContextService } from './conversation.context.js';
 import { decryptConversationValue, encryptConversationValue } from './conversation.crypto.js';
+import { AgentOrchestrator } from '../assistant/agent-orchestrator.js';
+import { ConversionEventService } from '../assistant/conversion-event.service.js';
+import type { IntentClassificationProvider } from '../assistant/intent-router.js';
 
 export class ConversationError extends Error {
   constructor(public readonly code: string, public readonly statusCode: number) { super(code); }
@@ -20,7 +23,7 @@ export class ConversationError extends Error {
 
 type Actor = { userId: string; role: string; requestId: string };
 type AcceptedTurn = { duplicate: boolean; customerMessageId: string; sequence: number; retentionExpiresAt: Date; status: string };
-type ConversationSendOptions = { provider?: GenerationProvider; prepare?: typeof RetrievalService.prepare };
+type ConversationSendOptions = { provider?: GenerationProvider; prepare?: typeof RetrievalService.prepare; classifier?: IntentClassificationProvider };
 
 function date(value: unknown) { return new Date(String(value)).toISOString(); }
 function textTitle(content: string) { return content.replace(/[\r\n]+/g, ' ').slice(0, 80); }
@@ -186,18 +189,15 @@ export class ConversationService {
     let reservation: Awaited<ReturnType<typeof UsageService.reserveOrResume>> | null = null;
     try {
       reservation = await UsageService.reserveOrResume(tenantId,input.operation_id,actor.requestId);
-      await this.progress(tenantId,conversationId,input.operation_id,'retrieving',accepted.retentionExpiresAt);
       const context = await ConversationContextService.build(tenantId,conversationId,accepted.sequence);
       const { cache_status: cacheStatus, ...modelContext } = context;
-      const retrievalQuery = [...context.recent_turns.slice(-2).map((turn) => turn.content), input.content].join('\n').slice(-2_000);
-      await this.progress(tenantId,conversationId,input.operation_id,'reranking',accepted.retentionExpiresAt);
       const tenant = await TenantService.getTenant(tenantId);
-      const prepare = options?.prepare || RetrievalService.prepare.bind(RetrievalService);
-      const prepared = await prepare(tenantId,{ query:input.content,retrievalQuery,channel:'playground',locale:(await this.get(tenantId,conversationId)).locale,brandName:tenant.name,conversationContext:modelContext },actor.requestId);
       await this.progress(tenantId,conversationId,input.operation_id,'generating',accepted.retentionExpiresAt);
-      const execution = await executePreparedResponse(prepared,options?.provider || createGenerationProvider());
-      await this.finalize(tenantId,conversationId,actor,input.operation_id,accepted.customerMessageId,accepted.retentionExpiresAt,prepared.request.evidence_references,execution.result.response,execution.result.generation,reservation.ledgerId,cacheStatus);
-      await UsageService.complete(tenantId,reservation,execution.result.generation,execution.attempts);
+      const conversation=await this.get(tenantId,conversationId);
+      const orchestrated=await AgentOrchestrator.run({tenantId,conversationId,operationId:input.operation_id,message:input.content,locale:conversation.locale,role:actor.role,
+        requestId:actor.requestId,brandName:tenant.name,conversationContext:modelContext,retention:accepted.retentionExpiresAt},{generationProvider:options?.provider,prepare:options?.prepare,classifier:options?.classifier});
+      await this.finalize(tenantId,conversationId,actor,input.operation_id,accepted.customerMessageId,accepted.retentionExpiresAt,orchestrated,reservation.ledgerId,cacheStatus);
+      await UsageService.complete(tenantId,reservation,orchestrated.generation,orchestrated.attempts);
       await ConversationContextService.rollup(tenantId,conversationId,accepted.retentionExpiresAt);
       await ConversationCache.invalidate(tenantId,conversationId);
       return { duplicate:false,conversation:await this.get(tenantId,conversationId),...(await this.messages(tenantId,conversationId,{limit:10})) };
@@ -217,28 +217,33 @@ export class ConversationService {
   }
 
   private static async finalize(tenantId:string,conversationId:string,actor:Actor,operationId:string,customerMessageId:string,retention:Date,
-    references:GroundedEvidenceReference[],response:GroundedResponse,generation:any,ledgerId:string,cacheStatus:string){
+    orchestrated:Awaited<ReturnType<typeof AgentOrchestrator.run>>,ledgerId:string,cacheStatus:string){
     await withTenantContext(tenantId,async(sql:any)=>{
+      const {turn,references,generation}=orchestrated;const response=turn.grounded;
       const [conversation]=await sql`SELECT * FROM conversations WHERE id=${conversationId} FOR UPDATE`;
       if(!conversation || conversation.active_operation_id!==operationId) throw new ConversationError('GENERATION_OWNERSHIP_LOST',409);
       const [existing]=await sql`SELECT id FROM messages WHERE conversation_id=${conversationId} AND operation_id=${operationId} AND role='assistant'`;
       if(existing) return;
       const sequence=Number(conversation.next_sequence);
-      const cards=response.product_cards as ProductCard[];
+      const cards=(response?.product_cards||[]) as ProductCard[];
       const [message]=await sql`INSERT INTO messages (tenant_id,conversation_id,sender_type,content,sequence_number,role,operation_id,message_status,response_state,
         product_cards,fallback,usage_request_ledger_id,encryption_version,provider,model,prompt_tokens,completion_tokens,total_tokens,safe_diagnostics,retention_expires_at)
-        VALUES (${tenantId},${conversationId},'assistant',${encryptConversationValue(response.answer)},${sequence},'assistant',${operationId},'completed',${response.state},
-        ${sql.json(cards)},${response.fallback?sql.json(response.fallback):null},${ledgerId},1,${generation.provider},${generation.model},${generation.prompt_tokens},${generation.completion_tokens},${generation.total_tokens},
-        ${sql.json({ status:generation.status,route:generation.route,attempts:generation.attempts,fallback_model_used:generation.fallback_model_used,reason:generation.reason,context_cache:cacheStatus })},${retention}) RETURNING id`;
+        VALUES (${tenantId},${conversationId},'assistant',${encryptConversationValue(turn.message)},${sequence},'assistant',${operationId},'completed',${response?.state||null},
+        ${sql.json(cards)},${response?.fallback?sql.json(response.fallback):null},${ledgerId},1,${generation.provider},${generation.model},${generation.prompt_tokens},${generation.completion_tokens},${generation.total_tokens},
+        ${sql.json({...turn.diagnostics,turn_kind:turn.kind,handoff_requested:turn.handoff.requested,context_cache:cacheStatus,status:generation.status,route:generation.route,attempts:generation.attempts,fallback_model_used:generation.fallback_model_used,reason:generation.reason})},${retention}) RETURNING id`;
       const byReference=new Map(references.map(reference=>[reference.reference_id,reference]));
-      for(const citation of response.citations){const reference=byReference.get(citation.reference_id);if(!reference)continue;await sql`INSERT INTO message_citations
+      for(const citation of response?.citations||[]){const reference=byReference.get(citation.reference_id);if(!reference)continue;await sql`INSERT INTO message_citations
         (tenant_id,message_id,reference_id,knowledge_item_id,revision_id,chunk_id,label,source_title,page,retention_expires_at)
         VALUES (${tenantId},${message.id},${citation.reference_id},${reference.knowledge_item_id},${reference.revision_id},${reference.chunk_id},${citation.label},${citation.source_title},${citation.page},${retention})`;}
       await sql`UPDATE messages SET message_status='completed',usage_request_ledger_id=${ledgerId} WHERE id=${customerMessageId}`;
-      const handling=response.handoff?'human_takeover':conversation.handling_mode;
       await sql`UPDATE conversations SET next_sequence=next_sequence+1,active_operation_id=NULL,active_generation_started_at=NULL,generation_status='completed',
-        handling_mode=${handling},status=${handling},last_message_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=${conversationId}`;
-      await addEvent(sql,tenantId,conversationId,'generation_completed',actor,operationId,conversation.generation_status,'completed',retention,{ sequence_number:sequence,response_state:response.state,handoff:response.handoff });
+        handling_mode=${conversation.handling_mode},status=${conversation.handling_mode},last_message_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=${conversationId}`;
+      const [decision]=await sql`INSERT INTO assistant_turn_decisions (tenant_id,conversation_id,operation_id,customer_message_id,assistant_message_id,contract_version,turn_kind,intent,confidence,sales_stage,next_action,policy_metadata,safe_diagnostics,retention_expires_at)
+        VALUES (${tenantId},${conversationId},${operationId},${customerMessageId},${message.id},${turn.contract_version},${turn.kind},${turn.intent},${turn.confidence},${turn.sales_stage},${turn.next_action},${sql.json(turn.policy)},${sql.json(turn.diagnostics)},${retention}) RETURNING id`;
+      if(cards.length)await ConversionEventService.record(sql,{tenantId,conversationId,operationId,decisionId:decision.id,eventType:turn.intent==='product_comparison'?'comparison_presented':'product_recommended',stage:turn.sales_stage,retention,metadata:{card_count:cards.length}});
+      if(turn.next_action==='offer_cta')await ConversionEventService.record(sql,{tenantId,conversationId,operationId,decisionId:decision.id,eventType:'cta_presented',stage:turn.sales_stage,retention,metadata:{}});
+      if(turn.handoff.requested)await ConversionEventService.record(sql,{tenantId,conversationId,operationId,decisionId:decision.id,eventType:'handoff_requested',stage:turn.sales_stage,retention,metadata:{available:turn.handoff.available,assigned:false}});
+      await addEvent(sql,tenantId,conversationId,'generation_completed',actor,operationId,conversation.generation_status,'completed',retention,{sequence_number:sequence,turn_kind:turn.kind,intent:turn.intent,sales_stage:turn.sales_stage,handoff_requested:turn.handoff.requested});
     });
   }
 

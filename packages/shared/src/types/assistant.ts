@@ -1,0 +1,94 @@
+import { z } from 'zod';
+import { conversationLocaleSchema } from './conversation.js';
+import { groundedResponseSchema } from './grounded.js';
+
+export const assistantTurnKindSchema = z.enum(['social', 'grounded', 'clarification', 'action', 'handoff', 'boundary']);
+export const assistantIntentSchema = z.enum([
+  'greeting', 'thanks', 'goodbye', 'social', 'sales_discovery', 'product_search',
+  'product_comparison', 'support', 'complaint', 'human_request', 'out_of_scope',
+]);
+export const assistantConfidenceSchema = z.number().min(0).max(1);
+export const salesStageSchema = z.enum([
+  'new', 'discovery', 'qualified', 'recommendation', 'consideration',
+  'conversion_ready', 'support', 'handoff', 'closed',
+]);
+export const assistantNextActionSchema = z.enum([
+  'respond_socially', 'ask_discovery_question', 'clarify_intent', 'search_knowledge',
+  'compare_products', 'handle_objection', 'offer_cta', 'request_handoff', 'set_boundary', 'close_conversation',
+]);
+export const assistantCapabilitySchema = z.enum(['knowledge_search', 'product_comparison', 'handoff_request']);
+
+export const assistantPolicyMetadataSchema = z.object({
+  policy_version: z.literal('assistant-policy-v1'),
+  route: z.enum(['deterministic', 'provider', 'safe_default']),
+  sensitive_action_allowed: z.boolean(),
+  fresh_evidence_required: z.boolean(),
+  reason_code: z.string().regex(/^[A-Z0-9_]{2,80}$/),
+}).strict();
+
+export const assistantHandoffDecisionSchema = z.object({
+  requested: z.boolean(), available: z.boolean(), assigned: z.literal(false),
+  reason: z.enum(['customer_requested', 'policy_required', 'unavailable', 'not_requested']),
+  message: z.string().min(1).max(500),
+}).strict();
+
+export const assistantToolNameSchema = z.enum([
+  'knowledge.search', 'products.compare', 'handoff.check_availability', 'handoff.request',
+]);
+export const assistantToolRequestSchema = z.object({
+  request_id: z.string().uuid(), operation_id: z.string().uuid(), name: assistantToolNameSchema,
+  input: z.record(z.string(), z.unknown()), timeout_ms: z.number().int().min(100).max(20_000),
+}).strict();
+export const assistantToolResultSchema = z.object({
+  request_id: z.string().uuid(), name: assistantToolNameSchema, status: z.enum(['completed', 'failed', 'denied', 'timeout']),
+  output: z.record(z.string(), z.unknown()).nullable(), error_code: z.string().max(80).nullable(), duration_ms: z.number().int().nonnegative(),
+  audit: z.object({ authorized: z.boolean(), idempotent: z.boolean(), usage_attributed: z.boolean() }).strict(),
+}).strict();
+
+export const assistantSafeDiagnosticsSchema = z.object({
+  contract_version: z.literal('assistant-turn-v1'), intent: assistantIntentSchema, confidence: assistantConfidenceSchema,
+  sales_stage: salesStageSchema, next_action: assistantNextActionSchema, route: z.enum(['deterministic', 'provider', 'safe_default']),
+  provider_calls: z.number().int().nonnegative(), retrieval_used: z.boolean(), tool_names: z.array(assistantToolNameSchema).max(8),
+  tool_results: z.array(z.object({ name: assistantToolNameSchema, status: z.enum(['completed','failed','denied','timeout']), error_code: z.string().max(80).nullable(), duration_ms: z.number().int().nonnegative() }).strict()).max(8),
+  reason_code: z.string().regex(/^[A-Z0-9_]{2,80}$/),
+}).strict();
+
+export const assistantTurnResultSchema = z.object({
+  contract_version: z.literal('assistant-turn-v1'), kind: assistantTurnKindSchema,
+  message: z.string().min(1).max(20_000), grounded: groundedResponseSchema.nullable(),
+  intent: assistantIntentSchema, confidence: assistantConfidenceSchema, sales_stage: salesStageSchema,
+  next_action: assistantNextActionSchema, policy: assistantPolicyMetadataSchema,
+  handoff: assistantHandoffDecisionSchema, tools: z.array(assistantToolResultSchema).max(8),
+  diagnostics: assistantSafeDiagnosticsSchema,
+}).strict().superRefine((value, ctx) => {
+  if (value.kind === 'grounded' && !value.grounded) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['grounded'], message: 'Grounded turns require GroundedResponse.' });
+  if (value.kind !== 'grounded' && value.grounded) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['grounded'], message: 'Only grounded turns may include GroundedResponse.' });
+});
+
+export const conversionEventTypeSchema = z.enum(['cta_presented', 'product_recommended', 'comparison_presented', 'handoff_requested']);
+export const conversionEventSchema = z.object({
+  id: z.string().uuid(), conversation_id: z.string().uuid(), operation_id: z.string().uuid(),
+  event_type: conversionEventTypeSchema, sales_stage: salesStageSchema,
+  safe_metadata: z.record(z.string(), z.unknown()), created_at: z.string(),
+}).strict();
+
+export const assistantProfileSchema = z.object({
+  assistant_name: z.string().trim().min(1).max(80), company_identity: z.string().trim().min(1).max(300),
+  tone: z.enum(['professional', 'friendly', 'warm', 'concise']), response_length: z.enum(['short', 'balanced', 'detailed']),
+  welcome_enabled: z.boolean(), welcome_message: z.string().trim().max(500), goodbye_enabled: z.boolean(), goodbye_message: z.string().trim().max(500),
+  default_locale: conversationLocaleSchema, supported_locales: z.array(conversationLocaleSchema).min(1).max(20),
+  sales_objective: z.enum(['assist', 'recommend', 'convert']), cta_wording: z.string().trim().min(1).max(200),
+  handoff_wording: z.string().trim().min(1).max(300), enabled_capabilities: z.array(assistantCapabilitySchema).max(3),
+}).strict().refine((value) => value.supported_locales.includes(value.default_locale), { path: ['supported_locales'], message: 'Supported locales must include the default locale.' });
+
+export const assistantIntentDecisionSchema = z.object({
+  intent: assistantIntentSchema, confidence: assistantConfidenceSchema, route: z.enum(['deterministic', 'provider', 'safe_default']),
+  reason_code: z.string().regex(/^[A-Z0-9_]{2,80}$/),
+}).strict();
+
+export type AssistantTurnResult = z.infer<typeof assistantTurnResultSchema>;
+export type AssistantIntentDecision = z.infer<typeof assistantIntentDecisionSchema>;
+export type AssistantProfile = z.infer<typeof assistantProfileSchema>;
+export type SalesStage = z.infer<typeof salesStageSchema>;
+export type AssistantNextAction = z.infer<typeof assistantNextActionSchema>;
+export type AssistantToolResult = z.infer<typeof assistantToolResultSchema>;

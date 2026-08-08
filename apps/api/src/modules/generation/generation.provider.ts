@@ -25,7 +25,7 @@ export const GROUNDED_RESPONSE_JSON_SCHEMA = {
     answer: { type: 'string', maxLength: 20000 },
     product_cards: { type: 'array', maxItems: 0, items: { type: 'object' } },
     citations: { type: 'array', maxItems: 30, items: { type: 'object', additionalProperties: false, properties: { reference_id: { type: 'string', pattern: '^e[0-9]+$' }, label: { type: 'string' }, source_title: { type: 'string' }, page: { anyOf: [{ type: 'integer', minimum: 1 }, { type: 'null' }] } }, required: ['reference_id', 'label', 'source_title', 'page'] } },
-    fallback: { anyOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, properties: { code: { type: 'string', enum: ['NO_EVIDENCE', 'INSUFFICIENT_EVIDENCE', 'CONFLICTING_EVIDENCE', 'PRODUCT_DETAILS_INCOMPLETE', 'HUMAN_HANDOFF'] }, message: { type: 'string' }, handoff: { type: 'boolean' } }, required: ['code', 'message', 'handoff'] }] },
+    fallback: { anyOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, properties: { code: { type: 'string', enum: ['NO_EVIDENCE', 'INSUFFICIENT_EVIDENCE', 'CONFLICTING_EVIDENCE', 'PRODUCT_DETAILS_INCOMPLETE', 'HUMAN_HANDOFF', 'PROVIDER_UNAVAILABLE', 'INVALID_GENERATED_OUTPUT'] }, message: { type: 'string' }, handoff: { type: 'boolean' } }, required: ['code', 'message', 'handoff'] }] },
     handoff: { type: 'boolean' },
   },
   required: ['template_version', 'state', 'answer', 'product_cards', 'citations', 'fallback', 'handoff'],
@@ -53,6 +53,15 @@ function classifyStatus(status: number) {
   if (status === 401 || status === 403) return new GenerationProviderError('AUTHENTICATION_FAILED', false, status);
   if (status === 402) return new GenerationProviderError('INSUFFICIENT_CREDITS', false, status);
   return new GenerationProviderError('INVALID_PROVIDER_REQUEST', false, status);
+}
+
+function parseStructuredOutput(content: string) {
+  const trimmed = content.trim();
+  try { return JSON.parse(trimmed); } catch {
+    const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+    if (!fenced) throw new GenerationProviderError('INVALID_JSON', false);
+    try { return JSON.parse(fenced[1]); } catch { throw new GenerationProviderError('INVALID_JSON', false); }
+  }
 }
 
 export class OpenRouterGenerationProvider implements GenerationProvider {
@@ -95,8 +104,7 @@ export class OpenRouterGenerationProvider implements GenerationProvider {
           validatedUsage = { providerRequestId: providerResponse.data.id, model: providerResponse.data.model,
             promptTokens: providerResponse.data.usage.prompt_tokens, completionTokens: providerResponse.data.usage.completion_tokens,
             totalTokens: providerResponse.data.usage.total_tokens, providerCost: providerResponse.data.usage.cost || null };
-          let output: unknown;
-          try { output = JSON.parse(providerResponse.data.choices[0].message.content); } catch { throw new GenerationProviderError('INVALID_JSON', false); }
+          const output = parseStructuredOutput(providerResponse.data.choices[0].message.content);
           const parsed = groundedResponseSchema.safeParse(output);
           if (!parsed.success) throw new GenerationProviderError('INVALID_STRUCTURED_OUTPUT', false);
           const usage = providerResponse.data.usage;
@@ -115,6 +123,7 @@ export class OpenRouterGenerationProvider implements GenerationProvider {
             totalTokens: validatedUsage?.totalTokens ?? null, providerCost: validatedUsage?.providerCost || null,
             latencyMs: Math.round(performance.now() - attemptStarted), fallbackModelUsed: modelIndex > 0 });
           lastError.attemptRecords = [...attemptRecords];
+          if (['INVALID_JSON', 'INVALID_STRUCTURED_OUTPUT'].includes(lastError.code) && modelIndex + 1 < models.length) break;
           if (!lastError.retryable) throw lastError;
           if (localAttempt + 1 < allowedAttempts) await new Promise((resolve) => setTimeout(resolve, this.options.retryDelayMs ?? Math.min(250, 25 * 2 ** localAttempt)));
         } finally { clearTimeout(timer); }

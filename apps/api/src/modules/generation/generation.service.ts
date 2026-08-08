@@ -52,7 +52,7 @@ export async function executePreparedResponse(
     try {
       response = finalizeGeneratedResponse(generated.output, prepared.request, prepared.preview);
     } catch (error) {
-      response = safeGenerationFallback(prepared.preview);
+      response = safeGenerationFallback(prepared.preview, 'INVALID_GENERATED_OUTPUT');
       status = 'invalid_output';
       reason = rejectionCode(error);
     }
@@ -70,8 +70,9 @@ export async function executePreparedResponse(
     }, attempts };
   } catch (error) {
     const reason = error instanceof GenerationProviderError ? error.code : 'GENERATION_FAILED';
+    const fallbackReason = ['INVALID_JSON', 'INVALID_STRUCTURED_OUTPUT'].includes(reason) ? 'INVALID_GENERATED_OUTPUT' : 'PROVIDER_UNAVAILABLE';
     return { result: {
-      response: safeGenerationFallback(prepared.preview),
+      response: safeGenerationFallback(prepared.preview, fallbackReason),
       generation: {
         status: 'provider_error', provider: env.GENERATION_PROVIDER, model: null, route: routing.route,
         routing_reason: routing.reason, provider_request_id: null, prompt_tokens: 0, completion_tokens: 0, total_tokens: 0,

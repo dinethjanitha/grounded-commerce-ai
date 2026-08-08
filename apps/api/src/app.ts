@@ -45,6 +45,12 @@ app.get('/health', (_req: Request, res: Response) => {
     status: 'ok',
     service: 'ai-saas-api',
     environment: env.NODE_ENV,
+    orchestration: {
+      conversation_retention_worker: env.CONVERSATION_PURGE_WORKER_ENABLED ? 'enabled' : 'disabled',
+      retrieval_stage: env.RAG_INTERNAL_API_KEY ? 'configured' : 'unavailable',
+      intent_stage: env.GENERATION_PROVIDER === 'openrouter' && env.OPENROUTER_API_KEY ? 'provider_ready' : 'safe_default_ready',
+      generation_stage: env.GENERATION_PROVIDER === 'openrouter' && env.OPENROUTER_API_KEY ? 'provider_ready' : 'deterministic_ready',
+    },
     timestamp: new Date().toISOString(),
   });
 });

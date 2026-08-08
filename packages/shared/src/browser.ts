@@ -2,3 +2,4 @@
 export * from './types/auth.js';
 export * from './types/grounded.js';
 export * from './types/conversation.js';
+export * from './types/assistant.js';

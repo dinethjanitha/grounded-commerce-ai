@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 from app.models import RetrievalEvidence
+from app.embeddings import EmbeddingError
 from app.retrieval import Candidate, HybridRetriever
 
 
@@ -105,3 +106,12 @@ def test_invalid_serialized_document_metadata_falls_back_safely():
 
     assert response["hierarchy"] == []
     assert response["source_location"] == {}
+
+
+def test_lexical_fallback_is_limited_to_temporary_query_embedding_failures():
+    assert HybridRetriever._can_use_lexical_fallback(
+        EmbeddingError("EMBEDDING_PROVIDER_UNAVAILABLE", "temporary", True))
+    assert not HybridRetriever._can_use_lexical_fallback(
+        EmbeddingError("EMBEDDING_AUTHENTICATION_FAILED", "configuration", False))
+    assert not HybridRetriever._can_use_lexical_fallback(
+        EmbeddingError("EMBEDDING_RESPONSE_INVALID", "invalid", False))

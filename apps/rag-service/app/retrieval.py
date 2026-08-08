@@ -105,12 +105,19 @@ class HybridRetriever:
             lexical = await self._lexical(connection, tenant_id, generation["id"], query, request, candidate_limit)
             await transaction.commit()
 
-            vector = validate_embeddings([await self.provider.embed_query(query)], 1, generation["dimension"])[0]
-            semantic = await self._semantic(tenant_id, generation, vector, request, candidate_limit)
-            eligible = await self._eligible(connection, tenant_id, generation["id"], semantic)
-            semantic = [row for row in semantic if row.identity[0] in eligible]
-            for row in semantic:
-                row.payload.update(self._canonical_structured_fields(eligible[row.identity[0]]))
+            semantic = []
+            embedding_fallback_reason = None
+            try:
+                vector = validate_embeddings([await self.provider.embed_query(query)], 1, generation["dimension"])[0]
+                semantic = await self._semantic(tenant_id, generation, vector, request, candidate_limit)
+                eligible = await self._eligible(connection, tenant_id, generation["id"], semantic)
+                semantic = [row for row in semantic if row.identity[0] in eligible]
+                for row in semantic:
+                    row.payload.update(self._canonical_structured_fields(eligible[row.identity[0]]))
+            except EmbeddingError as error:
+                if not self._can_use_lexical_fallback(error):
+                    raise
+                embedding_fallback_reason = error.code
             hybrid_limit = self.settings.rerank_candidate_limit if request.strategy == "reranked" else request.limit
             results = self._fuse(semantic, lexical, hybrid_limit)
             rerank = {"status": "disabled", "provider": None, "model": None, "duration_ms": None, "reason": None, "attempts": 0}
@@ -133,12 +140,16 @@ class HybridRetriever:
                 "count": len(results),
                 "rerank_status": rerank["status"], "rerank_provider": rerank["provider"],
                 "rerank_model": rerank["model"], "rerank_duration_ms": rerank["duration_ms"],
-                "fallback_reason": rerank["reason"],
+                "fallback_reason": rerank["reason"] or embedding_fallback_reason,
                 "rerank_attempt_count": rerank.get("attempts", 0),
                 "candidate_count": len(semantic) + len(lexical),
             }
         finally:
             await connection.close()
+
+    @staticmethod
+    def _can_use_lexical_fallback(error: EmbeddingError) -> bool:
+        return error.retryable and error.code in {"EMBEDDING_NETWORK_ERROR", "EMBEDDING_PROVIDER_UNAVAILABLE"}
 
     async def _semantic(self, tenant_id, generation, vector, request, limit):
         filters = request.filters

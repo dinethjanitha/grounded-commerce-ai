@@ -79,6 +79,10 @@ async function main() {
   const finalized = finalizeGeneratedResponse(success.output, prepared.request, prepared.preview);
   assert.deepEqual(finalized.product_cards, prepared.preview.product_cards);
   assert.deepEqual(finalized.citations, prepared.preview.citations);
+  const fencedBody = responseBody(generatedOutput(prepared));
+  fencedBody.choices[0].message.content = `\`\`\`json\n${JSON.stringify(generatedOutput(prepared))}\n\`\`\``;
+  const fencedOutput = await provider(async () => new Response(JSON.stringify(fencedBody), { status: 200, headers: { 'Content-Type': 'application/json' } })).generate(prepared.request, 'primary');
+  assert.equal(fencedOutput.output.answer, generatedOutput(prepared).answer);
 
   assert.throws(() => finalizeGeneratedResponse(generatedOutput(prepared, { citations: [{ ...prepared.preview.citations[0], reference_id: 'e99' }] }), prepared.request, prepared.preview), /Unsupported citation/);
   assert.throws(() => finalizeGeneratedResponse(generatedOutput(prepared, { product_cards: prepared.preview.product_cards }), prepared.request, prepared.preview), /MODEL_PRODUCT_CARDS_REJECTED/);
@@ -119,7 +123,9 @@ async function main() {
 
   await expectProviderError(() => provider(async () => new Response('{}', { status: 401 })).generate(prepared.request, 'primary'), 'AUTHENTICATION_FAILED', 1);
   await expectProviderError(() => provider(async () => { throw new Error('must not call'); }, { apiKey: '' }).generate(prepared.request, 'primary'), 'GENERATION_NOT_CONFIGURED', 0);
-  await expectProviderError(() => provider(async () => new Response('{', { status: 200, headers: { 'Content-Type': 'application/json' } })).generate(prepared.request, 'primary'), 'INVALID_JSON', 1);
+  let invalidJsonCalls = 0;
+  await expectProviderError(() => provider(async () => { invalidJsonCalls += 1; return new Response('{', { status: 200, headers: { 'Content-Type': 'application/json' } }); }).generate(prepared.request, 'primary'), 'INVALID_JSON', 2);
+  assert.equal(invalidJsonCalls, 2);
   await expectProviderError(() => provider(async () => new Response(JSON.stringify(responseBody(generatedOutput(prepared), undefined, { prompt_tokens: 2, completion_tokens: 2, total_tokens: 9 })), { status: 200, headers: { 'Content-Type': 'application/json' } })).generate(prepared.request, 'primary'), 'INVALID_PROVIDER_RESPONSE', 1);
   await expectProviderError(() => provider((_url, init) => new Promise((_resolve, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('Timed out', 'AbortError')))), { timeoutMs: 5, maxAttempts: 1 }).generate(prepared.request, 'primary'), 'TIMEOUT', 2);
 
@@ -129,7 +135,7 @@ async function main() {
   assert.equal(finalizeGeneratedResponse(faqGenerated.output, faq.request, faq.preview).citations[0].reference_id, 'e1');
   const policyGenerated = await new DeterministicGenerationProvider().generate(policy.request, 'complex');
   assert.equal(finalizeGeneratedResponse(policyGenerated.output, policy.request, policy.preview).state, 'supported');
-  assert.equal(safeGenerationFallback(prepared.preview).fallback.code, 'INSUFFICIENT_EVIDENCE');
+  assert.equal(safeGenerationFallback(prepared.preview).fallback.code, 'INVALID_GENERATED_OUTPUT');
   for (const state of ['no_evidence', 'conflicting_evidence', 'human_handoff', 'unsafe_product_data']) assert.equal(shouldSkipGeneration(state), true);
   assert.equal(shouldSkipGeneration('supported'), false);
   const noEvidence = buildGroundedContract({ query: 'flying cars', locale: 'en', channel: 'web', tenantId: ids.tenant, evidence: [] });
@@ -145,9 +151,13 @@ async function main() {
   const unavailable = new GenerationProviderError('PROVIDER_UNAVAILABLE', true); unavailable.attempts = 3; unavailable.fallbackModelUsed = true;
   const providerFallback = await generatePreparedResponse(prepared, { generate: async () => { throw unavailable; } });
   assert.equal(providerFallback.generation.status, 'provider_error'); assert.equal(providerFallback.generation.attempts, 3);
-  assert.equal(providerFallback.response.fallback.code, 'INSUFFICIENT_EVIDENCE');
+  assert.equal(providerFallback.response.fallback.code, 'PROVIDER_UNAVAILABLE');
+  assert.equal(providerFallback.response.product_cards.length, prepared.preview.product_cards.length);
+  assert.equal(providerFallback.response.citations.length, prepared.preview.citations.length);
+  assert.equal(providerFallback.response.handoff, false);
   const invalidGenerated = await generatePreparedResponse(prepared, { generate: async () => ({ ...deterministic, output: generatedOutput(prepared, { answer: 'It is 75% discounted.' }) }) });
-  assert.equal(invalidGenerated.generation.status, 'invalid_output'); assert.equal(invalidGenerated.response.fallback.code, 'INSUFFICIENT_EVIDENCE');
+  assert.equal(invalidGenerated.generation.status, 'invalid_output'); assert.equal(invalidGenerated.response.fallback.code, 'INVALID_GENERATED_OUTPUT');
+  assert.equal(invalidGenerated.response.product_cards.length, prepared.preview.product_cards.length);
   assert.equal(invalidGenerated.generation.reason, 'UNSUPPORTED_NUMERIC_CLAIM');
 
   assert.throws(() => buildGroundedContract({ query: 'private', locale: 'en', channel: 'web', tenantId: ids.tenant, evidence: [{ tenant_id: ids.otherTenant, knowledge_item_id: ids.item, revision_id: ids.revision, chunk_id: 'x', title: 'Private', content: 'private' }] }), /Cross-tenant/);

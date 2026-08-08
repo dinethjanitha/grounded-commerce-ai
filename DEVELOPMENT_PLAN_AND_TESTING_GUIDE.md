@@ -386,6 +386,37 @@ Required local configuration: backend-only `CONVERSATION_ENCRYPTION_KEY` plus th
 
 ---
 
+## Module 4.7: AI Conversation & Sales Orchestration Core
+
+**Status: COMPLETE (2026-08-08).** Module 4.7 adds one controlled provider-neutral orchestrator on top of Module 4.6. PostgreSQL remains authoritative for profiles, sales state, decisions, conversion events, and conversation content; Redis remains rebuildable coordination/cache; Qdrant remains published knowledge only.
+
+### 4.7.1 Functional checklist
+
+- [x] Versioned strict `AssistantTurnResult` contracts support social, grounded, clarification, action, handoff, and boundary turns. Grounded turns retain strict `GroundedResponse` validation and canonical citations/cards.
+- [x] Immutable migrations `0026_ai_sales_orchestration.sql` and `0027_orchestration_history_maintenance.sql` add tenant assistant profiles, encrypted non-authoritative agent context, append-only decisions, append-only conversion events, forced RLS, composite tenant keys, retention indexes, least-privilege ACLs, and maintenance-safe purge behavior.
+- [x] Deterministic intent fast paths cover obvious greeting/thanks/goodbye/social/human/comparison/support/complaint/product/discovery signals. Ambiguous input uses a provider-neutral structured classifier when configured and a safe low-confidence default otherwise.
+- [x] Typed tools cover `knowledge.search`, `products.compare`, `handoff.check_availability`, and `handoff.request` with Zod input/output validation, role authorization, bounded timeouts, idempotent metadata, sanitized errors, and usage attribution.
+- [x] Sales stages, one-question discovery, preference capture, fresh retrieval, recommendations/comparisons, objection-safe support, CTA wording, complaint empathy, and honest unassigned handoff requests are orchestrated without an agent framework.
+- [x] No evidence becomes one clarification turn and does not set `human_takeover`; explicit human requests record a handoff request with `assigned=false`, while live assignment remains Module 7.
+- [x] Owner/admin assistant-profile APIs, audit logging, secure BFF route, dashboard controls, and read-only role behavior are implemented. Arbitrary tenant system prompts are not accepted.
+- [x] Temporary Voyage query-embedding network/provider outages can use the already tenant/lifecycle-validated PostgreSQL lexical branch. Authentication, malformed responses, and configuration failures remain hard errors.
+- [x] Playground diagnostics are safe and collapsible: intent, confidence, sales stage, next action, provider/cost, CTA, handoff-requested state, and accessible loading/error/empty states are shown without prompts, evidence bodies, vectors, credentials, or hidden reasoning.
+
+### 4.7.2 Verification plan and evidence
+
+- [x] `npm.cmd run module4:agent-live` passed configured OpenRouter conversation acceptance plus deterministic social, clarification, handoff, idempotency, concurrency, encryption, tenant concealment, usage linkage, summary/cache rebuild, decision, conversion-event, and purge scenarios.
+- [x] Manual-style deterministic flow acceptance covers greeting -> discovery -> two-product grounded recommendation -> comparison -> CTA, grounded support, empathetic complaint, forced low-confidence ambiguity, no evidence, explicit unassigned handoff, and retrieval-timeout preservation.
+- [x] `npm.cmd run verify:module3.1` passed 74 containerized RAG tests, including lexical-only fallback policy coverage.
+- [x] `npm.cmd run db:migrate`, `npm.cmd run db:verify-rls`, and `npm.cmd run db:verify-auth-rls` passed with 29 immutable migrations and forced-RLS/ACL checks.
+- [x] Shared/API typechecks, dashboard lint, dashboard tests, optimized production build, and `git diff --check` passed. The dashboard suite contains 71 tests after the Module 4.7 profile coverage.
+- [x] Final cumulative `npm.cmd run verify:module4.7` passed on 2026-08-08 in 8m24s, including the complete existing Module 3 and Module 4.1-4.6 regression chain with configured Voyage and OpenRouter.
+
+Required configuration remains the existing backend-only `CONVERSATION_ENCRYPTION_KEY`; no new secret or provider key was introduced. `OPENROUTER_API_KEY` is optional and only affects ambiguous classification/provider generation. Production still requires KMS-backed per-tenant envelope encryption.
+
+### 4.7.3 Explicit deferrals
+
+Live employee presence/assignment, queues, WebSockets, human messages, return-to-AI, lead/CRM persistence, anonymous widget sessions, WhatsApp delivery, arbitrary connectors, payments, and multi-agent execution remain deferred to Modules 5-7 or later privacy/product work.
+
 ## 📌 Module 5: Embeddable Web Sales Widget (Shadow DOM SDK)
 
 ### 5.1 Development Goals

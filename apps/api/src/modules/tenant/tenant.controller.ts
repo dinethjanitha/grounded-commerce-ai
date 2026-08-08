@@ -11,6 +11,7 @@ import {
   faqMappingUpdateSchema, faqCorrectionSchema, faqDecisionSchema,
   documentImportIdSchema, documentChunkIdSchema, documentJobIdSchema, documentImportListQuerySchema,
   documentChunksQuerySchema, documentMetadataUpdateSchema, documentChunkCorrectionSchema, documentChunkDecisionSchema,
+  assistantProfileSchema,
 } from '@ai-saas/shared';
 import { authenticateJwt, AuthenticatedRequest, requireRoles } from '../../middleware/auth.middleware.js';
 import { publicAuthRateLimiter, tenantRateLimiter } from '../../middleware/rate-limiter.middleware.js';
@@ -23,6 +24,7 @@ import { DocumentImportService } from '../documents/document-import.service.js';
 import { RetrievalService } from '../retrieval/retrieval.service.js';
 import { GenerationService } from '../generation/generation.service.js';
 import { UsageService } from '../usage/usage.service.js';
+import { AssistantProfileService } from '../assistant/assistant-profile.service.js';
 import { z } from 'zod';
 
 export const tenantRouter = Router();
@@ -61,6 +63,15 @@ tenantRouter.patch('/', requireRoles('owner', 'admin'), async (req: Authenticate
 
 tenantRouter.get('/entitlements', async (req: AuthenticatedRequest, res: Response) => {
   res.json({ entitlements: await TenantService.getEntitlements(req.tenantId!) });
+});
+
+tenantRouter.get('/assistant-profile', async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ profile: await AssistantProfileService.get(req.tenantId!) }); }
+  catch (error) { sendError(res,error,'Assistant profile could not be loaded.'); }
+});
+tenantRouter.patch('/assistant-profile', requireRoles('owner','admin'), async (req: AuthenticatedRequest,res: Response) => {
+  try { res.json({ profile: await AssistantProfileService.update(req.tenantId!,{userId:req.user!.userId,requestId:String(req.header('X-Request-ID')||'')},assistantProfileSchema.parse(req.body)) }); }
+  catch (error) { sendError(res,error,'Assistant profile could not be updated.'); }
 });
 
 function knowledgeContext(req: AuthenticatedRequest) {
