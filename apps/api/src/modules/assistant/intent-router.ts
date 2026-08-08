@@ -37,7 +37,7 @@ export class IntentRouter {
     if(words.length<=5&&/^(hi|hello|hey|good (morning|afternoon|evening)|howdy)[! ]*$/.test(text))return decision('greeting',0.99,'OBVIOUS_GREETING');
     if(words.length<=7&&/^(thanks|thank you|many thanks|appreciate it)[! .]*$/.test(text))return decision('thanks',0.99,'OBVIOUS_THANKS');
     if(words.length<=7&&/^(bye|goodbye|see you|talk later)[! .]*$/.test(text))return decision('goodbye',0.99,'OBVIOUS_GOODBYE');
-    if(/\b(human|real person|representative|talk to (someone|a person)|live agent)\b/.test(text))return decision('human_request',0.98,'EXPLICIT_HUMAN_REQUEST');
+    if(/\b(connect me to|speak to|talk to|put me through to|need|want)\b.{0,24}\b(a )?(human|real person|representative|someone|person|live agent|support)\b/.test(text) || /\b(can i|could i)\s+(talk|speak)\s+to\s+(support|someone|a person)\b/.test(text))return decision('human_request',0.98,'EXPLICIT_HUMAN_REQUEST');
     if(/\b(compare|comparison|versus|vs\.?|difference between)\b/.test(text))return decision('product_comparison',0.94,'EXPLICIT_COMPARISON');
     if(/\b(broken|not working|error|issue|support|help me (fix|with)|how do i)\b/.test(text))return decision('support',0.9,'SUPPORT_SIGNAL');
     if(/\b(angry|unhappy|disappointed|terrible|awful|complain|complaint|frustrated)\b/.test(text))return decision('complaint',0.94,'COMPLAINT_SIGNAL');

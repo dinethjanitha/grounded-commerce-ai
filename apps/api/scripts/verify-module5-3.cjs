@@ -1,0 +1,10 @@
+const fs=require('node:fs');const path=require('node:path');
+const root=path.resolve(__dirname,'../../..');const read=f=>fs.readFileSync(path.join(root,f),'utf8');
+const migration=read('packages/shared/src/db/migrations/0031_handoff_policy_and_trigger_state.sql');
+for(const s of ['tenant_handoff_policies','conversation_handoff_trigger_state','FORCE ROW LEVEL SECURITY','tenant_handoff_policies_isolation'])if(!migration.includes(s))throw new Error(`Missing ${s}`);
+const service=read('apps/api/src/modules/operations/handoff.service.ts');
+for(const s of ['handoffPolicySchema','AssignmentPersistenceService.requestHandoff','eligible_agent_count','handling_mode','operationId','cancellation_enabled'])if(!service.includes(s))throw new Error(`Missing handoff contract ${s}`);
+const router=read('apps/api/src/modules/operations/operations.controller.ts');for(const s of ['/handoff-policy','/handoff/cancel','requireRoles'])if(!router.includes(s))throw new Error(`Missing API ${s}`);
+const intent=read('apps/api/src/modules/assistant/intent-router.ts');if(!intent.includes('EXPLICIT_HUMAN_REQUEST'))throw new Error('Explicit request fast path missing');
+console.log('Module 5.3 deterministic handoff contracts verified.');
+(async()=>{const {IntentRouter}=await import('../dist/modules/assistant/intent-router.js');const router=new IntentRouter({classify:async()=>({decision:{intent:'out_of_scope',confidence:.3,route:'safe_default',reason_code:'fallback'},attempts:[]})});const explicit=await router.route('Connect me to a human','en');if(explicit.decision.intent!=='human_request'||explicit.attempts.length)throw new Error('Explicit request must be deterministic and provider-free.');const quoted=await router.route('The documentation mentions a human agent in the example.','en');if(quoted.decision.intent==='human_request')throw new Error('Quoted human wording was a false positive.');console.log('Explicit-request and false-positive regression checks passed.');})().catch(error=>{console.error(error);process.exitCode=1;});

@@ -1,6 +1,8 @@
+import crypto from 'node:crypto';
 import { Router,Response } from 'express';
 import { authenticateJwt,requireRoles,AuthenticatedRequest } from '../../middleware/auth.middleware.js';
 import { OperationsService } from './operations.service.js';
+import { HandoffService } from './handoff.service.js';
 export const operationsRouter=Router();operationsRouter.use(authenticateJwt);
 const fail=(res:Response,e:unknown)=>res.status((e as any)?.statusCode||((e as any)?.name==='ZodError'?400:400)).json({error:(e as any)?.name==='ZodError'?'Validation Error':(e as Error).message});
 operationsRouter.get('/conversation-queues',async(req:AuthenticatedRequest,res)=>res.json({queues:await OperationsService.listQueues(req.tenantId!)}));
@@ -18,3 +20,9 @@ operationsRouter.get('/conversation-tags',async(req:AuthenticatedRequest,res)=>r
 operationsRouter.post('/conversation-tags',requireRoles('owner','admin'),async(req:AuthenticatedRequest,res)=>{try{res.status(201).json({tag:await OperationsService.createTag(req.tenantId!,req.user!.userId,req.body)});}catch(e){fail(res,e);}});
 operationsRouter.post('/conversations/:conversationId/tags/:tagId',requireRoles('owner','admin','agent'),async(req:AuthenticatedRequest,res)=>res.json(await OperationsService.attachTag(req.tenantId!,req.params.conversationId,req.params.tagId)));
 operationsRouter.delete('/conversations/:conversationId/tags/:tagId',requireRoles('owner','admin','agent'),async(req:AuthenticatedRequest,res)=>res.json(await OperationsService.detachTag(req.tenantId!,req.params.conversationId,req.params.tagId)));
+operationsRouter.get('/handoff-policy',async(req:AuthenticatedRequest,res)=>res.json({policy:await HandoffService.getPolicy(req.tenantId!)}));
+operationsRouter.patch('/handoff-policy',requireRoles('owner','admin'),async(req:AuthenticatedRequest,res)=>{try{res.json({policy:await HandoffService.updatePolicy(req.tenantId!,req.user!.userId,req.body)});}catch(e){fail(res,e);}});
+operationsRouter.post('/handoff-policy/preview',requireRoles('owner','admin','agent'),async(req:AuthenticatedRequest,res)=>{try{res.json(await HandoffService.request(req.tenantId!,{conversationId:req.body.conversation_id,operationId:crypto.randomUUID(),triggerType:'explicit_request',reasonCode:'CUSTOMER_REQUESTED_HANDOFF',actor:{type:'system'}}));}catch(e){fail(res,e);}});
+operationsRouter.get('/conversations/:conversationId/handoff',async(req:AuthenticatedRequest,res)=>{try{const data=await OperationsService.conversationData(req.tenantId!,req.params.conversationId);res.json({handoff:data.handoffs[0]||null,assigned:false,takeover:false});}catch(e){fail(res,e);}});
+operationsRouter.post('/conversations/:conversationId/handoff',requireRoles('owner','admin','agent'),async(req:AuthenticatedRequest,res)=>{try{res.status(201).json(await HandoffService.request(req.tenantId!,{conversationId:req.params.conversationId,operationId:req.body.operation_id||crypto.randomUUID(),triggerType:'manual',reasonCode:'MANUAL_STAFF_REQUEST',actor:{type:'tenant_user',id:req.user!.userId}}));}catch(e){fail(res,e);}});
+operationsRouter.post('/conversations/:conversationId/handoff/cancel',requireRoles('owner','admin','agent'),async(req:AuthenticatedRequest,res)=>{try{res.json(await HandoffService.cancel(req.tenantId!,req.params.conversationId,req.body.operation_id||crypto.randomUUID(),req.user!.userId));}catch(e){fail(res,e);}});

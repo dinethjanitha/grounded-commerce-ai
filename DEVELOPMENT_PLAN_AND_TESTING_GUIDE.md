@@ -510,3 +510,6 @@ To guarantee 100% stability during our **Vibe Coding** development:
 1. We will work on **ONE MODULE AT A TIME**.
 2. After implementing a module's features, we execute its **Verification & Testing Plan**.
 3. Once all tests pass clean, we check off the module items and move to the next module!
+### Module 5.3 verification
+
+Policy configuration is exposed through `GET/PATCH /api/v1/tenant/handoff-policy` and preview through `POST /api/v1/tenant/handoff-policy/preview`. Conversation status uses `GET/POST /api/v1/tenant/conversations/:conversationId/handoff` and `/cancel`. Run `npm.cmd run verify:module5.3`; it includes Module 5.1 and 5.2 checks, shared/API/dashboard typechecks, RLS and dashboard verification. Automatic agent routing and takeover remain deferred.

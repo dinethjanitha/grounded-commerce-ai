@@ -24,7 +24,8 @@
     "module4:usage-live": "npm run build && node scripts/verify-module4-usage-live.cjs",
     "module4:conversation-live": "npm run build && node scripts/verify-module4-conversation-live.cjs",
     "module5.1:verify": "npm run build && node scripts/verify-module5-1.cjs",
-    "module5.2:verify": "npm run build && node scripts/verify-module5-2.cjs"
+    "module5.2:verify": "npm run build && node scripts/verify-module5-2.cjs",
+    "module5.3:verify": "npm run build && node scripts/verify-module5-3.cjs"
   },
   "dependencies": {
     "@ai-saas/shared": "*",

@@ -255,3 +255,11 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [ ] **Task 8.5**: Build Widget Customizer & Script Tag Generator (Change colors, logo, greeting text, copy script tag).
 - [ ] **Task 8.6**: Build API Usage & Cost Progress Bar Widget + Super-Admin Profit Margin Dashboard.
 - [ ] *Verification*: Perform complete end-to-end admin workflow test (Signup, Upload CSV, Test in Sandbox, Customizer, Usage Check).
+## Module 5.3: Deterministic handoff policy
+
+- [x] Tenant-isolated bounded policy and trigger-state persistence
+- [x] Deterministic explicit, repeated-failure, complaint, sensitive-action, and manual request paths
+- [x] Queue compatibility and fresh heartbeat/capacity availability summary
+- [x] Idempotent request reuse and audited cancellation; conversations remain `bot_active`
+- [x] Authenticated policy console route and BFF
+- [x] Deferred assignment selection, acceptance, takeover, inbox, realtime, widget, WhatsApp, and Flow Builder

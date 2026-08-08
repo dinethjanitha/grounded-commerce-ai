@@ -723,3 +723,6 @@ Before ending any future development slice, answer these in the handoff and upda
 - What known risks or deferred cases remain?
 - What is the exact next smallest complete slice?
 - Do `brain.md`, `TASKS.md`, and `DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md` agree with the code?
+## Module 5.3 handoff policy
+
+Handoff decisions are deterministic, tenant-configurable, bounded, and versioned. They select only an active compatible queue and report aggregate availability from effective presence/capacity; they never select or assign an agent. Requests use `operation_id` idempotency, reuse unresolved requests, preserve safe operational events, and keep conversation `handling_mode=bot_active`. Customer wording distinguishes available, unavailable, and no-queue outcomes and never promises a wait time. Cancellation is audited and leaves terminal history intact. The policy console is `/dashboard/handoff-policy` under the authenticated `(console)` route group.
