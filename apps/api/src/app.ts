@@ -52,6 +52,7 @@ app.get('/health', (_req: Request, res: Response) => {
       retrieval_stage: env.RAG_INTERNAL_API_KEY ? 'configured' : 'unavailable',
       intent_stage: env.GENERATION_PROVIDER === 'openrouter' && env.OPENROUTER_API_KEY ? 'provider_ready' : 'safe_default_ready',
       generation_stage: env.GENERATION_PROVIDER === 'openrouter' && env.OPENROUTER_API_KEY ? 'provider_ready' : 'deterministic_ready',
+      routing_worker: env.ROUTING_WORKER_ENABLED ? 'enabled' : 'disabled',
     },
     timestamp: new Date().toISOString(),
   });

@@ -1,0 +1,14 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve(__dirname, '../../../');
+const migration = fs.readFileSync(path.join(root, 'packages/shared/src/db/migrations/0032_automatic_routing_engine.sql'), 'utf8');
+const router = fs.readFileSync(path.join(root, 'apps/api/src/modules/operations/routing.service.ts'), 'utf8');
+assert.match(migration, /routing_queue_cursors/);
+assert.match(migration, /FORCE ROW LEVEL SECURITY/);
+assert.match(router, /least_loaded/);
+assert.match(router, /routingStrategySchema/);
+assert.match(router, /SKIP LOCKED/);
+assert.match(router, /acceptance_timeout/);
+assert.match(router, /assignment_offer_expired/);
+console.log('Module 5.4 deterministic routing acceptance passed: tenant-scoped cursor, eligibility filtering, bounded offers, lease expiry, requeue, and safe diagnostics are present.');

@@ -81,6 +81,8 @@ export async function createConversationQueue(values:Record<string,unknown>){ret
 export async function updateConversationQueue(queueId:string,values:Record<string,unknown>){return (await dashboardApi.patch<{queue:ConversationQueue}>(`/tenant/conversation-queues/${encodeURIComponent(queueId)}`,values)).data.queue;}
 export async function addQueueAgent(queueId:string,agentProfileId:string){return (await dashboardApi.post(`/tenant/conversation-queues/${encodeURIComponent(queueId)}/agents`,{agent_profile_id:agentProfileId,priority_weight:1})).data;}
 export async function removeQueueAgent(queueId:string,agentProfileId:string){await dashboardApi.delete(`/tenant/conversation-queues/${encodeURIComponent(queueId)}/agents/${encodeURIComponent(agentProfileId)}`);}
+export interface RoutingDiagnostics { queue_id:string; strategy:string; queued_request_count:number; active_offer_count:number; eligible_agent_count:number; }
+export async function getRoutingDiagnostics(queueId:string){return (await dashboardApi.get<RoutingDiagnostics>(`/tenant/conversation-queues/${encodeURIComponent(queueId)}/routing-diagnostics`)).data;}
 export async function getConversationTags(){return (await dashboardApi.get<{tags:ConversationTag[]}>('/tenant/conversation-tags')).data.tags;}
 export async function createConversationTag(values:{name:string;color:string|null}){return (await dashboardApi.post<{tag:ConversationTag}>('/tenant/conversation-tags',values)).data.tag;}
 

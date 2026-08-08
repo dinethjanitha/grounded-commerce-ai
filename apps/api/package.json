@@ -26,6 +26,7 @@
     "module5.1:verify": "npm run build && node scripts/verify-module5-1.cjs",
     "module5.2:verify": "npm run build && node scripts/verify-module5-2.cjs",
     "module5.3:verify": "npm run build && node scripts/verify-module5-3.cjs"
+    ,"module5.4:verify": "npm run build && node scripts/verify-module5-4.cjs"
   },
   "dependencies": {
     "@ai-saas/shared": "*",

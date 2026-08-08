@@ -686,11 +686,18 @@ Also run `git diff --check` before handoff. Do not claim a live gate passed unle
 - Module 4.7 intent classification uses conservative deterministic signals and a low-cost structured provider for ambiguity. Production multilingual evaluation, intent drift monitoring, classifier pricing/version tracking, tool latency SLOs, and broader domain conversation fixtures remain necessary.
 - Local development uses MinIO; production S3/R2 permissions, encryption, lifecycle/retention, CORS, and recovery must be deployment-tested.
 
-## 23. Exact Next Task: Module 5.3 Handoff Policy and Triggers
+## 23. Module 5.3 Handoff Policy and Triggers
 
-Modules 5.1 and 5.2 are complete. Migrations `0029_queue_assignment_persistence.sql` and `0030_assignment_operation_idempotency.sql` establish durable queues, operational-profile eligibility, idempotent handoff requests, append-only assignment lease/history boundaries, tenant-wide compatible operation IDs, conversation priority/deadline metadata, encrypted internal notes, tenant tags, and append-only safe operational events. All tables use composite tenant foreign keys and forced RLS; partial unique indexes enforce one unresolved handoff and one active/accepted assignment per conversation. The API exposes management/read persistence routes and internal transactional offer/accept/release primitives; the dashboard exposes owner/admin queue management. No routing engine, AI trigger policy, takeover state machine, inbox, WebSocket delivery, or human messaging was added. Verify with `npm.cmd run verify:module5.2`; the command includes Module 5.1 regression coverage.
+Modules 5.1, 5.2, and 5.3 are complete. Migration `0031_handoff_policy_and_trigger_state.sql` adds forced-RLS tenant policy and bounded trigger state. Deterministic, versioned decisions cover explicit requests, repeated low confidence/no evidence/provider failures, complaints, sensitive actions, and authorized manual requests. They select only an active compatible queue, expose aggregate effective availability, reuse unresolved requests by operation ID, preserve safe events, audit cancellation, and keep conversations `bot_active` with no assignment or takeover. Policy APIs are `/api/v1/tenant/handoff-policy` and conversation handoff/cancel routes; the authenticated console is `/dashboard/handoff-policy`. Verify with `npm.cmd run verify:module5.3`. Automatic routing, assignment acceptance, takeover, inbox, realtime, widget, WhatsApp, and Flow Builder remain deferred.
 
-## 24. Copy-Ready Prompt for a New Development Chat
+## 24. Module 5.4 Eligibility and Automatic Routing Engine
+The worker's cross-tenant claim primitive is the separate immutable migration `0033_routing_worker_claim.sql`.
+
+Module 5.4 is complete while Module 5 remains incomplete. Immutable migration `0032_automatic_routing_engine.sql` adds `routing_queue_cursors` with forced RLS, assignment `routing_strategy`/bounded metadata/reservation units, handoff reassignment attempt/backoff state, and routing indexes. `RoutingService` is provider-neutral and runs inside `withTenantContext`; pending requests are locked with `FOR UPDATE SKIP LOCKED`, ordered urgent/high/normal/low then deadline, enqueue time, and stable ID. Eligibility requires active tenant user/profile, agent role and assignment opt-in, active queue membership, compatible channel and locale, required skills, available presence, fresh PostgreSQL heartbeat (Redis remains acceleration only), configured timezone working hours, and capacity. Least-loaded compares active workload/capacity ratios with preferred-skill and ID tie-breaks. Round-robin persists a tenant/queue cursor across restarts and Redis loss. Offers are idempotent, reserve one workload unit, create bounded safe operational metadata and acceptance leases, and never switch `conversations.handling_mode` to `human_takeover`; expired offers decrement reservations, append an immutable event, requeue with capped exponential backoff, and remember the previous agent. `RoutingWorker` uses `ROUTING_WORKER_ENABLED`, `ROUTING_POLL_SECONDS`, and `ROUTING_BATCH_SIZE`, catches cycle errors, and has graceful stop behavior. Authenticated owner/admin routing diagnostics and one-shot routes are exposed under `/api/v1/tenant`; the existing `(console)/dashboard/queues` workspace shows eligible, queued, offer, and strategy counts. Verification: `npm.cmd run module5.4:verify --workspace=apps/api`, shared/API/dashboard typechecks, and `git diff --check` passed. Full `verify:module5.4` also runs cumulative 5.1-5.3 and local database/dashboard gates when dependencies are available. No new secret was introduced.
+
+Exact Module 5.5 handoff: implement the complete `bot_active -> handoff_requested -> queued -> assigned -> human_takeover -> resolved` state machine, agent accept/decline and human messaging suppression, transfer/snooze/reopen, and explicit human-to-AI handback with bounded encrypted memory. Do not expand this slice into an inbox, WebSockets, widget, WhatsApp, or Flow Builder.
+
+## 25. Copy-Ready Prompt for a New Development Chat
 
 ```text
 You are continuing development of the repository at D:\01 TrpleWLabs\chatbot.
@@ -710,7 +717,7 @@ Do not implement the public widget (Module 5), WhatsApp identity/onboarding (Mod
 When finished, update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md so the next chat knows exactly what changed, which commands passed, any required environment variables, known risks, and the next task. Never modify an applied migration and never run npm audit fix --force.
 ```
 
-## 25. Handoff Checklist
+## 26. Handoff Checklist
 
 Before ending any future development slice, answer these in the handoff and update this file:
 
@@ -723,6 +730,3 @@ Before ending any future development slice, answer these in the handoff and upda
 - What known risks or deferred cases remain?
 - What is the exact next smallest complete slice?
 - Do `brain.md`, `TASKS.md`, and `DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md` agree with the code?
-## Module 5.3 handoff policy
-
-Handoff decisions are deterministic, tenant-configurable, bounded, and versioned. They select only an active compatible queue and report aggregate availability from effective presence/capacity; they never select or assign an agent. Requests use `operation_id` idempotency, reuse unresolved requests, preserve safe operational events, and keep conversation `handling_mode=bot_active`. Customer wording distinguishes available, unavailable, and no-queue outcomes and never promises a wait time. Cancellation is audited and leaves terminal history intact. The policy console is `/dashboard/handoff-policy` under the authenticated `(console)` route group.

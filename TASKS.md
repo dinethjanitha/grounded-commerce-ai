@@ -17,7 +17,7 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Module 4: High-Accuracy RAG Engine, Sales Prompts & Cost Metering** (5/5 Tasks Completed - COMPLETED)
 - [x] **Module 4.6: Conversation Core & Tenant Chat Playground** (7/7 Tasks Completed - COMPLETED)
 - [x] **Module 4.7: AI Conversation & Sales Orchestration Core** (10/10 Tasks Completed - COMPLETED)
-- [ ] **Module 5: Human Agent Conversation Operations, Routing & Takeover** (0/12 Tasks Completed - NEXT)
+- [ ] **Module 5: Human Agent Conversation Operations, Routing & Takeover** (4/12 Tasks Completed - IN PROGRESS)
 - [ ] **Module 6: Embeddable Web Sales Widget (Shadow DOM SDK)** (0/5 Tasks Completed)
 - [ ] **Module 7: Meta WhatsApp Business Cloud API Integration** (0/6 Tasks Completed)
 - [ ] **Module 8: Business Admin Dashboard (Next.js 16+)** (1/6 Tasks Completed)
@@ -186,10 +186,10 @@ This file is the **permanent task tracking document** for the project. Tasks are
 ---
 
 ## 📌 Module 5: Human Agent Conversation Operations, Routing & Takeover
-*Status*: **IN PROGRESS - Module 5.1 is the current implementation slice**
+*Status*: **IN PROGRESS - Module 5.4 complete; Module 5.5 is next**
 
-### Current Slice: Module 5.2 - Queue and Assignment Persistence
-*Status*: **COMPLETE (2026-08-08) - Module 5.2 only**
+### Current Slice: Module 5.4 - Eligibility and Automatic Routing Engine
+*Status*: **COMPLETE (2026-08-09) - Module 5.4 only**
 
 - [x] Define a tenant-scoped operational agent profile without changing the existing membership role model.
 - [x] Add presence states: `available`, `busy`, `away`, and `offline`.
@@ -206,8 +206,8 @@ This file is the **permanent task tracking document** for the project. Tasks are
 
 - [x] **Task 5.1 - Agent presence and routing profile**: Added migration `0028_agent_operational_profiles.sql`, tenant-isolated APIs/BFF routes, Redis-TTL heartbeat handling with PostgreSQL fallback, capacity-safe workload updates, audit events, and dashboard controls. Verified with `npm.cmd run verify:module5.1`.
 - [x] **Task 5.2 - Queue and assignment persistence**: Migrations `0029_queue_assignment_persistence.sql` and `0030_assignment_operation_idempotency.sql` add forced-RLS queues, eligible operational profiles, idempotent handoff requests, append-only assignment leases/history, tenant-wide operation compatibility, conversation priority/deadline state, encrypted notes, tags, and append-only safe operational events. Management APIs/BFF routes, internal transactional offer/accept/release primitives, and the owner/admin queue screen are implemented. Automatic routing, takeover transitions, and the inbox remain deferred.
-- [ ] **Task 5.3 - Handoff policy and triggers**: Replace the Module 4.7 placeholder handoff tools with deterministic policy for customer requests, low confidence, repeated no-evidence/provider failures, complaints, sensitive actions, configured business rules, and manual staff takeover.
-- [ ] **Task 5.4 - Eligibility and automatic routing engine**: Filter by tenant, active membership, availability, capacity, language, channel, skill, working hours, and permissions. Support least-loaded and round-robin routing, priority ordering, assignment leases, acceptance timeout, requeue/reassignment, and honest queued responses.
+- [x] **Task 5.3 - Handoff policy and triggers**: Added migration `0031_handoff_policy_and_trigger_state.sql`, bounded tenant policy contracts, deterministic triggers, compatible queue selection, effective availability summaries, idempotent request reuse, audited cancellation, safe wording, policy APIs/BFF, and `/dashboard/handoff-policy`. Conversations remain `bot_active`; no agent is selected or assigned. Focused verification passes with `npm.cmd run verify:module5.3`.
+- [x] **Task 5.4 - Eligibility and automatic routing engine**: Immutable migration `0032_automatic_routing_engine.sql` adds forced-RLS durable round-robin cursors, routing metadata, bounded reassignment state, reservation units, and lease indexes. Tenant-scoped deterministic routing filters active membership/profile, presence, fresh PostgreSQL heartbeat, capacity, timezone-aware working hours, channel/locale, skills, and permissions; least-loaded normalized workload and durable round-robin strategies use stable tie-breaking and priority/deadline ordering. Offers reserve capacity while conversations remain `bot_active`; bounded expiry releases reservations, records safe events, requeues with backoff, and avoids the previous agent when alternatives exist. Configurable worker, diagnostics, authenticated routing controls, shared contracts, queue dashboard health, and focused acceptance are implemented. Full local-stack cumulative verification is `npm.cmd run verify:module5.4`.
 - [ ] **Task 5.5 - Handoff state machine**: Implement `bot_active -> handoff_requested -> queued -> assigned -> human_takeover -> resolved`, plus transfer, snooze, reopen, reassignment, and `human_takeover -> bot_active` handback transitions. AI must not send customer-facing messages during human takeover.
 - [ ] **Task 5.6 - Human agent inbox and conversation workspace**: Build assigned, unassigned, waiting, active, snoozed, resolved, and archived views with filters for assignee, queue, priority, language, tag, intent, handoff reason, wait time, and customer. Show history, AI summary, citations/cards, collected details, notes, tags, and safe diagnostics by role.
 - [ ] **Task 5.7 - Agent actions and return to AI**: Support accept, claim, decline, send, transfer, snooze, resolve, and explicit **Return to AI**. Handback must atomically release assignment, decrement workload, restore availability when eligible, create bounded encrypted handoff memory, preserve recent turns, switch to `bot_active`, and notify the customer.
@@ -255,11 +255,3 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [ ] **Task 8.5**: Build Widget Customizer & Script Tag Generator (Change colors, logo, greeting text, copy script tag).
 - [ ] **Task 8.6**: Build API Usage & Cost Progress Bar Widget + Super-Admin Profit Margin Dashboard.
 - [ ] *Verification*: Perform complete end-to-end admin workflow test (Signup, Upload CSV, Test in Sandbox, Customizer, Usage Check).
-## Module 5.3: Deterministic handoff policy
-
-- [x] Tenant-isolated bounded policy and trigger-state persistence
-- [x] Deterministic explicit, repeated-failure, complaint, sensitive-action, and manual request paths
-- [x] Queue compatibility and fresh heartbeat/capacity availability summary
-- [x] Idempotent request reuse and audited cancellation; conversations remain `bot_active`
-- [x] Authenticated policy console route and BFF
-- [x] Deferred assignment selection, acceptance, takeover, inbox, realtime, widget, WhatsApp, and Flow Builder
