@@ -419,6 +419,9 @@ Live employee presence/assignment, queues, WebSockets, human messages, return-to
 
 ## 📌 Module 5: Embeddable Web Sales Widget (Shadow DOM SDK)
 
+### Module 5.1: Agent Presence, Profiles, Capacity & Heartbeat
+Status: COMPLETE (2026-08-08). Migration `0028_agent_operational_profiles.sql` adds a forced-RLS tenant profile separate from membership roles. Authenticated API and same-origin BFF routes support self presence/heartbeat, owner/admin profile management, searchable reads, bounded capacity, workload safety, and effective availability summaries. Redis stores only expiring tenant+agent heartbeat keys; PostgreSQL remains authoritative and stale/inactive agents are excluded. Verify with `npm.cmd run verify:module5.1`. Queues and assignments remain deferred to Module 5.2.
+
 ### 5.1 Development Goals
 Create a lightweight, ultra-fast JavaScript chat widget (`widget.js` < 25KB) using Web Components & Shadow DOM that streams AI responses and renders interactive product buy cards.
 

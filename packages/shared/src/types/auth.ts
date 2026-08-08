@@ -264,6 +264,30 @@ export const updateMemberSchema = z.object({
 }).refine((value) => Object.keys(value).length > 0, 'At least one field must be provided');
 export type UpdateMemberDto = z.infer<typeof updateMemberSchema>;
 
+export const agentPresenceSchema = z.enum(['available', 'busy', 'away', 'offline']);
+export const agentChannelSchema = z.enum(['web', 'whatsapp', 'email', 'phone']);
+export const agentProfileUpdateSchema = z.object({
+  assignment_enabled: z.boolean().optional(),
+  supported_languages: z.array(z.string().trim().regex(/^[A-Za-z]{2}(?:-[A-Za-z]{2})?$/)).max(20).optional(),
+  supported_channels: z.array(agentChannelSchema).max(10).optional(),
+  skills: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
+  departments: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+  working_hours: z.record(z.unknown()).optional(),
+  timezone: z.string().trim().min(1).max(80).optional(),
+  max_concurrent_conversations: z.coerce.number().int().min(1).max(100).optional(),
+}).refine((v) => Object.keys(v).length > 0, 'At least one profile field must be provided.');
+export type AgentProfileUpdateDto = z.infer<typeof agentProfileUpdateSchema>;
+export const agentPresenceUpdateSchema = z.object({
+  presence: agentPresenceSchema,
+  reason: z.string().trim().max(500).nullable().optional(),
+});
+export type AgentPresenceUpdateDto = z.infer<typeof agentPresenceUpdateSchema>;
+export const agentListQuerySchema = paginationSchema.extend({
+  presence: agentPresenceSchema.optional(),
+  eligible_only: z.coerce.boolean().default(false),
+});
+export type AgentListQueryDto = z.infer<typeof agentListQuerySchema>;
+
 export const platformLoginSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(1),

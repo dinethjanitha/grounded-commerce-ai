@@ -49,6 +49,21 @@ export interface TenantMember {
   updated_at: string;
 }
 
+export type AgentPresence = 'available' | 'busy' | 'away' | 'offline';
+export interface AgentOperationalProfile extends TenantMember {
+  user_id: string; configured_presence: AgentPresence; presence_reason: string | null; assignment_enabled: boolean;
+  supported_languages: string[]; supported_channels: string[]; skills: string[]; departments: string[];
+  working_hours: Record<string, unknown>; timezone: string; max_concurrent_conversations: number | string;
+  active_conversations: number | string; heartbeat_at: string | null; heartbeat_fresh: boolean;
+  effective_presence: 'available' | 'unavailable' | 'offline'; eligible: boolean;
+}
+export async function getMyAgentProfile() { return (await dashboardApi.get<{ profile: AgentOperationalProfile }>('/tenant/agents/me')).data.profile; }
+export async function updateMyAgentPresence(presence: AgentPresence, reason?: string | null) { return (await dashboardApi.patch<{ profile: AgentOperationalProfile }>('/tenant/agents/me/presence', { presence, reason })).data.profile; }
+export async function heartbeatMyAgent() { return (await dashboardApi.patch<{ profile: AgentOperationalProfile }>('/tenant/agents/me/heartbeat')).data.profile; }
+export async function getAgentProfiles(page = 1, search = '') { return (await dashboardApi.get<{ agents: AgentOperationalProfile[]; page: number; limit: number; total: number }>('/tenant/agents', { params: { page, limit: 20, search } })).data; }
+export async function updateAgentProfile(agentId: string, values: Record<string, unknown>) { return (await dashboardApi.patch<{ profile: AgentOperationalProfile }>(`/tenant/agents/${encodeURIComponent(agentId)}/profile`, values)).data.profile; }
+export async function updateAgentPresence(agentId: string, presence: AgentPresence, reason?: string | null) { return (await dashboardApi.patch<{ profile: AgentOperationalProfile }>(`/tenant/agents/${encodeURIComponent(agentId)}/presence`, { presence, reason })).data.profile; }
+
 export interface TenantInvitation {
   id: string;
   email: string;

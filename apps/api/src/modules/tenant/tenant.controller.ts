@@ -12,6 +12,7 @@ import {
   documentImportIdSchema, documentChunkIdSchema, documentJobIdSchema, documentImportListQuerySchema,
   documentChunksQuerySchema, documentMetadataUpdateSchema, documentChunkCorrectionSchema, documentChunkDecisionSchema,
   assistantProfileSchema,
+  agentProfileUpdateSchema, agentPresenceUpdateSchema, agentListQuerySchema,
 } from '@ai-saas/shared';
 import { authenticateJwt, AuthenticatedRequest, requireRoles } from '../../middleware/auth.middleware.js';
 import { publicAuthRateLimiter, tenantRateLimiter } from '../../middleware/rate-limiter.middleware.js';
@@ -26,6 +27,7 @@ import { GenerationService } from '../generation/generation.service.js';
 import { UsageService } from '../usage/usage.service.js';
 import { AssistantProfileService } from '../assistant/assistant-profile.service.js';
 import { z } from 'zod';
+import { AgentService } from './agent.service.js';
 
 export const tenantRouter = Router();
 
@@ -349,6 +351,35 @@ tenantRouter.delete('/members/:memberId', requireRoles('owner', 'admin'), async 
     await TenantService.updateMember(req.tenantId!, memberIdSchema.parse(req.params.memberId), { is_active: false }, auditContext(req));
     res.status(204).send();
   } catch (error) { sendError(res, error, 'Member deactivation failed.'); }
+});
+
+tenantRouter.get('/agents/me', async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ profile: await AgentService.getOrCreate(req.tenantId!, req.user!.userId) }); }
+  catch (error) { sendError(res, error, 'Agent profile could not be loaded.'); }
+});
+tenantRouter.patch('/agents/me/presence', async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ profile: await AgentService.updatePresence(req.tenantId!, req.user!.userId, agentPresenceUpdateSchema.parse(req.body), auditContext(req)) }); }
+  catch (error) { sendError(res, error, 'Presence could not be updated.'); }
+});
+tenantRouter.patch('/agents/me/heartbeat', async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ profile: await AgentService.heartbeat(req.tenantId!, req.user!.userId, auditContext(req)) }); }
+  catch (error) { sendError(res, error, 'Heartbeat could not be recorded.'); }
+});
+tenantRouter.get('/agents', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json(await AgentService.list(req.tenantId!, agentListQuerySchema.parse(req.query))); }
+  catch (error) { sendError(res, error, 'Agent profiles could not be loaded.'); }
+});
+tenantRouter.get('/agents/:agentId', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ profile: await AgentService.getOrCreate(req.tenantId!, memberIdSchema.parse(req.params.agentId)) }); }
+  catch (error) { sendError(res, error, 'Agent profile could not be loaded.'); }
+});
+tenantRouter.patch('/agents/:agentId/profile', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ profile: await AgentService.updateProfile(req.tenantId!, memberIdSchema.parse(req.params.agentId), agentProfileUpdateSchema.parse(req.body), auditContext(req)) }); }
+  catch (error) { sendError(res, error, 'Agent profile could not be updated.'); }
+});
+tenantRouter.patch('/agents/:agentId/presence', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ profile: await AgentService.updatePresence(req.tenantId!, memberIdSchema.parse(req.params.agentId), agentPresenceUpdateSchema.parse(req.body), auditContext(req)) }); }
+  catch (error) { sendError(res, error, 'Agent presence could not be updated.'); }
 });
 
 tenantRouter.get('/invitations', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {

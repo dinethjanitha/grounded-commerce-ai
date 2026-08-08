@@ -683,9 +683,9 @@ Also run `git diff --check` before handoff. Do not claim a live gate passed unle
 - Module 4.7 intent classification uses conservative deterministic signals and a low-cost structured provider for ambiguity. Production multilingual evaluation, intent drift monitoring, classifier pricing/version tracking, tool latency SLOs, and broader domain conversation fixtures remain necessary.
 - Local development uses MinIO; production S3/R2 permissions, encryption, lifecycle/retention, CORS, and recovery must be deployment-tested.
 
-## 23. Exact Next Task: Module 5 Embeddable Web Sales Widget
+## 23. Exact Next Task: Module 5.2 Queue and Assignment Persistence
 
-Modules 4.6 and 4.7 are complete. Module 4.7 adds the controlled `assistant-turn-v1` orchestrator, structured tenant profiles, sales state, typed tools, append-only decisions/conversion events, zero-provider social routing, safe clarification, and honest unassigned handoff requests. Migration/RLS gates, 74 RAG tests, 71 dashboard tests and production build, deterministic live scenarios, and configured OpenRouter conversation acceptance passed on 2026-08-08. The next slice is Module 5's public embeddable widget and anonymous web identity/session design, reusing these channel-neutral contracts without weakening tenant isolation or exposing provider credentials.
+Modules 4.6, 4.7, and 5.1 are complete. Module 5.1 adds durable tenant-scoped agent operational profiles, configured/effective presence, capacity and workload safety, Redis-TTL heartbeats with PostgreSQL reconstruction, authenticated APIs/BFF routes, and team-management controls. The next slice is Module 5.2 queue and assignment persistence; queues and assignments remain intentionally out of scope for 5.1.
 
 ## 24. Copy-Ready Prompt for a New Development Chat
 

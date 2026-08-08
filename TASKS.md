@@ -17,9 +17,9 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Module 4: High-Accuracy RAG Engine, Sales Prompts & Cost Metering** (5/5 Tasks Completed - COMPLETED)
 - [x] **Module 4.6: Conversation Core & Tenant Chat Playground** (7/7 Tasks Completed - COMPLETED)
 - [x] **Module 4.7: AI Conversation & Sales Orchestration Core** (10/10 Tasks Completed - COMPLETED)
-- [ ] **Module 5: Embeddable Web Sales Widget (Shadow DOM SDK)** (0/5 Tasks Completed - NEXT)
-- [ ] **Module 6: Meta WhatsApp Business Cloud API Integration** (0/5 Tasks Completed)
-- [ ] **Module 7: Live Agent Takeover Workspace & Lead Capture System** (0/5 Tasks Completed)
+- [ ] **Module 5: Human Agent Conversation Operations, Routing & Takeover** (0/12 Tasks Completed - NEXT)
+- [ ] **Module 6: Embeddable Web Sales Widget (Shadow DOM SDK)** (0/5 Tasks Completed)
+- [ ] **Module 7: Meta WhatsApp Business Cloud API Integration** (0/6 Tasks Completed)
 - [ ] **Module 8: Business Admin Dashboard (Next.js 16+)** (1/6 Tasks Completed)
 
 ---
@@ -185,39 +185,63 @@ This file is the **permanent task tracking document** for the project. Tasks are
 
 ---
 
-## 📌 Module 5: Embeddable Web Sales Widget (Shadow DOM SDK)
-*Status*: ⏸️ **NOT STARTED**
+## 📌 Module 5: Human Agent Conversation Operations, Routing & Takeover
+*Status*: **IN PROGRESS - Module 5.1 is the current implementation slice**
 
-- [ ] **Task 5.1**: Build encapsulated Web Component Shadow DOM host (`widget.js` < 25KB).
-- [ ] **Task 5.2**: Build real-time Server-Sent Events (SSE) / WebSocket token streaming parser.
-- [ ] **Task 5.3**: Build UI components: Floating chat bubble, header with logo, dark/light theme, streaming text renderer.
-- [ ] **Task 5.4**: Build Product Card UI component (Renders image, title, price, stock tag, and direct "Buy Now" button).
-- [ ] **Task 5.5**: Build Lead Capture Form component (Prompts for Name, Email, Phone number).
-- [ ] *Verification*: Embed `widget.js` on test HTML page. Verify CSS isolation, mobile drawer, streaming text, and product cards.
+### Current Slice: Module 5.1 - Agent Presence, Profiles, Capacity & Heartbeat
+*Status*: **COMPLETE (2026-08-08) - Module 5.1 only**
+
+- [x] Define a tenant-scoped operational agent profile without changing the existing membership role model.
+- [x] Add presence states: `available`, `busy`, `away`, and `offline`.
+- [x] Add automatic-assignment opt-in, supported languages, supported channels, skills/departments, working hours, timezone, and maximum concurrent conversations.
+- [x] Add durable heartbeat/last-activity metadata and a bounded workload counter.
+- [x] Keep PostgreSQL as durable truth; use Redis only for expiring presence/heartbeat/cache coordination.
+- [x] Enforce tenant isolation, forced RLS, composite tenant foreign keys, least-privilege grants, and owner/admin/agent/viewer authorization.
+- [x] Ensure inactive, deactivated, suspended, or expired-heartbeat agents cannot be considered available.
+- [x] Add authenticated tenant APIs and secure same-origin BFF routes for reading/updating profiles and presence.
+- [x] Add dashboard controls for an agent's own presence and owner/admin management of operational profiles.
+- [x] Add deterministic presence-expiry and workload/capacity acceptance tests.
+- [x] Add migration, RLS, API authorization, dashboard, Redis, and cross-tenant regression verification.
+- [x] Update `brain.md` and `DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md` with the Module 5.1 contract and test commands.
+
+- [x] **Task 5.1 - Agent presence and routing profile**: Added migration `0028_agent_operational_profiles.sql`, tenant-isolated APIs/BFF routes, Redis-TTL heartbeat handling with PostgreSQL fallback, capacity-safe workload updates, audit events, and dashboard controls. Verified with `npm.cmd run verify:module5.1`.
+- [ ] **Task 5.2 - Queue and assignment persistence**: Add immutable forced-RLS tenant-scoped queues, routing rules, handoff requests, assignment leases/history, priorities, deadlines, internal notes, tags, and append-only operational events. Enforce one active assignment per conversation and idempotent claim operations.
+- [ ] **Task 5.3 - Handoff policy and triggers**: Replace the Module 4.7 placeholder handoff tools with deterministic policy for customer requests, low confidence, repeated no-evidence/provider failures, complaints, sensitive actions, configured business rules, and manual staff takeover.
+- [ ] **Task 5.4 - Eligibility and automatic routing engine**: Filter by tenant, active membership, availability, capacity, language, channel, skill, working hours, and permissions. Support least-loaded and round-robin routing, priority ordering, assignment leases, acceptance timeout, requeue/reassignment, and honest queued responses.
+- [ ] **Task 5.5 - Handoff state machine**: Implement `bot_active -> handoff_requested -> queued -> assigned -> human_takeover -> resolved`, plus transfer, snooze, reopen, reassignment, and `human_takeover -> bot_active` handback transitions. AI must not send customer-facing messages during human takeover.
+- [ ] **Task 5.6 - Human agent inbox and conversation workspace**: Build assigned, unassigned, waiting, active, snoozed, resolved, and archived views with filters for assignee, queue, priority, language, tag, intent, handoff reason, wait time, and customer. Show history, AI summary, citations/cards, collected details, notes, tags, and safe diagnostics by role.
+- [ ] **Task 5.7 - Agent actions and return to AI**: Support accept, claim, decline, send, transfer, snooze, resolve, and explicit **Return to AI**. Handback must atomically release assignment, decrement workload, restore availability when eligible, create bounded encrypted handoff memory, preserve recent turns, switch to `bot_active`, and notify the customer.
+- [ ] **Task 5.8 - Supervisor and tenant controls**: Let owners/admins manage queues, skills, schedules, capacity, routing strategy, trigger rules, deadlines, reassignment, forced takeover, and forced return to AI. Agents manage eligible work; viewers remain read-only. Sensitive actions are audited.
+- [ ] **Task 5.9 - Real-time coordination and notifications**: Use tenant-scoped WebSocket events and Redis fan-out for messages, queue changes, assignment, presence, typing, takeover, transfer, and handback. Add dashboard notifications first and reconstruct state after reconnect or Redis loss.
+- [ ] **Task 5.10 - SLA and operational analytics**: Track first response, queue wait, human response, resolution, abandonment, AI containment, takeover, reassignment, missed SLA, and agent workload without exposing transcript content in aggregate reports.
+- [ ] **Task 5.11 - Security and lifecycle hardening**: Enforce tenant isolation, role authorization, encrypted content, retention/deletion propagation, presence expiry, lease recovery, inactive-agent unassignment, session revocation behavior, rate limits, bounded notes/tags, and append-only assignment history.
+- [ ] **Task 5.12 - End-to-end acceptance**: Verify explicit and policy handoff, no-agent queueing, automatic assignment, competing claims, capacity transitions, timeout/reassignment, human messaging with AI suppression, transfer, resolve/reopen, **human-to-AI handback with memory continuity**, Redis reconstruction, cross-tenant denial, inactive-agent recovery, and usage/cost attribution.
+- [ ] *Flow Builder readiness*: Expose typed operations for `check availability`, `request handoff`, `route to queue`, `assign agent`, `wait in queue`, `human takeover`, and `return to AI`; future no-code flows must use these policy-governed operations.
 
 ---
 
-## 📌 Module 6: Meta WhatsApp Business Cloud API Integration
-*Status*: ⏸️ **NOT STARTED**
+## 📌 Module 6: Embeddable Web Sales Widget (Shadow DOM SDK)
+*Status*: **NOT STARTED**
 
-- [ ] **Task 6.1**: Build WhatsApp Webhook Verification Endpoint (`GET /api/v1/integrations/whatsapp/webhook`).
-- [ ] **Task 6.2**: Build Webhook Signature Validator (`X-Hub-Signature-256`).
-- [ ] **Task 6.3**: Build Fast Ack & Redis Message Deduplicator (Responds `200 OK` < 500ms; filters `wam_id` in Redis).
-- [ ] **Task 6.4**: Build Multi-Tenant Phone Number Router.
-- [ ] **Task 6.5**: Build Outbound Message Sender posting RAG replies back to Meta Graph API.
-- [ ] *Verification*: Send simulated WhatsApp webhook payload via Postman. Verify fast ack, RAG answer generation, and outbound payload.
+- [ ] **Task 6.1**: Build encapsulated Web Component Shadow DOM host (`widget.js` < 25KB).
+- [ ] **Task 6.2**: Connect the widget to the conversation core and Module 5 queue/takeover lifecycle with reconnect-safe real-time delivery.
+- [ ] **Task 6.3**: Build floating chat, header/logo, themes, message states, typing/presence, queue/assignment status, and accessible mobile drawer.
+- [ ] **Task 6.4**: Build deterministic Product Card UI with image, title, regular/sale price, stock state, and approved product link.
+- [ ] **Task 6.5**: Build consent-aware tenant-configurable lead capture for name, email, and phone.
+- [ ] *Verification*: Embed `widget.js` on a test page and verify CSS isolation, mobile behavior, conversation recovery, grounded cards/citations, AI-to-human takeover, human messaging, and return to AI.
 
 ---
 
-## 📌 Module 7: Live Agent Takeover Workspace & Lead Capture System
-*Status*: ⏸️ **NOT STARTED**
+## 📌 Module 7: Meta WhatsApp Business Cloud API Integration
+*Status*: **NOT STARTED**
 
-- [ ] **Task 7.1**: Build WebSocket Gateway (`/ws/live-agent`) managing rooms by `tenant_id`.
-- [ ] **Task 7.2**: Build Human Takeover Toggle (`bot_active` vs `human_takeover`).
-- [ ] **Task 7.3**: Build Inactivity Auto-Handback Timer (Switches back to `bot_active` if human agent is idle for > 5 mins).
-- [ ] **Task 7.4**: Build Lead Capture Event Handler (Saves leads and pushes real-time WebSocket alerts to dashboard).
-- [ ] **Task 7.5**: Build Live Agent Chat Workspace UI in Next.js.
-- [ ] *Verification*: Simulate customer requesting human agent $\rightarrow$ verify WebSocket alert, status switch, and agent takeover.
+- [ ] **Task 7.1**: Build WhatsApp webhook verification endpoint (`GET /api/v1/integrations/whatsapp/webhook`).
+- [ ] **Task 7.2**: Validate webhook signatures (`X-Hub-Signature-256`) and support secret rotation.
+- [ ] **Task 7.3**: Add fast acknowledgment and Redis `wam_id` deduplication (respond under 500 ms).
+- [ ] **Task 7.4**: Build multi-tenant phone-number routing and tenant-owned WhatsApp connection management.
+- [ ] **Task 7.5**: Build bounded outbound delivery, status reconciliation, retries, templates, and safe failure persistence.
+- [ ] **Task 7.6**: Reuse Module 5 queues, assignments, agent inbox, human takeover, and return-to-AI behavior for WhatsApp.
+- [ ] *Verification*: Simulate signed webhooks and verify fast acknowledgment, deduplication, tenant routing, grounded AI response, human assignment, human reply delivery, return to AI, and retry/status handling.
 
 ---
 
