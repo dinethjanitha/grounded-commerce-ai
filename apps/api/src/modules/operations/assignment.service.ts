@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { withTenantContext } from '@ai-saas/shared';
+import { TakeoverStateMachineService } from './takeover-state-machine.service.js';
 
 type Actor={type:'customer'|'tenant_user'|'system';id?:string};
 function conflict(message:string){return Object.assign(new Error(message),{statusCode:409});}
@@ -16,7 +17,7 @@ export class AssignmentPersistenceService {
       const [conversation]=await sql`SELECT retention_expires_at FROM conversations WHERE tenant_id=${tenantId} AND id=${input.conversationId} FOR UPDATE`;if(!conversation)throw Object.assign(new Error('Conversation was not found.'),{statusCode:404});
       const id=crypto.randomUUID();await operation(sql,tenantId,input.operationId,'handoff_request',id,conversation.retention_expires_at);
       const [row]=await sql`INSERT INTO handoff_requests (id,tenant_id,conversation_id,queue_id,reason_code,reason_metadata,priority,requested_by_type,requested_by_id,operation_id,deadline_at,retention_expires_at) VALUES (${id},${tenantId},${input.conversationId},${input.queueId},${input.reasonCode},${sql.json((input.reasonMetadata||{}) as any)},${input.priority},${input.actor.type},${input.actor.id||null},${input.operationId},${input.deadlineAt||null},${conversation.retention_expires_at}) RETURNING *`;
-      await sql`UPDATE conversations SET queue_id=${input.queueId},priority=${input.priority},handoff_status='requested',queue_entered_at=CURRENT_TIMESTAMP,deadline_at=${input.deadlineAt||null},updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${tenantId} AND id=${input.conversationId}`;return row;});
+      await sql`UPDATE conversations SET queue_id=${input.queueId},priority=${input.priority},queue_entered_at=CURRENT_TIMESTAMP,deadline_at=${input.deadlineAt||null},updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${tenantId} AND id=${input.conversationId}`;await TakeoverStateMachineService.markRequested(sql,input.conversationId);return row;});
   }
   static async offer(tenantId:string,input:{conversationId:string;handoffRequestId?:string;queueId:string;agentProfileId:string;operationId:string;leaseExpiresAt:Date}){
     return withTenantContext(tenantId,async(sql:any)=>{const [existing]=await sql`SELECT * FROM conversation_assignments WHERE tenant_id=${tenantId} AND operation_id=${input.operationId}`;if(existing)return existing;

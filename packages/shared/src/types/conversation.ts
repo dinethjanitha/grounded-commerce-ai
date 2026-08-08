@@ -31,9 +31,7 @@ export const conversationMessagesQuerySchema = z.object({
 export const conversationSendSchema = z.object({
   operation_id: z.string().uuid(), content: z.string().trim().min(1).max(2_000),
 }).strict();
-export const conversationUpdateSchema = z.object({
-  lifecycle_status: conversationLifecycleSchema.optional(), handling_mode: conversationHandlingSchema.optional(),
-}).strict().refine((value) => Object.keys(value).length > 0, 'At least one state field is required.');
+export const conversationUpdateSchema = z.object({ lifecycle_status:z.literal('archived') }).strict();
 export const conversationIdSchema = z.string().uuid();
 
 export const conversationCitationSchema = citationSchema.extend({
@@ -69,6 +67,32 @@ export const safeQueueStateSchema = z.object({ queue_id:z.string().uuid(), statu
 export const assignmentOfferSchema = z.object({ id:z.string().uuid(), tenant_id:z.string().uuid(), conversation_id:z.string().uuid(), handoff_request_id:z.string().uuid().nullable(), queue_id:z.string().uuid(), agent_profile_id:z.string().uuid(), status:z.literal('offered'), operation_id:z.string().uuid(), lease_expires_at:z.string(), routing_strategy:routingStrategySchema, routing_metadata:z.record(z.string(),z.unknown()) }).strict();
 export const routingDiagnosticsSchema = z.object({ queue_id:z.string().uuid(), strategy:routingStrategySchema, eligible_agent_count:z.number().int().nonnegative(), rejected_counts:z.record(eligibilityReasonCodeSchema,z.number().int().nonnegative()), last_run_at:z.string().nullable(), worker_enabled:z.boolean(), degraded:z.boolean() }).strict();
 export type RoutingResult = z.infer<typeof routingResultSchema>;
+
+export const takeoverStateSchema = z.enum(['bot_active','handoff_requested','queued','assigned','human_takeover','resolved']);
+export const takeoverActionSchema = z.enum(['accept','decline','snooze','resume','transfer','resolve','reopen','return_to_ai']);
+export const transitionReasonCodeSchema = z.enum(['OFFER_ACCEPTED','OFFER_DECLINED','CONVERSATION_SNOOZED','CONVERSATION_RESUMED','TRANSFER_COMPLETED','CONVERSATION_RESOLVED','CONVERSATION_REOPENED','RETURNED_TO_AI']);
+const operationIdSchema = z.object({operation_id:z.string().uuid()}).strict();
+export const assignmentAcceptSchema = operationIdSchema;
+export const assignmentDeclineSchema = operationIdSchema.extend({reason_code:z.enum(['not_available','wrong_queue','capacity_changed','other']).default('other')}).strict();
+export const conversationSnoozeSchema = operationIdSchema.extend({snoozed_until:z.coerce.date()}).strict();
+export const conversationResumeSchema = operationIdSchema;
+export const conversationTransferSchema = operationIdSchema.extend({target_queue_id:z.string().uuid(),target_agent_profile_id:z.string().uuid().optional()}).strict();
+export const conversationResolveSchema = operationIdSchema;
+export const conversationReopenSchema = operationIdSchema;
+export const conversationHandbackSchema = operationIdSchema.extend({summary:z.string().trim().min(1).max(1200).optional()}).strict();
+export const customerHandlingStatusSchema = z.object({state:z.enum(['ai_active','waiting_for_team','human_active','resolved']),message:z.string().min(1).max(300),ai_responses_suppressed:z.boolean()}).strict();
+export const takeoverStateResultSchema = z.object({contract_version:z.literal('takeover-state-v1'),operation_id:z.string().uuid().nullable(),duplicate:z.boolean(),conversation_id:z.string().uuid(),takeover_state:takeoverStateSchema,state_version:z.number().int().nonnegative(),lifecycle_status:conversationLifecycleSchema,handling_mode:conversationHandlingSchema,handoff_status:z.enum(['none','requested','queued','assigned','cancelled','expired','completed']),assignment_id:z.string().uuid().nullable(),assigned_agent_profile_id:z.string().uuid().nullable(),snoozed_until:z.string().nullable(),transfer_pending:z.boolean(),reason_code:transitionReasonCodeSchema.nullable(),customer_status:customerHandlingStatusSchema}).strict();
+export const takeoverTransitionRequestSchema = z.discriminatedUnion('action',[
+  assignmentAcceptSchema.extend({action:z.literal('accept'),assignment_id:z.string().uuid()}).strict(),
+  assignmentDeclineSchema.extend({action:z.literal('decline'),assignment_id:z.string().uuid()}).strict(),
+  conversationSnoozeSchema.extend({action:z.literal('snooze'),conversation_id:z.string().uuid()}).strict(),
+  conversationResumeSchema.extend({action:z.literal('resume'),conversation_id:z.string().uuid()}).strict(),
+  conversationTransferSchema.extend({action:z.literal('transfer'),conversation_id:z.string().uuid()}).strict(),
+  conversationResolveSchema.extend({action:z.literal('resolve'),conversation_id:z.string().uuid()}).strict(),
+  conversationReopenSchema.extend({action:z.literal('reopen'),conversation_id:z.string().uuid()}).strict(),
+  conversationHandbackSchema.extend({action:z.literal('return_to_ai'),conversation_id:z.string().uuid()}).strict(),
+]);
+export type TakeoverStateResult = z.infer<typeof takeoverStateResultSchema>;
 
 export type RollingSummary = z.infer<typeof rollingSummarySchema>;
 

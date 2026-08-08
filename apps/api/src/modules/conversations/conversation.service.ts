@@ -173,11 +173,18 @@ export class ConversationService {
   }
 
   private static async progress(tenantId: string, conversationId: string, operationId: string, state: string, retention: Date) {
-    await withTenantContext(tenantId, async (sql: any) => {
-      const [row] = await sql`SELECT generation_status,active_operation_id FROM conversations WHERE id=${conversationId} FOR UPDATE`;
+    return withTenantContext(tenantId, async (sql: any) => {
+      const [row] = await sql`SELECT generation_status,active_operation_id,handling_mode FROM conversations WHERE id=${conversationId} FOR UPDATE`;
       if (!row || row.active_operation_id !== operationId) throw new ConversationError('GENERATION_OWNERSHIP_LOST', 409);
+      if(row.handling_mode==='human_takeover'){
+        await sql`UPDATE conversations SET active_operation_id=NULL,active_generation_started_at=NULL,generation_status='completed',updated_at=CURRENT_TIMESTAMP WHERE id=${conversationId}`;
+        await sql`UPDATE messages SET message_status='completed',safe_diagnostics=${sql.json({status:'suppressed',reason:'HUMAN_TAKEOVER_ACTIVE'})} WHERE conversation_id=${conversationId} AND operation_id=${operationId} AND role='customer'`;
+        await addEvent(sql,tenantId,conversationId,'generation_suppressed',null,operationId,row.generation_status,'completed',retention,{reason:'HUMAN_TAKEOVER_ACTIVE',provider_called:false});
+        return false;
+      }
       await sql`UPDATE conversations SET generation_status=${state},updated_at=CURRENT_TIMESTAMP WHERE id=${conversationId}`;
       await addEvent(sql,tenantId,conversationId,`generation_${state}`,null,operationId,row.generation_status,state,retention,{});
+      return true;
     });
   }
 
@@ -188,11 +195,12 @@ export class ConversationService {
     await ConversationCache.assistLock(tenantId, conversationId, input.operation_id);
     let reservation: Awaited<ReturnType<typeof UsageService.reserveOrResume>> | null = null;
     try {
+      const mayGenerate=await this.progress(tenantId,conversationId,input.operation_id,'generating',accepted.retentionExpiresAt);
+      if(!mayGenerate){await ConversationCache.invalidate(tenantId,conversationId);return {duplicate:false,suppressed:true,customer_status:{state:'waiting_for_team',message:'Your message is waiting for the team.',ai_responses_suppressed:true},conversation:await this.get(tenantId,conversationId),...(await this.messages(tenantId,conversationId,{limit:10}))};}
       reservation = await UsageService.reserveOrResume(tenantId,input.operation_id,actor.requestId);
       const context = await ConversationContextService.build(tenantId,conversationId,accepted.sequence);
       const { cache_status: cacheStatus, ...modelContext } = context;
       const tenant = await TenantService.getTenant(tenantId);
-      await this.progress(tenantId,conversationId,input.operation_id,'generating',accepted.retentionExpiresAt);
       const conversation=await this.get(tenantId,conversationId);
       const orchestrated=await AgentOrchestrator.run({tenantId,conversationId,operationId:input.operation_id,message:input.content,locale:conversation.locale,role:actor.role,
         requestId:actor.requestId,brandName:tenant.name,conversationContext:modelContext,retention:accepted.retentionExpiresAt},{generationProvider:options?.provider,prepare:options?.prepare,classifier:options?.classifier});
@@ -222,6 +230,12 @@ export class ConversationService {
       const {turn,references,generation}=orchestrated;const response=turn.grounded;
       const [conversation]=await sql`SELECT * FROM conversations WHERE id=${conversationId} FOR UPDATE`;
       if(!conversation || conversation.active_operation_id!==operationId) throw new ConversationError('GENERATION_OWNERSHIP_LOST',409);
+      if(conversation.handling_mode==='human_takeover'){
+        await sql`UPDATE messages SET message_status='completed',usage_request_ledger_id=${ledgerId},safe_diagnostics=${sql.json({status:'suppressed',reason:'HUMAN_TAKEOVER_STARTED_DURING_GENERATION',provider_called:true})} WHERE id=${customerMessageId}`;
+        await sql`UPDATE conversations SET active_operation_id=NULL,active_generation_started_at=NULL,generation_status='completed',updated_at=CURRENT_TIMESTAMP WHERE id=${conversationId}`;
+        await addEvent(sql,tenantId,conversationId,'generation_suppressed',actor,operationId,conversation.generation_status,'completed',retention,{reason:'HUMAN_TAKEOVER_STARTED_DURING_GENERATION',provider_called:true,provider:generation.provider,model:generation.model});
+        return;
+      }
       const [existing]=await sql`SELECT id FROM messages WHERE conversation_id=${conversationId} AND operation_id=${operationId} AND role='assistant'`;
       if(existing) return;
       const sequence=Number(conversation.next_sequence);
@@ -250,6 +264,9 @@ export class ConversationService {
   static async updateState(tenantId:string,conversationId:string,actor:Actor,input:{lifecycle_status?:string;handling_mode?:string}){
     return withTenantContext(tenantId,async(sql:any)=>{const [row]=await sql`SELECT * FROM conversations WHERE id=${conversationId} AND deletion_requested_at IS NULL FOR UPDATE`;
       if(!row)throw new ConversationError('CONVERSATION_NOT_FOUND',404);if(row.active_operation_id)throw new ConversationError('GENERATION_IN_PROGRESS',409);
+      if(input.handling_mode||input.lifecycle_status!=='archived')throw new ConversationError('USE_TAKEOVER_STATE_MACHINE',409);
+      const [activeAssignment]=await sql`SELECT id FROM conversation_assignments WHERE conversation_id=${conversationId} AND status IN ('offered','accepted')`;
+      if(activeAssignment||['requested','queued','assigned'].includes(row.handoff_status))throw new ConversationError('RESOLVE_HANDOFF_BEFORE_ARCHIVE',409);
       const lifecycle=input.lifecycle_status||row.lifecycle_status;const handling=input.handling_mode||row.handling_mode;
       await sql`UPDATE conversations SET lifecycle_status=${lifecycle},handling_mode=${handling},status=${handling},updated_at=CURRENT_TIMESTAMP WHERE id=${conversationId}`;
       await addEvent(sql,tenantId,conversationId,'conversation_state_changed',actor,null,`${row.lifecycle_status}:${row.handling_mode}`,`${lifecycle}:${handling}`,new Date(row.retention_expires_at),{});

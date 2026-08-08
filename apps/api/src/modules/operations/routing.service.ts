@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { routingStrategySchema, routingResultSchema, withTenantContext, type RoutingResult } from '@ai-saas/shared';
+import { TakeoverStateMachineService } from './takeover-state-machine.service.js';
 
 const PRIORITY = `CASE h.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`;
 const FRESH_SECONDS = 90;
@@ -39,6 +40,7 @@ export class RoutingService {
     const strategy = routingStrategySchema.safeParse(configuredStrategy).success ? configuredStrategy : 'manual';
     if (!request.queue_active || strategy === 'manual') {
       await sql`UPDATE handoff_requests SET status='queued',queued_at=COALESCE(queued_at,CURRENT_TIMESTAMP),next_routing_at=NULL WHERE tenant_id=${tenantId} AND id=${request.id}`;
+      await TakeoverStateMachineService.markQueued(sql,request.conversation_id);
       return this.result(request, strategy === 'manual' ? 'manual' : 'queued', null, null, 0, {}, 'manual_strategy');
     }
     const candidates = await sql`SELECT p.id,p.user_id,p.configured_presence,p.assignment_enabled,p.supported_languages,p.supported_channels,p.skills,p.working_hours,p.timezone,p.max_concurrent_conversations,p.active_conversations,p.heartbeat_at,u.is_active,u.role,CASE WHEN u.is_active THEN 'active' ELSE 'inactive' END AS membership_status,
@@ -68,6 +70,7 @@ export class RoutingService {
     }
     if (!eligible.length) {
       await sql`UPDATE handoff_requests SET status='queued',queued_at=COALESCE(queued_at,CURRENT_TIMESTAMP),next_routing_at=CURRENT_TIMESTAMP+INTERVAL '30 seconds' WHERE tenant_id=${tenantId} AND id=${request.id}`;
+      await TakeoverStateMachineService.markQueued(sql,request.conversation_id);
       return this.result(request, 'queued', null, null, 0, rejected, 'no_eligible_agent');
     }
     let selected: any;
@@ -82,13 +85,14 @@ export class RoutingService {
     await sql`INSERT INTO assignment_operation_keys(tenant_id,operation_id,action_type,entity_id,retention_expires_at) VALUES (${tenantId},${operationId},'assignment_offer',${assignmentId},${request.retention_expires_at})`;
     const [offer] = await sql`INSERT INTO conversation_assignments(id,tenant_id,conversation_id,handoff_request_id,queue_id,agent_profile_id,status,operation_id,lease_expires_at,retention_expires_at,routing_strategy,routing_metadata,reservation_units) VALUES (${assignmentId},${tenantId},${request.conversation_id},${request.id},${request.queue_id},${selected.id},'offered',${operationId},CURRENT_TIMESTAMP+make_interval(secs=>${leaseSeconds}),${request.retention_expires_at},${strategy},${sql.json({preferred_skill_matches:selected.preferred,attempt:Number(request.reassignment_attempt||0)})},1) RETURNING *`;
     await sql`UPDATE handoff_requests SET status='assigned',assigned_at=CURRENT_TIMESTAMP,last_offered_agent_profile_id=${selected.id},next_routing_at=NULL WHERE tenant_id=${tenantId} AND id=${request.id}`;
+    await TakeoverStateMachineService.markOffered(sql,request.conversation_id);
     await sql`INSERT INTO conversation_operational_events(tenant_id,conversation_id,operation_id,event_type,safe_metadata,retention_expires_at) VALUES (${tenantId},${request.conversation_id},${operationId},'assignment_offered',${sql.json({queue_id:request.queue_id,agent_profile_id:selected.id,strategy,attempt:Number(request.reassignment_attempt||0)})},${request.retention_expires_at})`;
     return this.result(request, 'offered', offer.id, selected.id, eligible.length, rejected, `${strategy}_selected`);
   }
 
   static async expireOffers(tenantId: string, batchSize = MAX_BATCH) { return withTenantContext(tenantId, async (sql: any) => {
     const rows = await sql`SELECT a.*,h.reassignment_attempt,h.retention_expires_at AS request_retention FROM conversation_assignments a JOIN handoff_requests h ON h.tenant_id=a.tenant_id AND h.id=a.handoff_request_id WHERE a.tenant_id=${tenantId} AND a.status='offered' AND a.lease_expires_at<=CURRENT_TIMESTAMP ORDER BY a.lease_expires_at,a.id LIMIT ${Math.min(Math.max(batchSize,1),MAX_BATCH)} FOR UPDATE OF a SKIP LOCKED`;
-    for (const row of rows) { await sql`UPDATE conversation_assignments SET status='expired',expired_at=CURRENT_TIMESTAMP,release_reason='acceptance_timeout' WHERE tenant_id=${tenantId} AND id=${row.id}`; await sql`UPDATE agent_operational_profiles SET active_conversations=GREATEST(0,active_conversations-1),updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${tenantId} AND id=${row.agent_profile_id}`; await sql`UPDATE handoff_requests SET status='queued',queued_at=CURRENT_TIMESTAMP,reassignment_attempt=LEAST(20,reassignment_attempt+1),next_routing_at=CURRENT_TIMESTAMP+make_interval(secs=>LEAST(300,POWER(2,LEAST(8,reassignment_attempt)))) ,last_offered_agent_profile_id=${row.agent_profile_id} WHERE tenant_id=${tenantId} AND id=${row.handoff_request_id} AND status='assigned'`; await sql`INSERT INTO conversation_operational_events(tenant_id,conversation_id,event_type,safe_metadata,retention_expires_at) VALUES (${tenantId},${row.conversation_id},'assignment_offer_expired',${sql.json({assignment_id:row.id,reason_code:'ACCEPTANCE_TIMEOUT'})},${row.request_retention})`; }
+    for (const row of rows) { await sql`UPDATE conversation_assignments SET status='expired',expired_at=CURRENT_TIMESTAMP,release_reason='acceptance_timeout',reservation_units=0 WHERE tenant_id=${tenantId} AND id=${row.id}`; if(Number(row.reservation_units)===1)await sql`UPDATE agent_operational_profiles SET active_conversations=GREATEST(0,active_conversations-1),updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${tenantId} AND id=${row.agent_profile_id}`; await sql`UPDATE handoff_requests SET status='queued',queued_at=CURRENT_TIMESTAMP,reassignment_attempt=LEAST(20,reassignment_attempt+1),next_routing_at=CURRENT_TIMESTAMP+make_interval(secs=>LEAST(300,POWER(2,LEAST(8,reassignment_attempt)))) ,last_offered_agent_profile_id=${row.agent_profile_id} WHERE tenant_id=${tenantId} AND id=${row.handoff_request_id} AND status='assigned'`; await TakeoverStateMachineService.markQueued(sql,row.conversation_id); await sql`INSERT INTO conversation_operational_events(tenant_id,conversation_id,event_type,safe_metadata,retention_expires_at) VALUES (${tenantId},${row.conversation_id},'assignment_offer_expired',${sql.json({assignment_id:row.id,reason_code:'ACCEPTANCE_TIMEOUT'})},${row.request_retention})`; }
     return rows.length;
   }); }
 

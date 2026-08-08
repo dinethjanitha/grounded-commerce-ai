@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
 > Last repository audit: 2026-08-07
-> Current delivery point: Modules 1-4.7 and live-agent persistence slices 5.1-5.2 are complete; Module 5.3 handoff policy is next.
+> Current delivery point: Modules 1-4.7 and Module 5.1-5.5 are complete; Module 5.6 human-agent inbox is next. Module 5 overall remains incomplete.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File
@@ -237,6 +237,12 @@ Current migration sequence:
 0028_agent_operational_profiles.sql
 0029_queue_assignment_persistence.sql
 0030_assignment_operation_idempotency.sql
+0031_handoff_policy_and_trigger_state.sql
+0032_automatic_routing_engine.sql
+0033_routing_worker_claim.sql
+0034_handoff_takeover_state_machine.sql
+0035_handoff_takeover_application_acl.sql
+0036_assignment_transition_application_acl.sql
 ```
 
 Rules for every schema change:
@@ -695,29 +701,41 @@ The worker's cross-tenant claim primitive is the separate immutable migration `0
 
 Module 5.4 is complete while Module 5 remains incomplete. Immutable migration `0032_automatic_routing_engine.sql` adds `routing_queue_cursors` with forced RLS, assignment `routing_strategy`/bounded metadata/reservation units, handoff reassignment attempt/backoff state, and routing indexes. `RoutingService` is provider-neutral and runs inside `withTenantContext`; pending requests are locked with `FOR UPDATE SKIP LOCKED`, ordered urgent/high/normal/low then deadline, enqueue time, and stable ID. Eligibility requires active tenant user/profile, agent role and assignment opt-in, active queue membership, compatible channel and locale, required skills, available presence, fresh PostgreSQL heartbeat (Redis remains acceleration only), configured timezone working hours, and capacity. Least-loaded compares active workload/capacity ratios with preferred-skill and ID tie-breaks. Round-robin persists a tenant/queue cursor across restarts and Redis loss. Offers are idempotent, reserve one workload unit, create bounded safe operational metadata and acceptance leases, and never switch `conversations.handling_mode` to `human_takeover`; expired offers decrement reservations, append an immutable event, requeue with capped exponential backoff, and remember the previous agent. `RoutingWorker` uses `ROUTING_WORKER_ENABLED`, `ROUTING_POLL_SECONDS`, and `ROUTING_BATCH_SIZE`, catches cycle errors, and has graceful stop behavior. Authenticated owner/admin routing diagnostics and one-shot routes are exposed under `/api/v1/tenant`; the existing `(console)/dashboard/queues` workspace shows eligible, queued, offer, and strategy counts. Verification: `npm.cmd run module5.4:verify --workspace=apps/api`, shared/API/dashboard typechecks, and `git diff --check` passed. Full `verify:module5.4` also runs cumulative 5.1-5.3 and local database/dashboard gates when dependencies are available. No new secret was introduced.
 
-Exact Module 5.5 handoff: implement the complete `bot_active -> handoff_requested -> queued -> assigned -> human_takeover -> resolved` state machine, agent accept/decline and human messaging suppression, transfer/snooze/reopen, and explicit human-to-AI handback with bounded encrypted memory. Do not expand this slice into an inbox, WebSockets, widget, WhatsApp, or Flow Builder.
+## 25. Module 5.5 Handoff and Takeover State Machine
 
-## 25. Copy-Ready Prompt for a New Development Chat
+Module 5.5 is complete while Module 5 remains incomplete. `TakeoverStateMachineService` owns the authoritative transactional takeover projection and authenticated transitions. Strict shared contracts cover takeover state, safe reason codes, accept/decline, snooze/resume, transfer, resolve/reopen, handback, and customer-safe status. Operation UUIDs are required and persist immutable fingerprints plus original results. Acceptance preserves the routing reservation and is limited to the offered profile's active tenant user; decline/expiry requeue with one release; atomic transfer records intent before replacing the accepted assignment; resolve releases work; reopen never restores history; handback releases the owner, adds an encrypted bounded non-authoritative summary and customer-visible system event, and returns to `bot_active`.
+
+Migration `0034_handoff_takeover_state_machine.sql` adds state/version fields, forced-RLS transition replay, transfer intent, and encrypted handback memory. Live testing found the application ACL did not include new state tables and that Module 5.2 had denied assignment updates despite requiring status transitions. Immutable follow-ups `0035_handoff_takeover_application_acl.sql` and `0036_assignment_transition_application_acl.sql`, plus bootstrap ACL reconciliation, correct this while deletes remain denied and the `0030` terminal-history trigger remains active. No applied migration was modified and no new environment variable was added.
+
+AI suppression persists customer messages but bypasses context retrieval, RAG, orchestration, provider calls, and quota reservation when takeover is already active. Finalization revalidates handling mode and suppresses late output while preserving actual provider metering. Handback context is encrypted with `CONVERSATION_ENCRYPTION_KEY`, bounded within the existing memory budget, excluded from internal notes, removed by conversation purge, and never replaces fresh published-knowledge retrieval. The existing `(console)/dashboard/playground` displays safe handling state and remains writable during takeover. No duplicate dashboard route/layout, inbox, human reply delivery, WebSocket, or forced supervisor workflow was created.
+
+Focused static and live acceptance is `npm.cmd run module5.5:verify --workspace=apps/api`; cumulative verification is `npm.cmd run verify:module5.5`. Module 5.6 is the next slice.
+
+## 26. Exact Module 5.6 Human-Agent Inbox Handoff Prompt
 
 ```text
 You are continuing development of the repository at D:\01 TrpleWLabs\chatbot.
 
 First read brain.md completely. Then inspect the current code, TASKS.md, and DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md. Treat current code and immutable migrations as the source of truth. Preserve all unrelated dirty-worktree changes and never expose any .env values or secrets.
 
-Current state: Modules 1-4.7 are complete. Module 4.7 adds a controlled provider-neutral orchestrator, strict assistant turn contracts, tenant assistant profiles, sales state, typed tools, append-only decisions/conversion events, zero-provider social turns, clarification without forced takeover, and honest handoff requests. `npm.cmd run module4:agent-live` passed on 2026-08-08 with configured OpenRouter.
+Current state: Modules 1-4.7 and Modules 5.1-5.5 are complete. Module 5 remains incomplete. Module 5.5 added the authoritative `TakeoverStateMachineService`, immutable migrations `0034_handoff_takeover_state_machine.sql`, `0035_handoff_takeover_application_acl.sql`, and `0036_assignment_transition_application_acl.sql`, strict transition contracts, assignment accept/decline, snooze/resume, atomic transfer, resolve/reopen, explicit return to AI, encrypted bounded handback memory, AI suppression races, customer-safe playground status, and `npm.cmd run verify:module5.5`.
 
-Implement Module 5: Embeddable Web Sales Widget, following TASKS.md and DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md. Reuse the Module 4.7 `AssistantTurnResult` and Module 4.6 `web` channel contract while designing public tenant discovery and opaque, rotated, HttpOnly anonymous customer sessions. Keep PostgreSQL authoritative, Redis rebuildable, Qdrant knowledge-only, and providers stateless.
+Implement Module 5.6 only: Human-Agent Inbox and Conversation Workspace. Build on the existing dashboard architecture under `apps/dashboard/src/app/(console)/dashboard/`; do not create a second dashboard route, layout, shell, or files under `apps/dashboard/src/app/dashboard/` or directly under `apps/dashboard/src/app/(console)/`. Inspect and extend existing queue/team/playground components before creating new components.
 
-Do not modify applied migration `0025_conversation_core.sql`. Keep `CONVERSATION_ENCRYPTION_KEY` backend-only and preserve the production requirement for KMS-backed per-tenant envelope encryption. Never expose secret values, raw evidence, prompts, vectors, or provider bodies.
+Deliver an authenticated, tenant-isolated inbox with assigned-to-me, unassigned/offered, waiting, active, snoozed, resolved, and archived views. Add bounded server-side pagination and filters for assignee, queue, priority, channel, language, tag, intent, handoff reason, wait time, and lifecycle/takeover state. The conversation workspace must show ordered customer/assistant/system history, safe AI handback summary, citations and product cards, collected customer details already authorized for the role, queue/priority/deadline, assignment history, internal notes, tags, and safe diagnostics. Reuse strict shared Zod contracts, React Query, existing Axios/BFF helpers, PageHeader, AppShell/DashboardLayout, compact tables, badges, modals, toasts, and Lucide icons.
 
-Verify Shadow DOM isolation, public session/token security, tenant routing, conversation continuity, XSS-safe rendering, mobile layout, product cards/citations/fallbacks, rate limiting, origin controls, and regressions through `verify:module4.6`.
+Preserve the Module 5.5 state machine as the only mutation boundary. Inbox controllers and UI must call its accept, decline, snooze/resume, transfer, resolve/reopen, and return-to-AI APIs; they must never update `handling_mode`, handoff state, assignment status, workload, transfer intent, or takeover state directly. Tenant authority comes only from authentication. Assigned agents may read their owned conversation; unrelated agents are denied; viewers are read-only and receive only permitted safe data; owners/admins may read operational state but may not impersonate agents or perform Module 5.8 forced actions; platform support has no tenant transcript access. Session revocation and deactivated memberships must block immediately.
 
-Do not implement the public widget (Module 5), WhatsApp identity/onboarding (Module 6), live-agent WebSockets/assignment/human replies (Module 7), Mem0/Zep/provider-managed memory, semantic cross-conversation personalization, follow-up automation, Stripe, invoices, or customer billing in this slice. Preserve existing behavior and regressions for Modules 3 and 4.
+PostgreSQL remains authoritative; Redis is rebuildable cache/coordination only. Use the existing conversation encryption boundary and retention/purge behavior. Never expose ciphertext, internal decline/transfer reasons, prompts, raw evidence, vectors, provider bodies, secrets, hidden reasoning, or cross-tenant existence. Add a new immutable migration only if a proven query/index/authorization requirement cannot be satisfied by current migrations; never edit migrations `0025` or `0028`-`0036`.
 
-When finished, update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md so the next chat knows exactly what changed, which commands passed, any required environment variables, known risks, and the next task. Never modify an applied migration and never run npm audit fix --force.
+This slice may add the inbox and read workspace plus minimal controls backed by Module 5.5, but it must not add a general human reply composer/delivery, WebSockets, Redis pub/sub, typing indicators, presence redesign, supervisor forced takeover/handback, SLA analytics, widget, WhatsApp, Flow Builder, lead CRM, or autonomous agent framework. Human reply delivery and realtime coordination remain later slices.
+
+Create `npm.cmd run verify:module5.6` including Modules 5.1-5.5 regressions. Test tenant concealment, unrelated-agent denial, assigned-agent access, viewer redaction/read-only behavior, owner/admin non-impersonation, revoked/deactivated access, pagination/filter correctness, stable ordering, assignment/history integrity, encrypted note boundaries, XSS-safe transcript rendering, citations/cards, loading/error/empty/responsive states, no duplicate dashboard layout, and every visible mutation using the Module 5.5 operation-ID contract. Run environment, migration, RLS/auth-RLS, shared/API/dashboard typechecks and builds, dashboard lint/tests/production build, `verify:module5.1` through `verify:module5.6`, and `git diff --check`. Report skipped live checks honestly.
+
+When finished, update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md. Mark only Module 5.6 complete and keep Module 5 overall incomplete. Document every migration/environment variable, report all changed files and verification results, confirm no applied migration changed and no duplicate dashboard route/layout was created, and provide the exact next-slice prompt. Never run `npm audit fix --force`.
 ```
 
-## 26. Handoff Checklist
+## 27. Handoff Checklist
 
 Before ending any future development slice, answer these in the handoff and update this file:
 

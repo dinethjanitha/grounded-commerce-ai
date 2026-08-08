@@ -6,6 +6,7 @@ import { decryptConversationValue, encryptConversationValue } from './conversati
 export type BoundedConversationContext = {
   summary_version: 'conversation-summary-v1' | null;
   summary: string | null;
+  handback_memory: string | null;
   recent_turns: Array<{ role: 'customer' | 'assistant'; content: string }>;
   token_estimate: number;
   authority: 'customer_context_only';
@@ -37,7 +38,10 @@ export class ConversationContextService {
       const summaryRow = summaries[0];
       const rawSummary = summaryRow ? decryptConversationValue(summaryRow.summary_ciphertext, Number(summaryRow.encryption_version)) : null;
       const summary = rawSummary ? rawSummary.slice(0, Math.min(6_000, env.CONVERSATION_CONTEXT_MAX_TOKENS * 4)) : null;
-      const summaryCost = summary ? tokens(summary) : 0;
+      const [conversation]=await sql`SELECT handback_memory_ciphertext,handback_memory_encryption_version FROM conversations WHERE id=${conversationId}`;
+      const handbackRaw=conversation?.handback_memory_ciphertext?decryptConversationValue(conversation.handback_memory_ciphertext,Number(conversation.handback_memory_encryption_version)):null;
+      const handbackMemory=handbackRaw?handbackRaw.slice(0,1200):null;
+      const summaryCost = (summary ? tokens(summary) : 0)+(handbackMemory?tokens(handbackMemory):0);
       const rows = await sql`
         SELECT role, content, encryption_version FROM messages
         WHERE conversation_id=${conversationId} AND sequence_number < ${beforeSequence}
@@ -46,7 +50,7 @@ export class ConversationContextService {
         ORDER BY sequence_number DESC LIMIT ${env.CONVERSATION_RECENT_TURNS}
       `;
       const { selected, used } = boundedTurns(rows, Math.max(0, env.CONVERSATION_CONTEXT_MAX_TOKENS - summaryCost));
-      return { summary_version: summary ? 'conversation-summary-v1' as const : null, summary,
+      return { summary_version: summary ? 'conversation-summary-v1' as const : null, summary,handback_memory:handbackMemory,
         recent_turns: selected, token_estimate: summaryCost + used, authority: 'customer_context_only' as const };
     });
     await ConversationCache.set(tenantId, conversationId, { beforeSequence, context });

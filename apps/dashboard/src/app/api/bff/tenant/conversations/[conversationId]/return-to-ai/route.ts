@@ -1,0 +1,2 @@
+import { authorizedBackendRequest } from '@/lib/api/authorized-backend';import { errorResponse,forwardedRequestHeaders } from '@/lib/api/backend-client';
+export async function POST(request:Request,{params}:{params:Promise<{conversationId:string}>}){try{const{conversationId}=await params;return Response.json(await authorizedBackendRequest(`/api/v1/tenant/conversations/${encodeURIComponent(conversationId)}/return-to-ai`,{method:'POST',body:JSON.stringify(await request.json()),headers:forwardedRequestHeaders(request)}));}catch(e){return errorResponse(e);}}
