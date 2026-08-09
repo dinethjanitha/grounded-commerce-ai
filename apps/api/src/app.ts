@@ -9,6 +9,8 @@ import { platformRouter } from './modules/platform/platform.controller.js';
 import { accountRouter } from './modules/account/account.controller.js';
 import { conversationRouter } from './modules/conversations/conversation.controller.js';
 import { operationsRouter } from './modules/operations/operations.controller.js';
+import { RealtimeHub } from './modules/realtime/realtime.hub.js';
+import { RealtimeOutboxWorker } from './modules/realtime/realtime-outbox.worker.js';
 
 const allowedOrigins = new Set(
   env.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean)
@@ -53,6 +55,8 @@ app.get('/health', (_req: Request, res: Response) => {
       intent_stage: env.GENERATION_PROVIDER === 'openrouter' && env.OPENROUTER_API_KEY ? 'provider_ready' : 'safe_default_ready',
       generation_stage: env.GENERATION_PROVIDER === 'openrouter' && env.OPENROUTER_API_KEY ? 'provider_ready' : 'deterministic_ready',
       routing_worker: env.ROUTING_WORKER_ENABLED ? 'enabled' : 'disabled',
+      realtime: RealtimeHub.health(),
+      realtime_outbox: RealtimeOutboxWorker.health(),
     },
     timestamp: new Date().toISOString(),
   });

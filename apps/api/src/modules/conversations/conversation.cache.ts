@@ -4,7 +4,7 @@ import { decryptConversationValue, encryptConversationValue } from './conversati
 
 let client: Redis | null = null;
 function redis() {
-  if (!client) client = new Redis(env.REDIS_URL, { lazyConnect: true, maxRetriesPerRequest: 1, enableOfflineQueue: false });
+  if (!client) { client = new Redis(env.REDIS_URL, { lazyConnect: true, maxRetriesPerRequest: 1, enableOfflineQueue: false }); client.on('error',()=>{ /* Rebuildable cache remains degraded until Redis recovers. */ }); }
   return client;
 }
 function key(tenantId: string, conversationId: string) { return `conversation:v1:${tenantId}:${conversationId}:context`; }

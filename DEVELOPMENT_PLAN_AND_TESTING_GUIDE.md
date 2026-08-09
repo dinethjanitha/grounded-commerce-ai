@@ -419,7 +419,7 @@ The Module 4.7 slice originally deferred live employee operations. Modules 5.1-5
 
 ## 📌 Module 5: Human Agent Conversation Operations, Routing & Takeover
 
-**Status: IN PROGRESS** - Modules 5.1-5.8 are complete. Module 5.9 is the next implementation slice. Module 5 must remain incomplete until the full security and end-to-end acceptance gates in 5.11-5.12 pass.
+**Status: IN PROGRESS** - Modules 5.1-5.9 are complete. Module 5.10 is the next implementation slice. Module 5 must remain incomplete until the full security and end-to-end acceptance gates in 5.11-5.12 pass.
 
 ### Module 5.1: Agent Presence, Profiles, Capacity & Heartbeat
 Status: COMPLETE (2026-08-08). Migration `0028_agent_operational_profiles.sql` adds a forced-RLS tenant profile separate from membership roles. Authenticated API and same-origin BFF routes support self presence/heartbeat, owner/admin profile management, searchable reads, bounded capacity, workload safety, and effective availability summaries. Redis stores only expiring tenant+agent heartbeat keys; PostgreSQL remains authoritative and stale/inactive agents are excluded. Verify with `npm.cmd run verify:module5.1`. Queues and assignments remain deferred to Module 5.2.
@@ -504,11 +504,16 @@ Implementation note: immutable migration `0037_human_agent_inbox_indexes.sql` ad
 
 ### Module 5.9: Realtime Coordination and Notifications
 
-**Status: PLANNED.**
+**Status: COMPLETE (2026-08-09).**
 
-- [ ] Add tenant-scoped WebSocket events and Redis fan-out for messages, queue changes, offers, assignments, presence, typing, takeover, transfer, and handback.
-- [ ] Reconstruct authoritative state from PostgreSQL after reconnect or Redis loss.
-- [ ] Add dashboard notification delivery before external-channel notification expansion.
+- [x] The existing Express HTTP server owns maintained WebSocket upgrades and graceful shutdown. An authenticated BFF issues 30-second opaque single-use tickets without exposing JWTs; PostgreSQL consumption revalidates refresh session, user/tenant state, role, and authorization versions.
+- [x] Forced-RLS transactional outbox migrations 0043 through 0046 publish bounded realtime-v1 metadata only after commit, with leases, attempts, retry scheduling, stale recovery, terminal failure, deduplication, retention, tenant deletion, normalized names, exact grants, and sanitized backlog health.
+- [x] Redis pub/sub uses internal HMAC tenant channels only for fan-out. PostgreSQL remains authoritative; duplicates, gaps, reorder, Redis loss, and reconnects trigger authoritative refetch rather than partial pagination mutation.
+- [x] Event and subscription delivery rechecks Inbox authorization. Owners/admins receive tenant operations, assigned/offered agents receive owned work, eligible agents receive only unassigned queue metadata, unrelated agents are denied, viewers remain redacted/read-only, and platform credentials are denied.
+- [x] The inherited inbox shows connected/reconnecting/degraded health, precise list/detail/message/agent/notification invalidation, safe toasts, cursor-gap recovery, and bounded polling. The existing bell provides accessible read/dismiss notifications with authorization-checked links.
+- [x] Limits cover four sockets per user, 200 per tenant, 25 subscriptions, 4 KiB payloads, 30 client events/minute, 90-second idle/session heartbeat, and 256 KiB slow-consumer buffering.
+- [x] Typing is deferred because no authenticated customer browser socket/session surface exists; an agent-only indicator would be a misleading one-sided contract.
+- [x] Cumulative verify:module5.9 passed in 446.2 seconds with Modules 5.1-5.8, environment/migration/RLS/auth-RLS, shared/API/dashboard checks, 72 dashboard tests, lint, production build, live rollback/commit/outbox/ticket replay/revocation/notification/two-subscriber fan-out, and diff checks. A controlled Redis stop preserved PostgreSQL workflows; restart and fan-out recovery passed.
 
 ### Module 5.10: SLA and Operational Analytics
 

@@ -1,0 +1,2 @@
+import { authorizedBackendRequest } from '@/lib/api/authorized-backend';
+export async function GET(request:Request){try{const url=new URL(request.url);return Response.json(await authorizedBackendRequest(`/api/v1/tenant/notifications?limit=${encodeURIComponent(url.searchParams.get('limit')||'20')}`));}catch(error){const status=(error as {status?:unknown})?.status;return Response.json({error:(error as Error).message||'Notifications are unavailable.'},{status:typeof status==='number'?status:503});}}

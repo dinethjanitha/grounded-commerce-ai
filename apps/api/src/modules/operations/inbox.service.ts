@@ -17,6 +17,13 @@ export class InboxService{
     if(!row)hidden();const ownPlayground=row.created_by_user_id===actor.userId;
     const full=ctx.privileged||row.direct_access||ownPlayground;if(transcript&&(!full||ctx.viewer))hidden();if(!full&&!ctx.viewer&&!row.queue_eligible)hidden();return{full,metadataOnly:!full,viewer:ctx.viewer,profileId:ctx.profileId,queueEligible:Boolean(row.queue_eligible)};});}
 
+  static async authorizeRealtime(tenantId:string,conversationId:string,actor:Actor){return withTenantContext(tenantId,async(sql:any)=>{const ctx=await this.context(sql,tenantId,actor);const [row]=await sql`SELECT c.id,
+    EXISTS(SELECT 1 FROM conversation_assignments a WHERE a.tenant_id=c.tenant_id AND a.conversation_id=c.id AND a.agent_profile_id=${ctx.profileId} AND (a.status='accepted' OR (a.status='offered' AND a.lease_expires_at>CURRENT_TIMESTAMP))) direct_access,
+    EXISTS(SELECT 1 FROM conversation_assignments a WHERE a.tenant_id=c.tenant_id AND a.conversation_id=c.id AND (a.status='accepted' OR (a.status='offered' AND a.lease_expires_at>CURRENT_TIMESTAMP))) assigned,
+    EXISTS(SELECT 1 FROM queue_agent_eligibility e WHERE e.tenant_id=c.tenant_id AND e.queue_id=c.queue_id AND e.agent_profile_id=${ctx.profileId} AND e.is_active) queue_eligible
+    FROM conversations c WHERE c.tenant_id=${tenantId} AND c.id=${conversationId} AND c.deletion_requested_at IS NULL`;
+    if(!row)hidden();if(ctx.privileged)return{scope:'full' as const};if(ctx.viewer)return{scope:'viewer' as const};if(row.direct_access)return{scope:'full' as const};if(row.queue_eligible&&!row.assigned)return{scope:'queue_redacted' as const};hidden();});}
+
   static async list(tenantId:string,actor:Actor,input:InboxFilters){const cursor=decode(input.cursor);return withTenantContext(tenantId,async(sql:any)=>{const ctx=await this.context(sql,tenantId,actor);const profileId=ctx.profileId;
     const view= input.view;
     const rows=await sql`WITH inbox AS (

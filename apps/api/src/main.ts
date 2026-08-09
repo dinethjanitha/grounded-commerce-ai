@@ -1,17 +1,26 @@
 import { assertDatabaseRoleIsRlsSafe } from '@ai-saas/shared';
+import { createServer } from 'node:http';
 import { app } from './app.js';
 import { env } from './config/env.js';
 import { EmailDeliveryWorker } from './modules/account/email-delivery.worker.js';
 import { ConversationPurgeWorker } from './modules/conversations/conversation-purge.worker.js';
 import { RoutingWorker } from './modules/operations/routing.worker.js';
+import { RealtimeHub } from './modules/realtime/realtime.hub.js';
+import { RealtimeOutboxWorker } from './modules/realtime/realtime-outbox.worker.js';
+import { ConversationCache } from './modules/conversations/conversation.cache.js';
+import { closeDbClient } from '@ai-saas/shared';
 
 async function startServer(): Promise<void> {
   await assertDatabaseRoleIsRlsSafe();
   EmailDeliveryWorker.start();
   ConversationPurgeWorker.start();
   RoutingWorker.start();
-
-  app.listen(env.PORT, () => {
+  const server=createServer(app);
+  RealtimeHub.start(server);
+  RealtimeOutboxWorker.start();
+  const shutdown=async()=>{EmailDeliveryWorker.stop();ConversationPurgeWorker.stop();RoutingWorker.stop();RealtimeOutboxWorker.stop();await RealtimeHub.close();await ConversationCache.close();server.close(async()=>{await closeDbClient();process.exit(0);});setTimeout(()=>process.exit(1),10_000).unref();};
+  process.once('SIGTERM',()=>void shutdown());process.once('SIGINT',()=>void shutdown());
+  server.listen(env.PORT, () => {
     console.log(`🚀 Node.js Backend API running on port ${env.PORT} [${env.NODE_ENV}]`);
     console.log(`🔗 Health Check: ${env.API_PUBLIC_URL}/health`);
   });

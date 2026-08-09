@@ -1,0 +1,3 @@
+import { authorizedBackendRequest } from '@/lib/api/authorized-backend';
+import { getRefreshSessionJti } from '@/lib/auth/cookies';
+export async function POST(){const sessionJti=await getRefreshSessionJti();if(!sessionJti)return Response.json({error:'Your session has expired.'},{status:401});try{return Response.json(await authorizedBackendRequest('/api/v1/tenant/realtime/tickets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_jti:sessionJti})}),{status:201});}catch(error){const status=(error as {status?:unknown})?.status;return Response.json({error:(error as Error).message||'Realtime is unavailable.'},{status:typeof status==='number'?status:503});}}

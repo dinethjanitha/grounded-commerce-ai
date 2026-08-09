@@ -8,11 +8,15 @@ import { TakeoverStateMachineService } from './takeover-state-machine.service.js
 import { InboxService } from './inbox.service.js';
 import { HumanMessageService } from './human-message.service.js';
 import { SupervisorConversationService } from './supervisor.service.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
 export const operationsRouter=Router();operationsRouter.use(authenticateJwt);
 const actor=(req:AuthenticatedRequest)=>({userId:req.user!.userId,role:req.user!.role,requestId:String(req.header('X-Request-ID')||'')});
 operationsRouter.get('/conversation-queues/:queueId/routing-diagnostics',requireRoles('owner','admin','viewer'),async(req:AuthenticatedRequest,res:Response)=>{try{res.json(await RoutingService.diagnostics(req.tenantId!,req.params.queueId));}catch(e){fail(res,e);}});
 operationsRouter.post('/routing/run-once',requireRoles('owner','admin'),async(req:AuthenticatedRequest,res:Response)=>{try{res.json({results:await RoutingService.routePending(req.tenantId!,25)});}catch(e){fail(res,e);}});
 const fail=(res:Response,e:unknown)=>res.status((e as any)?.statusCode||((e as any)?.name==='ZodError'?400:400)).json({error:(e as any)?.name==='ZodError'?'Validation Error':(e as Error).message});
+operationsRouter.post('/realtime/tickets',async(req:AuthenticatedRequest,res:Response)=>{try{const sessionJti=conversationIdSchema.parse(req.body?.session_jti);res.status(201).json(await RealtimeService.issueTicket(req.user!,sessionJti));}catch(e){fail(res,e);}});
+operationsRouter.get('/notifications',async(req:AuthenticatedRequest,res:Response)=>{try{res.json(await RealtimeService.notifications(req.tenantId!,req.user!.userId,req.user!.role,Number(req.query.limit)||20));}catch(e){fail(res,e);}});
+operationsRouter.patch('/notifications/:notificationId',async(req:AuthenticatedRequest,res:Response)=>{try{const id=conversationIdSchema.parse(req.params.notificationId);const action=req.body?.action;if(action!=='read'&&action!=='dismiss')throw Object.assign(new Error('INVALID_NOTIFICATION_ACTION'),{statusCode:400});res.json(await RealtimeService.updateNotification(req.tenantId!,req.user!.userId,id,action));}catch(e){fail(res,e);}});
 operationsRouter.get('/inbox/conversations',async(req:AuthenticatedRequest,res:Response)=>{try{res.json(await InboxService.list(req.tenantId!,actor(req),inboxFiltersSchema.parse(req.query)));}catch(e){fail(res,e);}});
 operationsRouter.get('/inbox/conversations/:conversationId',async(req:AuthenticatedRequest,res:Response)=>{try{res.json(await InboxService.workspace(req.tenantId!,conversationIdSchema.parse(req.params.conversationId),actor(req)));}catch(e){fail(res,e);}});
 operationsRouter.post('/conversations/:conversationId/claim',requireRoles('agent'),async(req:AuthenticatedRequest,res:Response)=>{try{res.json(await TakeoverStateMachineService.claim(req.tenantId!,conversationIdSchema.parse(req.params.conversationId),actor(req),claimRequestSchema.parse(req.body)));}catch(e){fail(res,e);}});

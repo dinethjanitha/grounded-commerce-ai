@@ -1,6 +1,6 @@
 'use client';
 
-import { Bell, ChevronDown, CircleHelp, LogOut, Menu, Search, Settings, X } from 'lucide-react';
+import { ChevronDown, CircleHelp, LogOut, Menu, Search, Settings, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { tenantNavigation, type NavigationGroup } from '@/config/navigation';
 import { logout } from '@/lib/auth/client';
 import { cn } from '@/lib/utils';
+import { NotificationMenu } from './notification-menu';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -144,7 +145,7 @@ export function AppShell({ children, navigation = tenantNavigation, tenantName =
           <div className="ml-auto flex items-center gap-1.5">
             <Badge variant="success" className="hidden border border-success/20 bg-success-soft px-2 sm:inline-flex"><span className="size-1.5 rounded-full bg-success" /> All systems operational</Badge>
             <ThemeToggle />
-            <Button variant="ghost" size="icon" className="relative border border-transparent hover:border-border" aria-label="Notifications"><Bell className="size-4.5" aria-hidden="true" /><span className="absolute right-2 top-2 size-1.5 rounded-full bg-danger ring-2 ring-background" aria-hidden="true" /></Button>
+            <NotificationMenu />
             <button type="button" className="ml-1 flex items-center gap-2 rounded-md border border-border bg-surface p-1.5 text-left transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <span className="grid size-7 place-items-center rounded-full bg-primary-soft text-[0.625rem] font-bold text-primary">AM</span>
               <span className="hidden min-w-0 xl:block"><span className="block max-w-28 truncate text-[0.6875rem] font-semibold">{user.name}</span><span className="block max-w-28 truncate text-[0.625rem] text-muted-foreground">{user.email}</span></span>

@@ -17,4 +17,5 @@ export class ConversationPurgeWorker {
     this.timer = setInterval(run, env.CONVERSATION_PURGE_POLL_SECONDS * 1000);
     this.timer.unref();
   }
+  static stop(){if(this.timer)clearInterval(this.timer);this.timer=null;}
 }

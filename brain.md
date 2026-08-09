@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
 > Last repository audit: 2026-08-09
-> Current delivery point: Modules 1-4.7 and Module 5.1-5.8 are complete; Module 5.9 realtime coordination is next. Module 5 overall remains incomplete.
+> Current delivery point: Modules 1-4.7 and Module 5.1-5.9 are complete; Module 5.10 SLA analytics is next. Module 5 overall remains incomplete.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File
@@ -79,9 +79,9 @@ Product principles:
 
 ### In Progress / Not Started
 
-- **Module 5** — embeddable web widget.
-- **Module 6** — Meta WhatsApp Cloud API.
-- **Module 7** — live-agent assignment, human takeover messaging, lead capture, and agent workspace.
+- **Module 5** — human-agent operations are complete through realtime coordination and notifications; SLA analytics, lifecycle hardening, and final acceptance remain.
+- **Module 6** — embeddable web widget.
+- **Module 7** — Meta WhatsApp Cloud API.
 - **Module 8** — foundation, current feature screens, and Module 4.5 usage/provider-cost views exist; leads/history, widget customization, and real profit reporting remain.
 
 Do not interpret the early dashboard work as completion of all Module 8 product features.
@@ -249,6 +249,10 @@ Current migration sequence:
 0040_human_reply_delivery.sql
 0041_supervisor_conversation_controls.sql
 0042_human_controls_application_acl.sql
+0043_realtime_coordination_notifications.sql
+0044_realtime_notification_target_guard.sql
+0045_realtime_operational_event_normalization.sql
+0046_realtime_outbox_health.sql
 ```
 
 Rules for every schema change:
@@ -404,7 +408,7 @@ Security/reliability constraints:
 - Retention is configurable and enforced with explicit expiration timestamps, user-visible archive/reset/delete controls, and an idempotent hard-purge worker that also clears associated Redis state. Archive is not deletion.
 - Local encrypted persistence requires the dedicated `CONVERSATION_ENCRYPTION_KEY`; it never reuses MFA or JWT keys. Production must replace the local static-key scheme with per-tenant envelope encryption backed by the deployment KMS/key manager.
 - Mem0, Zep, provider-managed threads, a separate semantic memory collection, and cross-conversation personalization are deferred until opt-in consent, inspection, correction, export, deletion, retention, and tenant-isolation requirements are designed and tested.
-- Module 4.6 stores and audits `bot_active` / `human_takeover` state and exposes an authenticated tenant playground. Public anonymous widget identity remains Module 5, WhatsApp identity/onboarding remains Module 6, and live-agent WebSockets, assignment, and human replies remain Module 7.
+- Module 4.6 stores and audits `bot_active` / `human_takeover` state and exposes an authenticated tenant playground. Human operations now live in Module 5; public anonymous widget identity remains Module 6 and WhatsApp identity/onboarding remains Module 7.
 
 ## 12.7 AI Conversation and Sales Orchestration (Implemented Module 4.7)
 
@@ -414,7 +418,7 @@ Security/reliability constraints:
 - Migration `0026_ai_sales_orchestration.sql` adds forced-RLS assistant profiles, conversation sales/agent state, append-only turn decisions, and append-only conversion events. Migration `0027_orchestration_history_maintenance.sql` permits only established purge/security-maintenance cascade cleanup while preserving normal append-only behavior.
 - Customer goals/preferences may be stored only as encrypted `customer_context_only` state. They are never business evidence. Prices, availability, policies, URLs, and product facts continue to require fresh current published knowledge.
 - Typed tools are `knowledge.search`, `products.compare`, `handoff.check_availability`, and `handoff.request`. Each has Zod boundaries, role authorization, a timeout, safe errors, idempotent/audit metadata, and logical-turn usage attribution. Tools cannot call arbitrary model-selected URLs or receive credentials.
-- `NO_EVIDENCE` now becomes one honest clarification and never changes handling mode. Explicit human requests create a durable unassigned handoff request (`assigned=false`) while the bot stays active; live presence, assignment, human replies, and return-to-AI remain Module 7.
+- `NO_EVIDENCE` now becomes one honest clarification and never changes handling mode. Explicit human requests create a durable unassigned handoff request (`assigned=false`) while the bot stays active; Module 5 now owns live presence, assignment, human replies, and Return to AI.
 - Tenant assistant profiles support name, company identity, tone, response length, welcome/goodbye behavior, locales, sales objective, CTA/handoff wording, and enabled capabilities. Owner/admin mutation and audit logging are enforced in API/BFF; other authenticated roles are read-only. Arbitrary system prompts are not supported.
 - The playground shows safe intent, sales-stage, next-action, CTA, handoff-requested, usage, and provider diagnostics in collapsible UI, suppresses duplicate fallback text, and retains XSS-safe text rendering and responsive behavior.
 - Query-embedding network/temporary-provider failures can fall back to PostgreSQL lexical evidence after the existing tenant/generation/publication validation. Authentication, configuration, and malformed-output embedding errors remain hard failures.
@@ -787,7 +791,41 @@ Create npm.cmd run verify:module5.9 and make it include verify:module5.8. Test t
 Explicitly defer real external-channel delivery/read receipts, public widget, WhatsApp, SLA analytics, Flow Builder, lead CRM, and autonomous agent frameworks. After verification, update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md; mark only Module 5.9 complete if its independent gate passes; keep Module 5 overall incomplete; list every migration and changed file; report commands and skipped live checks honestly; confirm no applied migration or duplicate dashboard shell/page was created; and provide the exact Module 5.10 prompt. Never run npm audit fix --force.
 ```
 
-## 30. Handoff Checklist
+## 30. Module 5.9 Realtime Coordination and Notifications
+
+Module 5.9 is complete while Module 5 remains incomplete. The existing Express HTTP server now owns maintained WebSocket upgrades. The dashboard BFF exchanges its HttpOnly-cookie session for a 30-second opaque single-use ticket; PostgreSQL binds and consumes it atomically against tenant, user, refresh session, role, user/tenant authorization versions, and expiry. Connections are periodically revalidated and bounded per user, tenant, subscription count, input rate/size, idle time, heartbeat, and buffered output. Platform credentials are rejected.
+
+Migrations `0043_realtime_coordination_notifications.sql` through `0046_realtime_outbox_health.sql` are immutable and applied. They add forced-RLS tickets, a safe transactional outbox, durable user notifications, unique IDs/cursors, processing leases, attempts, retry scheduling, stale recovery, terminal failure, retention/purge, tenant cascades, exact grants, active-human notification targeting, realtime naming that preserves the established operational-history labels, and sanitized backlog health. PostgreSQL remains authoritative. Redis channels are internal HMAC-derived tenant names and contain bounded envelope metadata only.
+
+The existing inbox never mutates paginated data from socket payloads. It invalidates precise list/detail/message/agent/notification keys, detects duplicate/out-of-order/gapped cursors, refetches on connect/reconnect/degradation, and polls every ten seconds when realtime is unavailable. The existing AppShell bell now displays accessible per-user notifications with read/dismiss state; conversation navigation performs a fresh authorization check. No duplicate page, layout, AppShell, header, or navigation was created.
+
+Final `npm.cmd run verify:module5.9` passed in 446.2 seconds and included Modules 5.1-5.8, 47 migrations, environment, forced/auth RLS, shared/API/dashboard builds, dashboard lint, 72 tests, production routing, live rollback silence, committed outbox, ticket replay rejection, session revocation, notification targeting, two-subscriber fan-out, and `git diff --check`. A controlled real Redis stop preserved Module 5.8 PostgreSQL workflows; Redis restart, authentication verification, and Module 5.9 fan-out recovery passed. Typing is explicitly deferred because there is no authenticated customer socket/session surface yet. Actual public widget, WhatsApp, external delivery/read receipts, email/push notifications, SLA analytics, Flow Builder, lead CRM, and autonomous-agent frameworks remain deferred.
+
+## 31. Exact Module 5.10 SLA and Operational Analytics Prompt
+
+~~~text
+You are continuing development of D:\01 TrpleWLabs\chatbot.
+
+Implement Module 5.10 only: SLA and Operational Analytics. First read brain.md, TASKS.md, and DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md completely, then inspect the actual Modules 5.1-5.9 implementation, immutable migration ledger, PostgreSQL conversation/queue/handoff/assignment/message/delivery/operational-event state, InboxService authorization, dashboard BFF, and existing usage/reporting patterns. Current code and applied migrations are authoritative. Preserve unrelated worktree changes, leave .claude/ untouched, never expose secrets or .env values, never modify an applied migration, and never run npm audit fix --force.
+
+Current state: Modules 1-4.7 and Modules 5.1-5.9 are complete; Module 5 remains incomplete. Module 5.9 added authenticated tenant WebSockets on the existing Express server, short-lived single-use realtime tickets, periodic session/role/version revalidation, a forced-RLS transactional outbox, internal tenant Redis fan-out, durable dashboard notifications, precise inbox invalidation, reconnect/polling reconciliation, and migrations 0043-0046. PostgreSQL remains authoritative and Redis loss does not break HTTP, messaging, assignment, takeover, delivery, or notification persistence.
+
+Add tenant-isolated SLA measurement and operational analytics for queue wait, first human response, subsequent human response time, resolution time, abandonment, AI containment, takeover, reassignment, missed SLA, and agent workload/capacity. Define each metric precisely from authoritative committed timestamps and immutable state transitions. Do not infer business metrics from socket delivery time, Redis presence, browser state, or decrypted transcript text. Handle reopen, transfer, reassignment, snooze, Return to AI, retries, duplicate operations, late events, retention, deletion, tenant time zones, and historical policy/target changes explicitly.
+
+Use a durable PostgreSQL projection or event-derived aggregation boundary with forced RLS, tenant-scoped composite foreign keys, idempotent recomputation, bounded leases/retries if asynchronous work is required, retention/tenant deletion behavior, and least-privilege application grants. Add only new immutable migrations beginning after the current ledger. Preserve append-only operational history and existing takeover/assignment/message authority. Analytics failure must never roll back or block customer/human messages, routing, claims, delivery, supervisor actions, realtime publication, or normal HTTP workflows.
+
+Expose bounded authenticated APIs and same-origin BFF routes. Owner/admin receive tenant operational analytics; agents receive only their authorized personal/team-safe workload metrics; viewers receive explicitly permitted read-only redacted aggregates; platform credentials cannot enter tenant analytics. Prevent small-cohort or filter combinations from exposing customer identity, transcript content, internal notes, encrypted reasons, credentials, provider payloads, or another tenant. Define stable date range, timezone, queue, channel, priority, agent, and lifecycle filters plus pagination/export bounds where applicable.
+
+Extend the existing operational dashboard surfaces only. Reuse DashboardLayout, AppShell, existing queue/inbox/team patterns, React Query, Axios/BFF helpers, charts, badges, tables, accessible loading/error/empty states, and responsive layout. Do not create another dashboard route group, layout, AppShell, header, navigation system, inbox, queue configuration page, or files under apps/dashboard/src/app/dashboard. Show metric definitions in accessible labels/tooltips, distinguish incomplete/in-progress cohorts from completed observations, and never present estimated or unavailable values as exact zero.
+
+Add safe structured telemetry for projection backlog, lag, recomputation, failures, and query latency without customer details or transcript data. Realtime may invalidate analytics queries after committed changes, but analytics remains PostgreSQL-backed and must reconstruct after Redis/API restarts.
+
+Create npm.cmd run verify:module5.10 and make it include verify:module5.9. Test exact metric definitions, boundary timestamps, duplicate/reordered events, reopen/transfer/reassignment/snooze/Return-to-AI behavior, missed-SLA transitions, containment and abandonment rules, concurrent updates, idempotent recomputation, retention/deletion, timezone and DST boundaries, cross-tenant denial, owner/admin/agent/viewer/platform authorization, small-cohort redaction, bounded filters, Redis outage/restart, realtime invalidation, and Modules 5.1-5.9 regressions. Run env:verify, db:migrate, db:verify-rls, db:verify-auth-rls, shared/API/dashboard typechecks and builds, dashboard lint/tests/production build, verify:module5.1 through verify:module5.10, and git diff --check.
+
+Explicitly defer the full Module 5.11 security/lifecycle audit, Module 5.12 end-to-end release acceptance, real external-channel delivery/read receipts, public widget, WhatsApp, email/push notifications, Flow Builder, lead CRM, revenue/profit reporting, and autonomous agent frameworks. After verification, update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md; mark only Module 5.10 complete; keep Module 5 overall incomplete; list every migration and changed file; report every command and skipped live check honestly; confirm PostgreSQL remains authoritative, Redis loss remains non-blocking, no applied migration changed, and no duplicate dashboard shell/page was created; and provide the exact Module 5.11 prompt.
+~~~
+
+## 32. Handoff Checklist
 
 Before ending any future development slice, answer these in the handoff and update this file:
 

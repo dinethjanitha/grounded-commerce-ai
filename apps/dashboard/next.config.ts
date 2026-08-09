@@ -7,10 +7,23 @@ function storageOrigin(value: string | undefined) {
   if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('OBJECT_STORAGE_PUBLIC_ORIGIN must use HTTP or HTTPS.');
   return parsed.origin;
 }
+function realtimeOrigin(value: string | undefined) {
+  if (!value) return null;
+  const parsed = new URL(value);
+  if (!['http:', 'https:', 'ws:', 'wss:'].includes(parsed.protocol)) throw new Error('REALTIME_PUBLIC_ORIGIN must use HTTP, HTTPS, WS, or WSS.');
+  if (parsed.protocol === 'http:') parsed.protocol = 'ws:';
+  if (parsed.protocol === 'https:') parsed.protocol = 'wss:';
+  return parsed.origin;
+}
 const configuredStorageOrigin = storageOrigin(process.env.OBJECT_STORAGE_PUBLIC_ORIGIN);
+const configuredRealtimeOrigin = realtimeOrigin(process.env.REALTIME_PUBLIC_ORIGIN);
 const storageConnectSources = [...new Set([
   ...(development ? ['http://127.0.0.1:9000', 'http://localhost:9000'] : []),
   ...(configuredStorageOrigin ? [configuredStorageOrigin] : []),
+])];
+const realtimeConnectSources = [...new Set([
+  ...(development ? ['ws://127.0.0.1:4000', 'ws://localhost:4000'] : []),
+  ...(configuredRealtimeOrigin ? [configuredRealtimeOrigin] : []),
 ])];
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -18,7 +31,7 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://*.googleusercontent.com",
   "font-src 'self' data:",
-  `connect-src 'self' https://accounts.google.com https://oauth2.googleapis.com${storageConnectSources.length ? ` ${storageConnectSources.join(' ')}` : ''}`,
+  `connect-src 'self' https://accounts.google.com https://oauth2.googleapis.com${storageConnectSources.length ? ` ${storageConnectSources.join(' ')}` : ''}${realtimeConnectSources.length ? ` ${realtimeConnectSources.join(' ')}` : ''}`,
   "frame-src https://accounts.google.com",
   "object-src 'none'",
   "base-uri 'self'",

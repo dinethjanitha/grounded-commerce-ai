@@ -1,0 +1,11 @@
+import crypto from 'node:crypto';
+import { getDbClient,realtimeEnvelopeSchema } from '@ai-saas/shared';
+import { RealtimeHub } from './realtime.hub.js';
+
+export class RealtimeOutboxWorker{private static timer:NodeJS.Timeout|null=null;private static running=false;private static owner=crypto.randomUUID();
+ private static snapshot={pending_count:0,terminal_failure_count:0,oldest_pending_age_seconds:0,last_run_at:null as string|null,last_publication_latency_ms:0};
+ static start(){if(this.timer)return;const tick=()=>void this.runOnce().catch(error=>console.error(JSON.stringify({component:'realtime',event:'outbox_cycle_failed',reason_code:(error as any)?.code||'UNKNOWN'})));tick();this.timer=setInterval(tick,1_000);this.timer.unref();}
+ static stop(){if(this.timer)clearInterval(this.timer);this.timer=null;}
+ static async runOnce(limit=100){if(this.running)return{processed:0};this.running=true;let processed=0,maxLatency=0;try{const sql=getDbClient();const rows=await sql`SELECT * FROM claim_realtime_outbox(${this.owner},${Math.min(Math.max(limit,1),200)})`;for(const row of rows){const event=realtimeEnvelopeSchema.parse({contract_version:'realtime-v1',event_id:row.event_id,event_type:row.event_type,entity_type:row.entity_type,entity_id:row.entity_id,conversation_id:row.conversation_id||null,cursor:Number(row.cursor),version:Number(row.entity_version),occurred_at:new Date(row.occurred_at).toISOString(),reason_code:row.reason_code||null,status_code:row.status_code||null});try{await RealtimeHub.publish(row.tenant_id,event);await sql`SELECT complete_realtime_outbox(${row.cursor},${this.owner},TRUE,NULL)`;}catch{await sql`SELECT complete_realtime_outbox(${row.cursor},${this.owner},FALSE,'REDIS_UNAVAILABLE')`;}maxLatency=Math.max(maxLatency,Date.now()-new Date(row.occurred_at).getTime());processed++;}const[health]=await sql`SELECT * FROM realtime_outbox_health()`;this.snapshot={pending_count:Number(health.pending_count),terminal_failure_count:Number(health.terminal_failure_count),oldest_pending_age_seconds:Number(health.oldest_pending_age_seconds),last_run_at:new Date().toISOString(),last_publication_latency_ms:maxLatency};if(Math.random()<0.01)await sql`SELECT purge_realtime_history(500)`;return{processed};}finally{this.running=false;}}
+ static health(){return this.snapshot;}
+}
