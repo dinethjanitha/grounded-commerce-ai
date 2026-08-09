@@ -240,6 +240,7 @@ async function migrate() {
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION activate_embedding_generation_if_ready(UUID) TO ${roleIdentifier}`);
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION platform_usage_breakdown(TIMESTAMPTZ, TIMESTAMPTZ, UUID) TO ${roleIdentifier}`);
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION purge_expired_conversations(INTEGER) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION claim_routing_tenants(INTEGER) TO ${roleIdentifier}`);
     });
 
     const roles = await adminSql`

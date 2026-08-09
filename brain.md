@@ -244,6 +244,8 @@ Current migration sequence:
 0035_handoff_takeover_application_acl.sql
 0036_assignment_transition_application_acl.sql
 0037_human_agent_inbox_indexes.sql
+0038_routing_worker_claim_acl.sql
+0039_routing_orphan_repair.sql
 ```
 
 Rules for every schema change:
@@ -701,6 +703,8 @@ Modules 5.1, 5.2, and 5.3 are complete. Migration `0031_handoff_policy_and_trigg
 The worker's cross-tenant claim primitive is the separate immutable migration `0033_routing_worker_claim.sql`.
 
 Module 5.4 is complete while Module 5 remains incomplete. Immutable migration `0032_automatic_routing_engine.sql` adds `routing_queue_cursors` with forced RLS, assignment `routing_strategy`/bounded metadata/reservation units, handoff reassignment attempt/backoff state, and routing indexes. `RoutingService` is provider-neutral and runs inside `withTenantContext`; pending requests are locked with `FOR UPDATE SKIP LOCKED`, ordered urgent/high/normal/low then deadline, enqueue time, and stable ID. Eligibility requires active tenant user/profile, agent role and assignment opt-in, active queue membership, compatible channel and locale, required skills, available presence, fresh PostgreSQL heartbeat (Redis remains acceleration only), configured timezone working hours, and capacity. Least-loaded compares active workload/capacity ratios with preferred-skill and ID tie-breaks. Round-robin persists a tenant/queue cursor across restarts and Redis loss. Offers are idempotent, reserve one workload unit, create bounded safe operational metadata and acceptance leases, and never switch `conversations.handling_mode` to `human_takeover`; expired offers decrement reservations, append an immutable event, requeue with capped exponential backoff, and remember the previous agent. `RoutingWorker` uses `ROUTING_WORKER_ENABLED`, `ROUTING_POLL_SECONDS`, and `ROUTING_BATCH_SIZE`, catches cycle errors, and has graceful stop behavior. Authenticated owner/admin routing diagnostics and one-shot routes are exposed under `/api/v1/tenant`; the existing `(console)/dashboard/queues` workspace shows eligible, queued, offer, and strategy counts. Verification: `npm.cmd run module5.4:verify --workspace=apps/api`, shared/API/dashboard typechecks, and `git diff --check` passed. Full `verify:module5.4` also runs cumulative 5.1-5.3 and local database/dashboard gates when dependencies are available. No new secret was introduced.
+
+Routing ACL follow-up: immutable migration `0038_routing_worker_claim_acl.sql` grants the bounded `claim_routing_tenants(INTEGER)` SECURITY DEFINER function to the application role, and bootstrap ACL reconciliation preserves the grant. Migration `0039_routing_orphan_repair.sql` removes unreachable tenant-owned rows left by historical live-test cleanup and hardens tenant claiming with a tenant-registry join. Module 5.5/5.6 live cleanup now deletes all fixture rows explicitly before tenant rows while triggers are disabled, preventing new orphans.
 
 ## 25. Module 5.5 Handoff and Takeover State Machine
 

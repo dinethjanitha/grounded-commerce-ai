@@ -38,6 +38,12 @@ async function verifyRls() {
     if (!role || role.rolsuper || role.rolbypassrls) {
       throw new Error('Application connection is using a role that can bypass RLS.');
     }
+    const routingClaimAcl = await appSql`
+      SELECT has_function_privilege(current_user, 'claim_routing_tenants(integer)', 'EXECUTE') AS can_execute
+    `;
+    if (!routingClaimAcl[0]?.can_execute) {
+      throw new Error('Routing worker tenant-claim function is not executable by the application role.');
+    }
 
     const policyTables = await adminSql`
       SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
@@ -360,7 +366,7 @@ async function verifyRls() {
 
     console.log(`RLS verification passed for role "${role.rolname}".`);
     console.log(
-      'Verified: no-context isolation, tenant reads, write isolation, and cross-tenant foreign keys.'
+      'Verified: no-context isolation, tenant reads, write isolation, cross-tenant foreign keys, and routing worker function ACL.'
     );
   } finally {
     if (tenantA || tenantB) {
