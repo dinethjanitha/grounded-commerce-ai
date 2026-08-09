@@ -94,6 +94,46 @@ export const takeoverTransitionRequestSchema = z.discriminatedUnion('action',[
 ]);
 export type TakeoverStateResult = z.infer<typeof takeoverStateResultSchema>;
 
+export const inboxViewSchema = z.enum(['assigned_to_me','offered_to_me','unassigned','waiting','active','snoozed','resolved','archived']);
+export const inboxSortSchema = z.enum(['priority','deadline','wait_time','last_message','created']);
+export const inboxSortOrderSchema = z.enum(['asc','desc']);
+export const inboxCursorSchema = z.string().min(8).max(1200).regex(/^[A-Za-z0-9_-]+$/);
+const optionalCsvUuidSchema = z.string().max(400).transform(value=>value.split(',').filter(Boolean)).pipe(z.array(z.string().uuid()).max(20)).optional();
+const optionalCsvTextSchema = z.string().max(500).transform(value=>value.split(',').filter(Boolean)).pipe(z.array(z.string().trim().min(1).max(60)).max(20)).optional();
+export const inboxFiltersSchema = z.object({
+  view:inboxViewSchema.default('waiting'), cursor:inboxCursorSchema.optional(), limit:z.coerce.number().int().min(1).max(50).default(25),
+  sort:inboxSortSchema.default('priority'), order:inboxSortOrderSchema.default('desc'), assignee:optionalCsvUuidSchema, queue:optionalCsvUuidSchema,
+  priority:z.string().max(80).transform(v=>v.split(',')).pipe(z.array(prioritySchema).max(4)).optional(),
+  channel:z.string().max(80).transform(v=>v.split(',')).pipe(z.array(conversationChannelSchema).max(3)).optional(), locale:optionalCsvTextSchema,
+  tag:optionalCsvUuidSchema, intent:optionalCsvTextSchema, sales_stage:optionalCsvTextSchema, handoff_reason:optionalCsvTextSchema,
+  minimum_wait_seconds:z.coerce.number().int().min(0).max(2_592_000).optional(),
+  lifecycle:z.string().max(80).transform(v=>v.split(',')).pipe(z.array(conversationLifecycleSchema).max(3)).optional(),
+  takeover_state:z.string().max(160).transform(v=>v.split(',')).pipe(z.array(takeoverStateSchema).max(6)).optional(),
+  handling_mode:z.string().max(60).transform(v=>v.split(',')).pipe(z.array(conversationHandlingSchema).max(2)).optional(),
+  snoozed:z.enum(['yes','no']).optional(), customer:z.string().trim().min(1).max(120).optional(),
+  from:z.coerce.date().optional(), to:z.coerce.date().optional(),
+}).strict().refine(v=>!v.from||!v.to||v.from<=v.to,{message:'Invalid date range.',path:['to']});
+export const safeCustomerIdentitySchema=z.object({display_name:z.string().max(255),locale:conversationLocaleSchema,redacted:z.boolean()}).strict();
+export const inboxTagSummarySchema=z.object({id:z.string().uuid(),name:z.string().max(60),color:z.string().nullable()}).strict();
+export const inboxSummaryRowSchema=z.object({
+  conversation_id:z.string().uuid(),customer:safeCustomerIdentitySchema,channel:conversationChannelSchema,locale:conversationLocaleSchema,
+  lifecycle_status:conversationLifecycleSchema,takeover_state:takeoverStateSchema,handling_mode:conversationHandlingSchema,queue:z.object({id:z.string().uuid(),name:z.string().max(120)}).nullable(),
+  priority:prioritySchema,assignment_id:z.string().uuid().nullable(),assignment_status:z.string().max(20).nullable(),assignee:z.object({agent_profile_id:z.string().uuid(),display_name:z.string().max(255)}).nullable(),
+  handoff_reason:z.string().max(50).nullable(),intent:z.string().max(40).nullable(),sales_stage:z.string().max(30).nullable(),queue_entered_at:z.string().nullable(),deadline_at:z.string().nullable(),
+  wait_seconds:z.number().int().nonnegative(),last_message_at:z.string().nullable(),created_at:z.string(),tags:z.array(inboxTagSummarySchema).max(30),snoozed_until:z.string().nullable(),metadata_only:z.boolean(),
+}).strict();
+export const paginatedInboxResponseSchema=z.object({items:z.array(inboxSummaryRowSchema).max(50),next_cursor:inboxCursorSchema.nullable()}).strict();
+export const assignmentHistorySummarySchema=z.object({id:z.string().uuid(),queue_name:z.string().max(120),assignee_name:z.string().max(255),status:z.string().max(20),offered_at:z.string(),accepted_at:z.string().nullable(),ended_at:z.string().nullable()}).strict();
+export const handoffHistorySummarySchema=z.object({id:z.string().uuid(),queue_name:z.string().max(120),status:z.string().max(20),reason_code:z.string().max(50),requested_at:z.string(),deadline_at:z.string().nullable()}).strict();
+export const roleRedactedDiagnosticsSchema=z.object({generation_status:z.string().max(20),state_version:z.number().int().nonnegative(),retention_expires_at:z.string(),deletion_requested_at:z.string().nullable()}).strict();
+export const workspaceNoteSchema=z.object({id:z.string().uuid(),content:z.string().max(4000),author_name:z.string().max(255).nullable(),created_at:z.string()}).strict();
+export const workspaceDetailSchema=z.object({
+  conversation:inboxSummaryRowSchema,customer_status:customerHandlingStatusSchema,current_assignment:assignmentHistorySummarySchema.nullable(),assignments:z.array(assignmentHistorySummarySchema).max(100),handoffs:z.array(handoffHistorySummarySchema).max(100),
+  rolling_summary:rollingSummarySchema.nullable(),handback_summary:z.string().max(1200).nullable(),next_action:z.string().max(40).nullable(),collected_details:z.record(z.string(),z.unknown()),notes:z.array(workspaceNoteSchema).max(100),diagnostics:roleRedactedDiagnosticsSchema,
+  permissions:z.object({transcript:z.boolean(),notes:z.boolean(),mutate:z.boolean(),offer_actions:z.boolean()}).strict(),
+}).strict();
+export type InboxFilters=z.infer<typeof inboxFiltersSchema>;export type InboxSummaryRow=z.infer<typeof inboxSummaryRowSchema>;export type WorkspaceDetail=z.infer<typeof workspaceDetailSchema>;
+
 export type RollingSummary = z.infer<typeof rollingSummarySchema>;
 
 export const handoffTriggerTypeSchema = z.enum(['explicit_request','low_confidence','no_evidence','retrieval_failure','generation_failure','complaint','sensitive_action','manual']);

@@ -45,10 +45,10 @@ Every line of code written across all 8 modules must strictly comply with these 
 | Module 3: Knowledge Ingestion & Domain-Aware Smart Chunking (PDF/CSV/FAQ)         |
 | Module 4: High-Accuracy RAG, Sales Prompt Engine & API Cost Metering              |
 | Module 4.6: Conversation Core & Tenant Chat Playground                            |
-| Module 5: Embeddable Web Sales Widget (Shadow DOM SDK & Streaming UI)             |
-| Module 6: Meta WhatsApp Business Cloud API Integration                            |
-| Module 7: Live Agent Takeover Workspace & Lead Capture System                     |
-| Module 8: Business Admin Dashboard (Next.js 14+)                                  |
+| Module 5: Human Agent Conversation Operations, Routing & Takeover                 |
+| Module 6: Embeddable Web Sales Widget (Shadow DOM SDK & Streaming UI)             |
+| Module 7: Meta WhatsApp Business Cloud API Integration                            |
+| Module 8: Business Admin Dashboard (Next.js 16+)                                  |
 +-----------------------------------------------------------------------------------+
 ```
 
@@ -379,9 +379,9 @@ Required local configuration: backend-only `CONVERSATION_ENCRYPTION_KEY` plus th
 
 ### 4.6.5 Explicit Deferrals
 
-- Public embeddable widget and anonymous customer session issuance: Module 5.
-- Meta Embedded Signup, webhook identity, templates, and delivery: Module 6.
-- Agent WebSockets, assignment, human replies, auto-handback, and lead alerts: Module 7.
+- Human-agent inbox, reply delivery, realtime coordination, supervisor controls, and operational analytics: Module 5.6+.
+- Public embeddable widget and anonymous customer session issuance: Module 6.
+- Meta Embedded Signup, webhook identity, templates, and delivery: Module 7.
 - Mem0/Zep/provider-managed memory and semantic cross-conversation personalization: post-channel privacy review.
 
 ---
@@ -397,7 +397,7 @@ Required local configuration: backend-only `CONVERSATION_ENCRYPTION_KEY` plus th
 - [x] Deterministic intent fast paths cover obvious greeting/thanks/goodbye/social/human/comparison/support/complaint/product/discovery signals. Ambiguous input uses a provider-neutral structured classifier when configured and a safe low-confidence default otherwise.
 - [x] Typed tools cover `knowledge.search`, `products.compare`, `handoff.check_availability`, and `handoff.request` with Zod input/output validation, role authorization, bounded timeouts, idempotent metadata, sanitized errors, and usage attribution.
 - [x] Sales stages, one-question discovery, preference capture, fresh retrieval, recommendations/comparisons, objection-safe support, CTA wording, complaint empathy, and honest unassigned handoff requests are orchestrated without an agent framework.
-- [x] No evidence becomes one clarification turn and does not set `human_takeover`; explicit human requests record a handoff request with `assigned=false`, while live assignment remains Module 7.
+- [x] No evidence becomes one clarification turn and does not set `human_takeover`; explicit human requests record a handoff request with `assigned=false`. Modules 5.1-5.5 now provide presence, queues, routing, assignment, and controlled takeover on top of that boundary.
 - [x] Owner/admin assistant-profile APIs, audit logging, secure BFF route, dashboard controls, and read-only role behavior are implemented. Arbitrary tenant system prompts are not accepted.
 - [x] Temporary Voyage query-embedding network/provider outages can use the already tenant/lifecycle-validated PostgreSQL lexical branch. Authentication, malformed responses, and configuration failures remain hard errors.
 - [x] Playground diagnostics are safe and collapsible: intent, confidence, sales stage, next action, provider/cost, CTA, handoff-requested state, and accessible loading/error/empty states are shown without prompts, evidence bodies, vectors, credentials, or hidden reasoning.
@@ -415,9 +415,11 @@ Required configuration remains the existing backend-only `CONVERSATION_ENCRYPTIO
 
 ### 4.7.3 Explicit deferrals
 
-Live employee presence/assignment, queues, WebSockets, human messages, return-to-AI, lead/CRM persistence, anonymous widget sessions, WhatsApp delivery, arbitrary connectors, payments, and multi-agent execution remain deferred to Modules 5-7 or later privacy/product work.
+The Module 4.7 slice originally deferred live employee operations. Modules 5.1-5.5 now implement presence, queues, handoff policy, routing, assignment, takeover, and return-to-AI. The inbox, human reply delivery, realtime coordination, supervisor controls, analytics, anonymous widget sessions, WhatsApp delivery, arbitrary connectors, payments, and multi-agent execution remain in Modules 5.6-7 or later privacy/product work.
 
-## 📌 Module 5: Embeddable Web Sales Widget (Shadow DOM SDK)
+## 📌 Module 5: Human Agent Conversation Operations, Routing & Takeover
+
+**Status: IN PROGRESS** - Modules 5.1-5.6 are complete. Module 5.7 is the next implementation slice. Module 5 must remain incomplete until the full security and end-to-end acceptance gates in 5.11-5.12 pass.
 
 ### Module 5.1: Agent Presence, Profiles, Capacity & Heartbeat
 Status: COMPLETE (2026-08-08). Migration `0028_agent_operational_profiles.sql` adds a forced-RLS tenant profile separate from membership roles. Authenticated API and same-origin BFF routes support self presence/heartbeat, owner/admin profile management, searchable reads, bounded capacity, workload safety, and effective availability summaries. Redis stores only expiring tenant+agent heartbeat keys; PostgreSQL remains authoritative and stale/inactive agents are excluded. Verify with `npm.cmd run verify:module5.1`. Queues and assignments remain deferred to Module 5.2.
@@ -441,58 +443,135 @@ During takeover, customer messages remain encrypted, durable, and ordered while 
 
 Verification: `npm.cmd run module5.5:verify --workspace=apps/api` runs static contract checks plus live PostgreSQL acceptance for ownership, stale/wrong-agent rejection, idempotent acceptance, workload accounting, zero-call takeover suppression, snooze/resume, transfer/no-dual-owner, handback memory/fresh retrieval, decline/requeue, expiry, resolve/reopen, cross-tenant concealment, and append-only events. `npm.cmd run verify:module5.5` includes Modules 5.1-5.4 regressions, environment/migration/RLS/auth-RLS, shared/API/dashboard checks, dashboard tests/lint/production build, and `git diff --check`. The existing `/dashboard/playground` shows customer-safe takeover state and continues accepting customer messages. Full inbox, human reply delivery, WebSockets, notifications, typing, supervisor force actions, SLA analytics, widget, WhatsApp, and Flow Builder remain deferred.
 
-### 5.1 Development Goals
-Create a lightweight, ultra-fast JavaScript chat widget (`widget.js` < 25KB) using Web Components & Shadow DOM that streams AI responses and renders interactive product buy cards.
+### Module 5.6: Human-Agent Inbox and Conversation Workspace
 
-### 5.2 Functional Checklist
-- [ ] Encapsulated Shadow DOM widget host (`attachShadow({mode: 'closed'})`).
-- [ ] Real-time token streaming parser (Server-Sent Events / WebSockets).
-- [ ] UI Components: Floating chat bubble, header with business logo, chat window, streaming text renderer, interactive Product Cards with "Buy Now" links, Lead Capture form.
-- [ ] Dynamic Brand Config: Fetches primary color, bot name, and greeting message using `data-tenant-key`.
+**Status: COMPLETE (2026-08-09).**
 
-### 5.3 Verification & Testing Plan
-* **Test 5.1 (CSS Isolation Test)**: Embed `widget.js` on a test HTML page containing aggressive global CSS styles (`button { background: red !important; }`).
-  * **Expected Result**: Widget styles remain completely unaffected (Shadow DOM boundary holds).
-* **Test 5.2 (Streaming & Rendering Test)**: Send message in widget. Verify text types out smoothly and product card renders image, price, and clickable link.
-* **Test 5.3 (Mobile Responsiveness)**: Test widget view on mobile viewport (375px width). Verify full-screen drawer opens smoothly.
+#### 5.6.1 Development goals
+
+Build the authenticated, tenant-isolated operational inbox on top of the Module 5.5 state machine. The inbox is a read and workflow surface; it must not become a second source of truth for takeover transitions.
+
+The dashboard page must be created only at `apps/dashboard/src/app/(console)/dashboard/inbox/page.tsx` and must inherit the existing authenticated `DashboardLayout`, `AppShell`, tenant context, sidebar, header, and navigation. Do not create a route under `apps/dashboard/src/app/dashboard/`, a page directly under `apps/dashboard/src/app/(console)/`, or a second dashboard shell.
+
+#### 5.6.2 Functional checklist
+
+- [x] Add bounded server-side inbox views for assigned-to-me, offered-to-me, unassigned, waiting, active human takeover, snoozed, resolved, and archived conversations.
+- [x] Add stable cursor pagination and deterministic priority/deadline/wait-time/last-message ordering.
+- [x] Add validated filters for assignee, queue, priority, channel, locale, tag, intent, sales stage, handoff reason, wait time, lifecycle, takeover state, handling mode, snooze state, safe customer identity, and date range.
+- [x] Return bounded inbox summaries without loading or decrypting entire tenant transcripts.
+- [x] Build a selected-conversation workspace with paginated ordered messages, safe customer identity, takeover state, queue/priority/deadline, assignment and handoff history, authorized AI/handback summaries, citations, product cards, collected details, encrypted internal notes, tags, and role-safe diagnostics.
+- [x] Enforce least privilege: assigned/offered agents receive authorized detail, eligible unassigned agents receive metadata-only queue visibility, unrelated agents are denied, viewers are redacted/read-only, owners/admins cannot impersonate agents, and platform credentials cannot access tenant transcripts.
+- [x] Reuse `TakeoverStateMachineService` for accept, decline, snooze/resume, transfer, resolve/reopen, and return-to-AI controls. Inbox code never directly updates handling mode, handoff state, assignment state, workload, reservation units, or transfer intents.
+- [x] Keep one client-generated UUID `operation_id` stable across retries of the same visible mutation.
+- [x] Reuse existing React Query, Axios/BFF helpers, `PageHeader`, AppShell navigation, compact lists, badges, modals, toasts, Lucide icons, citations, product cards, notes, and tags.
+- [x] Provide accessible loading, error, empty, pagination, responsive master-detail, mobile back-navigation, focus, overflow, and XSS-safe rendering states.
+- [x] No general human reply composer, claim action, WebSockets, typing, delivery receipts, or supervisor force action was added.
+
+#### 5.6.3 Verification plan
+
+- [x] Static and live PostgreSQL acceptance cover all view definitions, bounded filter/cursor contracts, priority ordering, cursor stability, invalid query guards, and bounded page sizes.
+- [x] Acceptance covers cross-tenant concealment, assigned/offered-agent access, unrelated-agent denial, eligible-unassigned metadata redaction, viewer redaction/read-only behavior, owner/admin non-impersonation, and the existing immediate session/membership authorization middleware.
+- [x] Acceptance covers 60-message pagination, assignment/handoff history, encrypted note and summary boundaries, handback authorization, citations/cards contracts, and literal XSS payload handling.
+- [x] Static acceptance verifies every visible mutation sends a stable caller operation ID through Module 5.5 and the inbox service contains no direct transition update.
+- [x] The production route manifest confirms `/dashboard/inbox` renders through `apps/dashboard/src/app/(console)/dashboard/layout.tsx`, retains AppShell navigation, and adds no duplicate route or layout.
+- [x] `npm.cmd run verify:module5.6` includes Modules 5.1-5.5 regressions, environment/migration/RLS/auth-RLS checks, shared/API/dashboard typechecks, dashboard lint/tests/production build, focused static/live inbox acceptance, and `git diff --check`.
+
+Implementation note: immutable migration `0037_human_agent_inbox_indexes.sql` adds bounded inbox access paths for state, queue, snooze, active assignee, handoff wait, and tags plus the required application read grant for summaries/citations. It adds no new mutable state and no environment variable. PostgreSQL remains authoritative and list filtering occurs before any transcript, note, summary, or handback decryption.
+
+### Module 5.7: Agent Actions and Human Reply Delivery
+
+**Status: PLANNED.**
+
+- [ ] Add claiming of eligible unassigned work and complete agent-facing accept/decline controls.
+- [ ] Add encrypted, ordered, idempotent human message persistence and channel-neutral outbound delivery contracts.
+- [ ] Authorize replies only from the accepted assignment owner; suppress AI throughout human takeover.
+- [ ] Complete transfer, snooze/resume, resolve/reopen, and explicit Return to AI workflows in the operational workspace.
+- [ ] Preserve capacity, presence, assignment history, retention, safe handback memory, and usage/cost attribution across every action.
+- [ ] Verify competing claims, duplicate sends, wrong-agent denial, channel delivery failure states, and human-to-AI continuity.
+
+### Module 5.8: Supervisor and Tenant Controls
+
+**Status: PLANNED.**
+
+- [ ] Let owners/admins manage queues, skills, schedules, capacity, routing strategy, deadlines, and trigger policy without impersonating agents.
+- [ ] Add explicit, audited forced assignment, reassignment, takeover, resolution, and return-to-AI operations.
+- [ ] Keep viewers read-only and platform support outside tenant transcript/mutation authority.
+
+### Module 5.9: Realtime Coordination and Notifications
+
+**Status: PLANNED.**
+
+- [ ] Add tenant-scoped WebSocket events and Redis fan-out for messages, queue changes, offers, assignments, presence, typing, takeover, transfer, and handback.
+- [ ] Reconstruct authoritative state from PostgreSQL after reconnect or Redis loss.
+- [ ] Add dashboard notification delivery before external-channel notification expansion.
+
+### Module 5.10: SLA and Operational Analytics
+
+**Status: PLANNED.**
+
+- [ ] Track queue wait, first human response, response time, resolution, abandonment, AI containment, takeover, reassignment, missed SLA, and agent workload.
+- [ ] Keep aggregate reporting tenant-isolated and free of transcript content.
+
+### Module 5.11: Security and Lifecycle Hardening
+
+**Status: PLANNED.**
+
+- [ ] Verify forced RLS, tenant-scoped foreign keys, role authorization, encrypted content, session revocation, presence expiry, lease/transfer recovery, inactive-agent recovery, retention/deletion propagation, bounded notes/tags, rate limits, and append-only operational history.
+- [ ] Complete production KMS/envelope-encryption, key-rotation, restore, and operational-monitoring requirements before release.
+
+### Module 5.12: End-to-End Acceptance
+
+**Status: PLANNED.**
+
+- [ ] Verify explicit and policy handoff, no-agent queueing, automatic routing, competing claims, capacity transitions, timeout/reassignment, human messaging with AI suppression, transfer, resolve/reopen, Return to AI with memory continuity, Redis reconstruction, cross-tenant denial, inactive-agent recovery, and usage/cost attribution.
+- [ ] Keep Flow Builder deferred while exposing typed, policy-governed operations for availability, handoff, queueing, assignment, takeover, and return to AI.
 
 ---
 
-## 📌 Module 6: Meta WhatsApp Business Cloud API Integration
+## 📌 Module 6: Embeddable Web Sales Widget (Shadow DOM SDK)
 
-### 6.1 Development Goals
-Connect Meta WhatsApp Business Cloud API webhooks with instant 500ms acknowledgment, Redis message idempotency, and automated RAG responses.
+**Status: NOT STARTED.** Module 6 begins only after the required Module 5 conversation-operation boundaries are stable enough for external customer traffic.
 
-### 6.2 Functional Checklist
-- [ ] Webhook Verification Endpoint (`GET /api/v1/integrations/whatsapp/webhook`).
-- [ ] Signature Validation (`POST` handler validating `X-Hub-Signature-256`).
-- [ ] **Fast Ack & Redis Message Deduplication**: Responds `200 OK` within 500ms to Meta; checks `wam_id` in Redis cache to prevent processing duplicate webhook deliveries.
-- [ ] Multi-Tenant Phone Router: Maps incoming WhatsApp Business Phone Number ID to `tenant_id`.
-- [ ] Message Sender: Posts RAG answer payload back to Meta Graph API (`https://graph.facebook.com/v18.0/{phone_number_id}/messages`).
+### 6.1 Development goals
 
-### 6.3 Verification & Testing Plan
-* **Test 6.1 (Webhook Verification)**: Send GET request with Meta hub challenge tokens. Verify `200 OK` response with challenge payload.
-* **Test 6.2 (End-to-End WhatsApp Flow)**: Simulate inbound WhatsApp text message via Postman webhook call. Verify RAG engine processes query and generates outbound WhatsApp payload.
+Build a lightweight embeddable customer chat experience using a Web Component and Shadow DOM. Reuse the existing conversation, RAG, product-card, handoff, queue, human-takeover, human-reply, and return-to-AI contracts rather than creating widget-specific business logic.
+
+### 6.2 Functional checklist
+
+- [ ] Build an encapsulated Shadow DOM widget host and loader with strict origin, tenant-discovery, CSP, and XSS boundaries.
+- [ ] Add opaque rotated HttpOnly anonymous customer sessions with tenant/channel isolation and conversation recovery.
+- [ ] Add floating chat, mobile drawer, accessible keyboard/focus behavior, tenant branding, greeting, message states, citations, grounded product cards, and safe fallbacks.
+- [ ] Connect queue, assignment, human takeover, human reply, reconnect, and Return to AI behavior to the channel-neutral Module 5 core.
+- [ ] Add consent-aware lead capture only after retention, correction, export, deletion, opt-out, and tenant authorization are defined.
+
+### 6.3 Verification plan
+
+- [ ] Verify Shadow DOM CSS isolation against hostile host-page styles.
+- [ ] Verify anonymous session/token security, origin controls, rate limits, tenant routing, XSS-safe rendering, conversation recovery, and mobile layout.
+- [ ] Verify grounded answers, citations, product cards, queue status, AI-to-human takeover, human replies, reconnect, and Return to AI end to end.
 
 ---
 
-## 📌 Module 7: Live Agent Takeover Workspace & Lead Capture System
+## 📌 Module 7: Meta WhatsApp Business Cloud API Integration
 
-### 7.1 Development Goals
-Build the real-time WebSocket infrastructure enabling human agents to monitor live AI chats, receive lead notifications, set takeover inactivity timeouts, and take over conversations in 1 click.
+**Status: NOT STARTED.** Module 7 reuses the channel-neutral conversation and Module 5 human-operation lifecycle.
 
-### 7.2 Functional Checklist
-- [ ] WebSocket Gateway (`/ws/live-agent`): Manages agent connections and rooms by `tenant_id`.
-- [ ] Human Takeover Toggle: Switches conversation status between `bot_active` and `human_takeover`.
-- [ ] **Inactivity Auto-Handback Timer**: Automatically switches conversation status back to `bot_active` if a human agent remains idle for $> 5$ minutes without responding.
-- [ ] Lead Capture Event Handler: Saves captured customer leads (Name, Email, Phone, Requested Item) and pushes live alert to dashboard.
+### 7.1 Development goals
 
-### 6.3 Verification & Testing Plan
-* **Test 7.1 (Human Takeover Switch)**:
-  * Customer sends *"Can I talk to a real person?"*.
-  * Bot updates status to `human_takeover` and pushes alert to WebSocket agent room.
-  * Customer sends next message.
-  * **Expected Result**: AI bot suppresses auto-reply; human agent types response from dashboard and customer receives it.
+Allow each tenant to connect its own Meta WhatsApp Business account safely. Inbound and outbound WhatsApp traffic must reuse the same conversation, RAG, queue, takeover, human-reply, and return-to-AI core used by the playground and widget.
+
+### 7.2 Functional checklist
+
+- [ ] Build webhook verification and validate `X-Hub-Signature-256` with secret rotation.
+- [ ] Acknowledge inbound webhooks quickly, then process asynchronously with durable `wam_id` idempotency.
+- [ ] Add tenant-owned connection onboarding, encrypted credentials, phone-number routing, connection lifecycle, and least-privilege management.
+- [ ] Add bounded outbound delivery, status reconciliation, retry/backoff, template-window compliance, and safe permanent-failure handling.
+- [ ] Reuse Module 5 queues, assignments, inbox, human takeover, human replies, and Return to AI without channel-specific state duplication.
+
+### 7.3 Verification plan
+
+- [ ] Verify webhook challenge, signature rejection, replay/deduplication, fast acknowledgment, tenant phone routing, and cross-tenant concealment.
+- [ ] Verify grounded AI response, queueing, automatic assignment, human takeover, human reply delivery, Return to AI, template compliance, retries, and delivery-status reconciliation.
 
 ---
 
