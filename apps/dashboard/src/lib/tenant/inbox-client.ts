@@ -1,4 +1,4 @@
-import type { InboxSummaryRow,WorkspaceDetail } from '@ai-saas/shared/browser';import { dashboardApi } from '@/lib/api/axios-client';import type { PlaygroundMessage,TakeoverState } from './client';
+import type { HumanMessageResult,InboxSummaryRow,SupervisorActionResult,WorkspaceDetail } from '@ai-saas/shared/browser';import { dashboardApi } from '@/lib/api/axios-client';import type { PlaygroundMessage,TakeoverState } from './client';
 export type InboxView='assigned_to_me'|'offered_to_me'|'unassigned'|'waiting'|'active'|'snoozed'|'resolved'|'archived';
 export interface InboxPage{items:InboxSummaryRow[];next_cursor:string|null}
 export async function getInbox(params:Record<string,string|number|undefined>){return(await dashboardApi.get<InboxPage>('/tenant/inbox/conversations',{params})).data;}
@@ -8,3 +8,6 @@ export async function addInboxNote(id:string,content:string){return(await dashbo
 export async function changeInboxTag(id:string,tagId:string,attach:boolean){return(await dashboardApi.request({url:`/tenant/conversations/${encodeURIComponent(id)}/tags/${encodeURIComponent(tagId)}`,method:attach?'POST':'DELETE'})).data;}
 export async function transitionConversation(id:string,action:'snooze'|'resume'|'transfer'|'resolve'|'reopen'|'return-to-ai',operationId:string,payload:Record<string,unknown>={}){return(await dashboardApi.post<TakeoverState>(`/tenant/conversations/${encodeURIComponent(id)}/${action}`,{operation_id:operationId,...payload})).data;}
 export async function respondToOffer(assignmentId:string,action:'accept'|'decline',operationId:string){return(await dashboardApi.post<TakeoverState>(`/tenant/assignments/${encodeURIComponent(assignmentId)}/${action}`,{operation_id:operationId,...(action==='decline'?{reason_code:'other'}:{})})).data;}
+export async function claimConversation(id:string,operationId:string){return(await dashboardApi.post<TakeoverState>(`/tenant/conversations/${encodeURIComponent(id)}/claim`,{operation_id:operationId})).data;}
+export async function sendHumanMessage(id:string,operationId:string,content:string){return(await dashboardApi.post<HumanMessageResult>(`/tenant/conversations/${encodeURIComponent(id)}/human-messages`,{operation_id:operationId,content})).data;}
+export async function superviseConversation(id:string,payload:Record<string,unknown>){return(await dashboardApi.post<SupervisorActionResult>(`/tenant/supervisor/conversations/${encodeURIComponent(id)}/actions`,payload)).data;}

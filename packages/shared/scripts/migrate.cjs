@@ -180,7 +180,7 @@ async function migrate() {
         'faq_imports, faq_import_pairs, faq_sources, ' +
         'document_imports, document_import_chunks, document_knowledge_sources, ' +
         'embedding_index_generations, knowledge_indexed_revisions, knowledge_lexical_chunks, agent_operational_profiles, ' +
-        'conversation_queues, queue_agent_eligibility, handoff_requests, conversation_assignments, conversation_internal_notes, conversation_tags, conversation_tag_links, conversation_operational_events, assignment_operation_keys, takeover_transition_operations, conversation_transfer_intents ' +
+        'conversation_queues, queue_agent_eligibility, handoff_requests, conversation_assignments, conversation_internal_notes, conversation_tags, conversation_tag_links, conversation_operational_events, assignment_operation_keys, takeover_transition_operations, conversation_transfer_intents, conversation_claim_operations, human_message_operations, human_message_deliveries, human_message_delivery_attempts, conversation_supervisor_operations ' +
         `TO ${roleIdentifier}`
       );
       await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE knowledge_item_versions FROM ${roleIdentifier}`);
@@ -194,6 +194,8 @@ async function migrate() {
       await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE assignment_operation_keys FROM ${roleIdentifier}`);
       await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE takeover_transition_operations FROM ${roleIdentifier}`);
       await sql.unsafe(`REVOKE DELETE ON TABLE conversation_transfer_intents FROM ${roleIdentifier}`);
+      await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE conversation_claim_operations, human_message_operations, conversation_supervisor_operations FROM ${roleIdentifier}`);
+      await sql.unsafe(`REVOKE DELETE ON TABLE human_message_deliveries, human_message_delivery_attempts FROM ${roleIdentifier}`);
       await sql.unsafe(`REVOKE DELETE ON TABLE tenant_assistant_profiles, conversation_agent_states, assistant_turn_decisions, conversion_events FROM ${roleIdentifier}`);
       await sql.unsafe(`REVOKE UPDATE ON TABLE assistant_turn_decisions, conversion_events FROM ${roleIdentifier}`);
       await sql.unsafe(`GRANT SELECT, INSERT, UPDATE ON TABLE document_ingestion_jobs TO ${roleIdentifier}`);

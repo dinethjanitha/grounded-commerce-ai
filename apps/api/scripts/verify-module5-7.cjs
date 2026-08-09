@@ -1,0 +1,18 @@
+const fs=require('node:fs');const path=require('node:path');
+const root=path.resolve(__dirname,'../../..');const read=p=>fs.readFileSync(path.join(root,p),'utf8');const assert=(v,m)=>{if(!v)throw new Error(m)};
+const migration=read('packages/shared/src/db/migrations/0040_human_reply_delivery.sql');
+const service=read('apps/api/src/modules/operations/human-message.service.ts');
+const state=read('apps/api/src/modules/operations/takeover-state-machine.service.ts');
+const contracts=read('packages/shared/src/types/conversation.ts');
+const routes=read('apps/api/src/modules/operations/operations.controller.ts');
+const ui=read('apps/dashboard/src/components/tenant/inbox-workspace.tsx');
+for(const table of ['conversation_claim_operations','human_message_operations','human_message_deliveries','human_message_delivery_attempts'])assert(migration.includes(table),`missing ${table}`);
+assert(migration.includes('FORCE ROW LEVEL SECURITY'),'new delivery tables must force RLS');
+assert(migration.includes("ON DELETE CASCADE"),'retention cascade missing');
+for(const stateName of ['pending','processing','delivered','retry_scheduled','permanently_failed','cancelled'])assert(contracts.includes(`'${stateName}'`),`missing delivery state ${stateName}`);
+assert(state.includes("actor.role!=='agent'"),'claim must be agent-only');assert(state.includes('FOR UPDATE OF p,u'),'claim must lock profile and user');assert(state.includes('active_conversations+1'),'claim must reserve workload');
+assert(service.includes('encryptConversationValue(input.content)'),'human reply must be encrypted');assert(service.includes('next_sequence=next_sequence+1'),'ordered sequence allocation missing');assert(service.indexOf('await this.process')>service.indexOf('withTenantContext'),'delivery must run after persistence transaction');
+assert(!service.includes('RetrievalService')&&!service.includes('OpenRouter')&&!service.includes('Qdrant')&&!service.includes('Voyage'),'human send must bypass AI/RAG providers');
+assert(routes.includes("requireRoles('agent')"),'agent-only mutation routes missing');assert(routes.includes('/human-messages'),'human message routes missing');
+assert(ui.includes('operationId.current??=crypto.randomUUID()'),'UI retry operation ID must be stable');assert(ui.includes('detail.permissions.human_reply'),'composer permission gate missing');assert(ui.includes('whitespace-pre-wrap break-words'),'transcript must render content as text');
+console.log('Module 5.7 structural verification passed.');

@@ -419,7 +419,7 @@ The Module 4.7 slice originally deferred live employee operations. Modules 5.1-5
 
 ## 📌 Module 5: Human Agent Conversation Operations, Routing & Takeover
 
-**Status: IN PROGRESS** - Modules 5.1-5.6 are complete. Module 5.7 is the next implementation slice. Module 5 must remain incomplete until the full security and end-to-end acceptance gates in 5.11-5.12 pass.
+**Status: IN PROGRESS** - Modules 5.1-5.8 are complete. Module 5.9 is the next implementation slice. Module 5 must remain incomplete until the full security and end-to-end acceptance gates in 5.11-5.12 pass.
 
 ### Module 5.1: Agent Presence, Profiles, Capacity & Heartbeat
 Status: COMPLETE (2026-08-08). Migration `0028_agent_operational_profiles.sql` adds a forced-RLS tenant profile separate from membership roles. Authenticated API and same-origin BFF routes support self presence/heartbeat, owner/admin profile management, searchable reads, bounded capacity, workload safety, and effective availability summaries. Redis stores only expiring tenant+agent heartbeat keys; PostgreSQL remains authoritative and stale/inactive agents are excluded. Verify with `npm.cmd run verify:module5.1`. Queues and assignments remain deferred to Module 5.2.
@@ -482,22 +482,25 @@ Implementation note: immutable migration `0037_human_agent_inbox_indexes.sql` ad
 
 ### Module 5.7: Agent Actions and Human Reply Delivery
 
-**Status: PLANNED.**
+**Status: COMPLETE (2026-08-09).**
 
-- [ ] Add claiming of eligible unassigned work and complete agent-facing accept/decline controls.
-- [ ] Add encrypted, ordered, idempotent human message persistence and channel-neutral outbound delivery contracts.
-- [ ] Authorize replies only from the accepted assignment owner; suppress AI throughout human takeover.
-- [ ] Complete transfer, snooze/resume, resolve/reopen, and explicit Return to AI workflows in the operational workspace.
-- [ ] Preserve capacity, presence, assignment history, retention, safe handback memory, and usage/cost attribution across every action.
-- [ ] Verify competing claims, duplicate sends, wrong-agent denial, channel delivery failure states, and human-to-AI continuity.
+- [x] Agent-only atomic claim locks the authoritative graph, checks queue/profile/user role, presence, heartbeat, hours, channel, locale, skills, and capacity, reserves once, enters takeover through `TakeoverStateMachineService`, conceals other tenants, and replays the original UUID result.
+- [x] Accepted-owner-only human replies use the existing AES-GCM boundary, conversation sequence lock, retention linkage, immutable safe event, UUID replay record, and paginated transcript. Retrieval, reranking, Qdrant, Voyage, OpenRouter, orchestration, and AI quota work are absent from the send path.
+- [x] PostgreSQL delivery and attempt ledgers own pending/processing/delivered/retry/permanent-failure/cancelled state, provider IDs, safe errors, backoff, and stale processing recovery. The playground adapter completes deterministically after the persistence transaction; web and WhatsApp remain typed interfaces only.
+- [x] The inherited inbox provides claim and a bounded accessible composer only to the accepted agent owner in open, active, unsnoozed, non-transfer-blocked takeover. It keeps one operation UUID across retry and renders only persisted transcript messages.
+- [x] Migration `0040_human_reply_delivery.sql` is immutable, forced-RLS, tenant-keyed, append-only where required, and cascades through conversation retention/purge. Live acceptance exposed deny-by-default bootstrap reconciliation; immutable `0042_human_controls_application_acl.sql` and the reconciler now preserve the exact claim/reply/delivery grants.
+- [x] `npm.cmd run verify:module5.7` passed with competing live claims, encrypted concurrent/replayed sends, wrong-agent/tenant/role denial, deterministic delivery, Modules 5.1-5.6, environment, migration, RLS/auth-RLS, shared/API/dashboard compilation, 72 dashboard tests, lint, production build, and `git diff --check`.
 
 ### Module 5.8: Supervisor and Tenant Controls
 
-**Status: PLANNED.**
+**Status: COMPLETE (2026-08-09).**
 
-- [ ] Let owners/admins manage queues, skills, schedules, capacity, routing strategy, deadlines, and trigger policy without impersonating agents.
-- [ ] Add explicit, audited forced assignment, reassignment, takeover, resolution, and return-to-AI operations.
-- [ ] Keep viewers read-only and platform support outside tenant transcript/mutation authority.
+- [x] Existing `/dashboard/queues`, `/dashboard/team`, and `/dashboard/handoff-policy` remain the only configuration surfaces for routing, eligibility, channels/languages/skills, schedules/timezones/capacity/presence, deadlines, and trigger policy.
+- [x] `SupervisorConversationService` and `/api/v1/tenant/supervisor/conversations/:conversationId/actions` are separate from agent ownership paths. Owner/admin UUID operations require a bounded reason code and encrypted human audit reason.
+- [x] Assign, reassign, force takeover, force resolve, force Return to AI, recovery/requeue, queue change, priority change, and deadline change lock authoritative rows and preserve immutable history. Targets must be active same-tenant users with an agent role, active profiles, queue eligibility, compatible skills/channel/locale, presence/heartbeat/hours, and capacity.
+- [x] Reassignment atomically releases old reservations, creates one accepted owner, blocks late old-owner replies, and records customer-safe events without exposing supervisor reasons. Recovery preserves human suppression while requeued; forced Return to AI releases once and creates only a safe system message.
+- [x] Migration `0041_supervisor_conversation_controls.sql` adds a forced-RLS append-only supervisor replay ledger with composite tenant keys and encrypted reasons; `0042` preserves its read/insert ACL after bootstrap reconciliation. The existing inbox contains the only owner/admin supervisor modal; agents/viewers do not receive the permission.
+- [x] Final `npm.cmd run verify:module5.8` passed in 309.8s and includes the complete 5.7 regression chain, all 44 migrations, RLS/auth-RLS checks, API/shared/dashboard typechecks/builds, dashboard lint, 72 tests, production build, live assignment/reassignment/workload/old-owner/recovery/force-action acceptance, and `git diff --check`.
 
 ### Module 5.9: Realtime Coordination and Notifications
 

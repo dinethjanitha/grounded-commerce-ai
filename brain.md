@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
-> Last repository audit: 2026-08-07
-> Current delivery point: Modules 1-4.7 and Module 5.1-5.6 are complete; Module 5.7 agent actions and human reply delivery is next. Module 5 overall remains incomplete.
+> Last repository audit: 2026-08-09
+> Current delivery point: Modules 1-4.7 and Module 5.1-5.8 are complete; Module 5.9 realtime coordination is next. Module 5 overall remains incomplete.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File
@@ -246,6 +246,9 @@ Current migration sequence:
 0037_human_agent_inbox_indexes.sql
 0038_routing_worker_claim_acl.sql
 0039_routing_orphan_repair.sql
+0040_human_reply_delivery.sql
+0041_supervisor_conversation_controls.sql
+0042_human_controls_application_acl.sql
 ```
 
 Rules for every schema change:
@@ -726,7 +729,7 @@ The only inbox page is `apps/dashboard/src/app/(console)/dashboard/inbox/page.ts
 
 Focused static and live PostgreSQL acceptance is `npm.cmd run module5.6:verify --workspace=apps/api`; cumulative verification is `npm.cmd run verify:module5.6`. The live fixture covers views, filters, stable cursor pages, assigned/offered access, eligible/viewer redaction, unrelated/cross-tenant concealment, encrypted notes/summaries, literal XSS payloads, and a 60-message transcript boundary. Module 5.7 is the next slice.
 
-## 27. Exact Module 5.7 Agent Actions and Human Reply Delivery Prompt
+## 27. Archived Module 5.7 Agent Actions and Human Reply Delivery Prompt
 
 ```text
 You are continuing development of the repository at D:\01 TrpleWLabs\chatbot.
@@ -750,7 +753,41 @@ Test competing claims, idempotent claim replay, capacity accounting, wrong/ineli
 Explicitly defer WebSockets, Redis pub/sub notifications, typing indicators, delivery/read receipts in real external channels, supervisor force actions, SLA analytics, widget, WhatsApp, Flow Builder, lead CRM, and autonomous agent frameworks. When finished, update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md; mark only Module 5.7 complete; keep Module 5 overall incomplete; report every changed file and command result; confirm no applied migration changed and no duplicate dashboard shell/route was created; and provide the exact Module 5.8 prompt. Never run `npm audit fix --force`.
 ```
 
-## 28. Handoff Checklist
+## 28. Modules 5.7 and 5.8 Agent Delivery and Supervisor Controls
+
+Modules 5.7 and 5.8 are complete while Module 5 remains incomplete. Migration `0040_human_reply_delivery.sql` adds forced-RLS, tenant-scoped, immutable claim/send replay records plus authoritative delivery and attempt ledgers. `TakeoverStateMachineService.claim` is agent-role-only and locks the full queue/assignment/profile/capacity graph before reserving one workload unit and accepting ownership. `HumanMessageService` permits only the current accepted agent owner, encrypts bounded text through the conversation AES-GCM boundary, allocates `next_sequence` under the conversation lock, links retention, records only safe metadata, and performs delivery only after the persistence transaction ends. Playground delivery is deterministic and appears through the existing transcript polling; future web and WhatsApp adapters are typed but unimplemented. AI retrieval/generation/provider work is absent and suppression remains active.
+
+Migration `0041_supervisor_conversation_controls.sql` adds the separate forced-RLS, append-only supervisor replay ledger. `SupervisorConversationService` is owner/admin-only and never impersonates an agent. Assign/reassign/force takeover/force resolve/force Return to AI/recovery plus queue, priority, and deadline changes require UUID idempotency, bounded reason codes, an encrypted internal audit reason, same-tenant active agent targets, eligibility and capacity, row locks, immutable history, exact workload release/reservation, and customer-safe events. Old assignment owners lose reply authority atomically. Existing `/dashboard/inbox`, `/dashboard/queues`, `/dashboard/team`, and `/dashboard/handoff-policy` remain the only UI surfaces; no dashboard shell or page was duplicated.
+
+Live acceptance exposed that deny-by-default bootstrap ACL reconciliation removed the `0040`/`0041` grants. Immutable follow-up `0042_human_controls_application_acl.sql` plus the reconciler now preserve exact claim/reply/delivery/supervisor permissions; applied migrations `0040` and `0041` were not edited. Final verification evidence: `npm.cmd run verify:module5.8` passed in 309.8 seconds and included the complete 5.7 chain, environment validation, all 44 migration files, forced/auth RLS, shared/API/dashboard typechecks and builds, Modules 5.1-5.6 live regressions, live competing claims/encrypted concurrent sends/delivery and live supervisor ownership/recovery/force actions, dashboard lint, 72 tests, production route build, and `git diff --check`. No new secret or environment variable was added. Real external-channel delivery, WebSockets, Redis pub/sub, typing, notifications, SLA analytics, widget, WhatsApp, Flow Builder, lead CRM, and autonomous agent frameworks remain deferred.
+
+## 29. Exact Module 5.9 Realtime Coordination Prompt
+
+```text
+You are continuing development of D:\01 TrpleWLabs\chatbot.
+
+Implement Module 5.9: Realtime Coordination and Notifications. First read brain.md, TASKS.md, and DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md completely, then inspect the actual Modules 5.1-5.8 code and immutable migration ledger. Current code and migrations are authoritative. Preserve unrelated worktree changes, leave .claude/ untouched, never expose secrets or .env values, and never modify an applied migration.
+
+Current state: Modules 1-4.7 and Modules 5.1-5.8 are complete; Module 5 remains incomplete. Module 5.7 added agent-only atomic claim, encrypted ordered human replies, PostgreSQL-authoritative delivery/attempt state, deterministic playground delivery, and the existing inbox composer through migration 0040_human_reply_delivery.sql. Module 5.8 added the separate owner/admin SupervisorConversationService, encrypted immutable supervisor reasons/replay, assignment/reassignment/force/recovery controls, and the existing inbox supervisor modal through migration 0041_supervisor_conversation_controls.sql. Immutable migration 0042_human_controls_application_acl.sql preserves the exact application grants after deny-by-default bootstrap reconciliation. TakeoverStateMachineService remains the normal agent transition boundary. PostgreSQL remains authoritative; Redis is rebuildable coordination only.
+
+Add authenticated, tenant-scoped realtime coordination for the existing dashboard inbox. Use WebSockets for browser delivery and Redis pub/sub only for cross-process fan-out. Never make Redis or a socket event authoritative. Every client must fetch or reconcile current PostgreSQL state after connect, reconnect, missed sequence, authorization change, or Redis loss. Use bounded event envelopes with contract version, tenant-safe event type, conversation/entity ID where authorized, monotonically useful cursor/version metadata, safe timestamps, and no transcript content unless the authenticated recipient is currently authorized for that conversation.
+
+Publish safe events after committed mutations for human/customer messages, delivery-state changes, queue entry/change, offers, claim/accept/decline, assignment/reassignment, takeover, transfer, snooze/resume, resolve/reopen, Return to AI, supervisor recovery, and agent presence/heartbeat changes. Do not publish before commit. Do not hold PostgreSQL transactions open for socket or Redis work. Duplicate, delayed, reordered, or lost events must be harmless. Add an outbox or equivalent durable post-commit publication boundary if required; include it in retention, tenant deletion, reset, purge, forced RLS, composite tenant foreign keys, and least-privilege grants.
+
+Authenticate the WebSocket handshake with the existing tenant session security model without exposing JWTs to browser JavaScript. Revalidate tenant status, user status, role, authorization version, and session revocation at connect and periodically or before sensitive subscription changes. Conceal cross-tenant resources. Platform credentials must never enter tenant realtime channels. Owners/admins receive authorized tenant operational events; agents receive only owned/offered/eligible queue metadata consistent with InboxService redaction; viewers remain read-only and receive no sensitive transcript or mutation-only payloads. Immediately disconnect or downgrade revoked, deactivated, role-changed, removed, or suspended sessions.
+
+Extend only the existing apps/dashboard/src/app/(console)/dashboard/inbox/page.tsx workspace and existing AppShell. Do not create another dashboard route, layout, header, navigation, inbox, queue, team, or handoff-policy page. Reuse React Query, Axios/BFF helpers, InboxWorkspace, transcript renderer, badges, toasts, and Lucide icons. Realtime events should invalidate/refetch precise list/detail/message/delivery queries and preserve cursor pagination. Show a compact connection/reconnecting state and safe notification toasts. Do not optimistically mark unsaved messages or uncommitted transitions complete.
+
+Add dashboard notifications first for new offers, assignments, human/customer messages, transfer, supervisor reassignment/recovery, resolve, and Return to AI. Notifications must be bounded, deduplicated, accessible, role-redacted, and link only to conversations the current user can still open. Recheck authorization on navigation. Do not implement email, push, public widget, or WhatsApp notifications yet.
+
+Typing indicators may be implemented only as ephemeral bounded Redis/socket signals with rate limits, short TTLs, no persistence, no message content, and no security or workflow authority. Presence fan-out may accelerate display but PostgreSQL heartbeat/profile state remains authoritative. If typing cannot be completed without weakening boundaries, explicitly defer it and document the deferral.
+
+Create npm.cmd run verify:module5.9 and make it include verify:module5.8. Test tenant isolation, handshake authentication, session revocation, tenant suspension, role changes, viewer/platform denial, subscription authorization, reconnect reconciliation, missed/out-of-order/duplicate events, Redis outage and restart, multi-process fan-out, publish-after-commit, no network/pubsub inside transactions, event redaction, offer/claim races, reassignment blocking old owners, message/delivery updates, Return to AI, exact React Query invalidation, notification deduplication, existing inbox pagination, and all Modules 5.1-5.8 regressions. Run env:verify, db:migrate, db:verify-rls, db:verify-auth-rls, shared/API/dashboard typechecks and builds, dashboard lint/tests/production build, verify:module5.1 through verify:module5.9, and git diff --check.
+
+Explicitly defer real external-channel delivery/read receipts, public widget, WhatsApp, SLA analytics, Flow Builder, lead CRM, and autonomous agent frameworks. After verification, update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md; mark only Module 5.9 complete if its independent gate passes; keep Module 5 overall incomplete; list every migration and changed file; report commands and skipped live checks honestly; confirm no applied migration or duplicate dashboard shell/page was created; and provide the exact Module 5.10 prompt. Never run npm audit fix --force.
+```
+
+## 30. Handoff Checklist
 
 Before ending any future development slice, answer these in the handoff and update this file:
 

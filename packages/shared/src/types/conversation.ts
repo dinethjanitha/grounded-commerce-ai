@@ -94,6 +94,23 @@ export const takeoverTransitionRequestSchema = z.discriminatedUnion('action',[
 ]);
 export type TakeoverStateResult = z.infer<typeof takeoverStateResultSchema>;
 
+export const deliveryStateSchema=z.enum(['pending','processing','delivered','retry_scheduled','permanently_failed','cancelled']);
+export const safeDeliveryErrorCodeSchema=z.enum(['ADAPTER_UNAVAILABLE','TEMPORARY_PROVIDER_FAILURE','PERMANENT_PROVIDER_FAILURE','DELIVERY_TIMEOUT','INVALID_DESTINATION','CANCELLED']);
+export const claimRequestSchema=z.object({operation_id:z.string().uuid()}).strict();
+export const claimResultSchema=takeoverStateResultSchema.extend({contract_version:z.literal('takeover-state-v1')}).strict();
+export const humanMessageRequestSchema=z.object({operation_id:z.string().uuid(),content:z.string().trim().min(1).max(2000)}).strict();
+export const deliveryAttemptSchema=z.object({attempt_number:z.number().int().positive(),state:deliveryStateSchema,safe_error_code:safeDeliveryErrorCodeSchema.nullable(),provider_message_id:z.string().max(255).nullable(),started_at:z.string(),completed_at:z.string().nullable()}).strict();
+export const humanMessageDeliverySchema=z.object({message_id:z.string().uuid(),state:deliveryStateSchema,attempt_count:z.number().int().nonnegative(),next_attempt_at:z.string().nullable(),provider_message_id:z.string().max(255).nullable(),safe_error_code:safeDeliveryErrorCodeSchema.nullable(),delivered_at:z.string().nullable(),failed_at:z.string().nullable(),attempts:z.array(deliveryAttemptSchema).max(10)}).strict();
+export const humanMessageResultSchema=z.object({contract_version:z.literal('human-message-v1'),operation_id:z.string().uuid(),duplicate:z.boolean(),message:conversationMessageSchema,delivery:humanMessageDeliverySchema}).strict();
+export const paginatedHumanMessageStatusSchema=z.object({items:z.array(humanMessageDeliverySchema).max(100),next_cursor:z.string().uuid().nullable()}).strict();
+export const inboxActionResultSchema=z.discriminatedUnion('contract_version',[takeoverStateResultSchema,humanMessageResultSchema]);
+export type HumanMessageResult=z.infer<typeof humanMessageResultSchema>;
+export const supervisorActionSchema=z.enum(['assign','reassign','force_takeover','force_resolve','force_return_to_ai','recover','change_queue','change_priority','change_deadline']);
+export const supervisorReasonCodeSchema=z.enum(['CUSTOMER_SAFETY','AGENT_UNAVAILABLE','MEMBERSHIP_CHANGED','QUEUE_CORRECTION','SLA_INTERVENTION','CUSTOMER_REQUEST','OPERATIONAL_RECOVERY','OTHER']);
+export const supervisorConversationActionSchema=z.object({operation_id:z.string().uuid(),action:supervisorActionSchema,reason_code:supervisorReasonCodeSchema,audit_reason:z.string().trim().min(8).max(500),target_agent_profile_id:z.string().uuid().optional(),target_queue_id:z.string().uuid().optional(),priority:prioritySchema.optional(),deadline_at:z.coerce.date().nullable().optional()}).strict();
+export const supervisorActionResultSchema=z.object({contract_version:z.literal('supervisor-action-v1'),operation_id:z.string().uuid(),duplicate:z.boolean(),conversation_id:z.string().uuid(),action:supervisorActionSchema,lifecycle_status:conversationLifecycleSchema,handling_mode:conversationHandlingSchema,takeover_state:takeoverStateSchema,assignment_id:z.string().uuid().nullable(),assigned_agent_profile_id:z.string().uuid().nullable(),queue_id:z.string().uuid().nullable(),priority:prioritySchema,deadline_at:z.string().nullable(),customer_safe_message:z.string().min(1).max(300)}).strict();
+export type SupervisorConversationAction=z.infer<typeof supervisorConversationActionSchema>;export type SupervisorActionResult=z.infer<typeof supervisorActionResultSchema>;
+
 export const inboxViewSchema = z.enum(['assigned_to_me','offered_to_me','unassigned','waiting','active','snoozed','resolved','archived']);
 export const inboxSortSchema = z.enum(['priority','deadline','wait_time','last_message','created']);
 export const inboxSortOrderSchema = z.enum(['asc','desc']);
@@ -130,7 +147,7 @@ export const workspaceNoteSchema=z.object({id:z.string().uuid(),content:z.string
 export const workspaceDetailSchema=z.object({
   conversation:inboxSummaryRowSchema,customer_status:customerHandlingStatusSchema,current_assignment:assignmentHistorySummarySchema.nullable(),assignments:z.array(assignmentHistorySummarySchema).max(100),handoffs:z.array(handoffHistorySummarySchema).max(100),
   rolling_summary:rollingSummarySchema.nullable(),handback_summary:z.string().max(1200).nullable(),next_action:z.string().max(40).nullable(),collected_details:z.record(z.string(),z.unknown()),notes:z.array(workspaceNoteSchema).max(100),diagnostics:roleRedactedDiagnosticsSchema,
-  permissions:z.object({transcript:z.boolean(),notes:z.boolean(),mutate:z.boolean(),offer_actions:z.boolean()}).strict(),
+  permissions:z.object({transcript:z.boolean(),notes:z.boolean(),mutate:z.boolean(),offer_actions:z.boolean(),claim:z.boolean(),human_reply:z.boolean(),supervisor:z.boolean()}).strict(),
 }).strict();
 export type InboxFilters=z.infer<typeof inboxFiltersSchema>;export type InboxSummaryRow=z.infer<typeof inboxSummaryRowSchema>;export type WorkspaceDetail=z.infer<typeof workspaceDetailSchema>;
 

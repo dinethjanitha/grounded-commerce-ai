@@ -1,11 +1,13 @@
 import { Router,Response } from 'express';
-import { assignmentAcceptSchema,assignmentDeclineSchema,conversationHandbackSchema,conversationIdSchema,conversationReopenSchema,conversationResolveSchema,conversationResumeSchema,conversationSnoozeSchema,conversationTransferSchema,inboxFiltersSchema } from '@ai-saas/shared';
+import { assignmentAcceptSchema,assignmentDeclineSchema,claimRequestSchema,conversationHandbackSchema,conversationIdSchema,conversationReopenSchema,conversationResolveSchema,conversationResumeSchema,conversationSnoozeSchema,conversationTransferSchema,humanMessageRequestSchema,inboxFiltersSchema,supervisorConversationActionSchema } from '@ai-saas/shared';
 import { authenticateJwt,requireRoles,AuthenticatedRequest } from '../../middleware/auth.middleware.js';
 import { OperationsService } from './operations.service.js';
 import { HandoffService } from './handoff.service.js';
 import { RoutingService } from './routing.service.js';
 import { TakeoverStateMachineService } from './takeover-state-machine.service.js';
 import { InboxService } from './inbox.service.js';
+import { HumanMessageService } from './human-message.service.js';
+import { SupervisorConversationService } from './supervisor.service.js';
 export const operationsRouter=Router();operationsRouter.use(authenticateJwt);
 const actor=(req:AuthenticatedRequest)=>({userId:req.user!.userId,role:req.user!.role,requestId:String(req.header('X-Request-ID')||'')});
 operationsRouter.get('/conversation-queues/:queueId/routing-diagnostics',requireRoles('owner','admin','viewer'),async(req:AuthenticatedRequest,res:Response)=>{try{res.json(await RoutingService.diagnostics(req.tenantId!,req.params.queueId));}catch(e){fail(res,e);}});
@@ -13,6 +15,10 @@ operationsRouter.post('/routing/run-once',requireRoles('owner','admin'),async(re
 const fail=(res:Response,e:unknown)=>res.status((e as any)?.statusCode||((e as any)?.name==='ZodError'?400:400)).json({error:(e as any)?.name==='ZodError'?'Validation Error':(e as Error).message});
 operationsRouter.get('/inbox/conversations',async(req:AuthenticatedRequest,res:Response)=>{try{res.json(await InboxService.list(req.tenantId!,actor(req),inboxFiltersSchema.parse(req.query)));}catch(e){fail(res,e);}});
 operationsRouter.get('/inbox/conversations/:conversationId',async(req:AuthenticatedRequest,res:Response)=>{try{res.json(await InboxService.workspace(req.tenantId!,conversationIdSchema.parse(req.params.conversationId),actor(req)));}catch(e){fail(res,e);}});
+operationsRouter.post('/conversations/:conversationId/claim',requireRoles('agent'),async(req:AuthenticatedRequest,res:Response)=>{try{res.json(await TakeoverStateMachineService.claim(req.tenantId!,conversationIdSchema.parse(req.params.conversationId),actor(req),claimRequestSchema.parse(req.body)));}catch(e){fail(res,e);}});
+operationsRouter.post('/conversations/:conversationId/human-messages',requireRoles('agent'),async(req:AuthenticatedRequest,res:Response)=>{try{res.status(201).json(await HumanMessageService.send(req.tenantId!,conversationIdSchema.parse(req.params.conversationId),actor(req),humanMessageRequestSchema.parse(req.body)));}catch(e){fail(res,e);}});
+operationsRouter.get('/conversations/:conversationId/human-messages/:messageId/delivery',async(req:AuthenticatedRequest,res:Response)=>{try{const id=conversationIdSchema.parse(req.params.conversationId);await InboxService.authorize(req.tenantId!,id,actor(req),true);res.json(await HumanMessageService.delivery(req.tenantId!,conversationIdSchema.parse(req.params.messageId)));}catch(e){fail(res,e);}});
+operationsRouter.post('/supervisor/conversations/:conversationId/actions',requireRoles('owner','admin'),async(req:AuthenticatedRequest,res:Response)=>{try{res.json(await SupervisorConversationService.act(req.tenantId!,conversationIdSchema.parse(req.params.conversationId),actor(req),supervisorConversationActionSchema.parse(req.body)));}catch(e){fail(res,e);}});
 operationsRouter.post('/assignments/:assignmentId/accept',requireRoles('owner','admin','agent'),async(req:AuthenticatedRequest,res:Response)=>{try{res.json(await TakeoverStateMachineService.accept(req.tenantId!,conversationIdSchema.parse(req.params.assignmentId),actor(req),assignmentAcceptSchema.parse(req.body)));}catch(e){fail(res,e);}});
 operationsRouter.post('/assignments/:assignmentId/decline',requireRoles('owner','admin','agent'),async(req:AuthenticatedRequest,res:Response)=>{try{res.json(await TakeoverStateMachineService.decline(req.tenantId!,conversationIdSchema.parse(req.params.assignmentId),actor(req),assignmentDeclineSchema.parse(req.body)));}catch(e){fail(res,e);}});
 operationsRouter.get('/conversations/:conversationId/takeover-state',async(req:AuthenticatedRequest,res:Response)=>{try{res.json(await TakeoverStateMachineService.state(req.tenantId!,conversationIdSchema.parse(req.params.conversationId),actor(req)));}catch(e){fail(res,e);}});
