@@ -5,6 +5,7 @@ export * from './types/grounded.js';
 export * from './types/conversation.js';
 export * from './types/assistant.js';
 export * from './types/realtime.js';
+export * from './types/operational-analytics.js';
 export * from './prompts/grounded-sales.prompt.js';
 export * from './prompts/grounded-support.prompt.js';
 export * from './db/client.js';

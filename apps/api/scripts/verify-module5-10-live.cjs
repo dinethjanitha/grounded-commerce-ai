@@ -1,0 +1,5 @@
+require('dotenv').config({path:require('node:path').resolve(__dirname,'../../../.env')});
+const assert=require('node:assert/strict');
+const postgres=require('postgres');
+const {OperationalAnalyticsService}=require('../dist/modules/analytics/operational-analytics.service.js');
+(async()=>{const admin=postgres(process.env.MIGRATION_DATABASE_URL,{max:1});try{const [tenant]=await admin`SELECT id FROM tenants ORDER BY created_at LIMIT 1`;if(!tenant){console.log('Module 5.10 live smoke skipped: no tenant fixture exists.');return;}const result=await OperationalAnalyticsService.overview(tenant.id,{from:new Date(Date.now()-7*86400000),to:new Date(),timezone:'UTC'},{userId:'00000000-0000-0000-0000-000000000000',role:'owner'});assert.equal(result.contract_version,'operational-analytics-v1');assert.equal(typeof result.cost.actual_usd,'string');assert.equal(result.range.timezone,'UTC');const health=await OperationalAnalyticsService.health(tenant.id);assert.equal(health.authoritative,'postgresql');console.log('Module 5.10 live PostgreSQL projection smoke passed.');}finally{await admin.end();}})().catch(error=>{console.error(error.message);process.exitCode=1;});

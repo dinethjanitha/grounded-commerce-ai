@@ -31,7 +31,8 @@
     "module5.6:verify": "npm run build && node scripts/verify-module5-6.cjs && node scripts/verify-module5-6-live.cjs",
     "module5.7:verify": "npm run build && node scripts/verify-module5-7.cjs && node scripts/verify-module5-7-live.cjs",
     "module5.8:verify": "npm run build && node scripts/verify-module5-8.cjs && node scripts/verify-module5-8-live.cjs",
-    "module5.9:verify": "npm run build && node scripts/verify-module5-9.cjs && node scripts/verify-module5-9-live.cjs && node scripts/verify-module5-9-socket-live.cjs"
+    "module5.9:verify": "npm run build && node scripts/verify-module5-9.cjs && node scripts/verify-module5-9-live.cjs && node scripts/verify-module5-9-socket-live.cjs",
+    "module5.10:verify": "npm run build && node scripts/verify-module5-10.cjs && node scripts/verify-module5-10-live.cjs"
   },
   "dependencies": {
     "@ai-saas/shared": "*",

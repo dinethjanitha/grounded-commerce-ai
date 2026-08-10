@@ -419,7 +419,7 @@ The Module 4.7 slice originally deferred live employee operations. Modules 5.1-5
 
 ## 📌 Module 5: Human Agent Conversation Operations, Routing & Takeover
 
-**Status: IN PROGRESS** - Modules 5.1-5.9 are complete. Module 5.10 is the next implementation slice. Module 5 must remain incomplete until the full security and end-to-end acceptance gates in 5.11-5.12 pass.
+**Status: IN PROGRESS** - Modules 5.1-5.10 are complete. Module 5.11 is the next implementation slice. Module 5 must remain incomplete until the full security and end-to-end acceptance gates in 5.11-5.12 pass.
 
 ### Module 5.1: Agent Presence, Profiles, Capacity & Heartbeat
 Status: COMPLETE (2026-08-08). Migration `0028_agent_operational_profiles.sql` adds a forced-RLS tenant profile separate from membership roles. Authenticated API and same-origin BFF routes support self presence/heartbeat, owner/admin profile management, searchable reads, bounded capacity, workload safety, and effective availability summaries. Redis stores only expiring tenant+agent heartbeat keys; PostgreSQL remains authoritative and stale/inactive agents are excluded. Verify with `npm.cmd run verify:module5.1`. Queues and assignments remain deferred to Module 5.2.
@@ -511,16 +511,22 @@ Implementation note: immutable migration `0037_human_agent_inbox_indexes.sql` ad
 - [x] Redis pub/sub uses internal HMAC tenant channels only for fan-out. PostgreSQL remains authoritative; duplicates, gaps, reorder, Redis loss, and reconnects trigger authoritative refetch rather than partial pagination mutation.
 - [x] Event and subscription delivery rechecks Inbox authorization. Owners/admins receive tenant operations, assigned/offered agents receive owned work, eligible agents receive only unassigned queue metadata, unrelated agents are denied, viewers remain redacted/read-only, and platform credentials are denied.
 - [x] The inherited inbox shows connected/reconnecting/degraded health, precise list/detail/message/agent/notification invalidation, safe toasts, cursor-gap recovery, and bounded polling. The existing bell provides accessible read/dismiss notifications with authorization-checked links.
+- [x] Dashboard CSP permits the configured realtime endpoint through validated `REALTIME_PUBLIC_ORIGIN`, converting `http`/`https` origins to `ws`/`wss`; development additionally permits only `ws://127.0.0.1:4000` and `ws://localhost:4000`. The dashboard example environment documents the loopback API origin.
 - [x] Limits cover four sockets per user, 200 per tenant, 25 subscriptions, 4 KiB payloads, 30 client events/minute, 90-second idle/session heartbeat, and 256 KiB slow-consumer buffering.
 - [x] Typing is deferred because no authenticated customer browser socket/session surface exists; an agent-only indicator would be a misleading one-sided contract.
 - [x] Cumulative verify:module5.9 passed in 446.2 seconds with Modules 5.1-5.8, environment/migration/RLS/auth-RLS, shared/API/dashboard checks, 72 dashboard tests, lint, production build, live rollback/commit/outbox/ticket replay/revocation/notification/two-subscriber fan-out, and diff checks. A controlled Redis stop preserved PostgreSQL workflows; restart and fan-out recovery passed.
+- [x] Follow-up local browser acceptance on 2026-08-09 confirmed the inbox realtime badge is connected after applying the CSP origin configuration and restarting the dashboard; the prior red `degraded` state was caused by the browser blocking the API WebSocket upgrade at `connect-src`.
 
 ### Module 5.10: SLA and Operational Analytics
 
-**Status: PLANNED.**
+**Status: COMPLETE (2026-08-10).**
 
-- [ ] Track queue wait, first human response, response time, resolution, abandonment, AI containment, takeover, reassignment, missed SLA, and agent workload.
-- [ ] Keep aggregate reporting tenant-isolated and free of transcript content.
+- [x] Shared `operational-analytics-v1` definitions specify authoritative events, populations, incomplete/reopen behavior, target snapshots, units, aggregation, and unavailable semantics. Incomplete and unavailable observations are never coerced to zero.
+- [x] Migration `0047_operational_analytics.sql` adds one forced-RLS projection row per handoff request and snapshots original queue, priority, first queue entry, queue SLA target, and assignment capacity. Composite tenant foreign keys and cascade deletion apply; aggregate persistence contains no transcript, ciphertext, customer identity, notes, or encrypted reasons.
+- [x] `OperationalAnalyticsService` performs bounded deterministic PostgreSQL upserts. Assignment/message/operational history and the Module 4.5 usage ledger remain authoritative; Redis, WebSockets, browser state, delivery timing, and notifications are not inputs. Exact decimal costs keep actual, estimated, unavailable, and not-applicable states separate.
+- [x] Authenticated overview, SLA, queue, agent, containment, cost, and health routes use inclusive-start/exclusive-end ranges, a 90-day maximum, validated IANA timezones, owner/admin tenant scope, agent self-scope, owner/admin-only health, tenant-auth platform denial, and a five-observation viewer threshold.
+- [x] `/dashboard/analytics` exists only under `(console)/dashboard`, inherits `DashboardLayout` and `AppShell`, and reuses the BFF, React Query, compact tables, badges, colors, and navigation. No duplicate route group, layout, shell, header, inbox, queue, or team surface was created.
+- [x] Final `npm.cmd run verify:module5.10` passed in 565.7 seconds: Modules 5.1-5.9 live regressions, environment validation, 49 immutable migrations, forced/auth RLS, shared/API/dashboard checks, 72 dashboard tests, production builds, realtime/socket acceptance, exact-decimal and DST fixtures, live PostgreSQL projection, and `git diff --check`.
 
 ### Module 5.11: Security and Lifecycle Hardening
 

@@ -1,4 +1,4 @@
-import { BookOpenText, Building2, KeyRound, LayoutDashboard, MessagesSquare, ShieldCheck, UsersRound, ListChecks, UserRoundCog, Inbox } from 'lucide-react';
+import { BookOpenText, Building2, KeyRound, LayoutDashboard, MessagesSquare, ShieldCheck, UsersRound, ListChecks, UserRoundCog, Inbox, ChartNoAxesCombined } from 'lucide-react';
 import type { Route } from 'next';
 
 interface EnabledNavigationItem {
@@ -29,6 +29,7 @@ export const tenantNavigation: NavigationGroup[] = [
       { label: 'Knowledge center', href: '/dashboard/knowledge', icon: BookOpenText },
       { label: 'Chat playground', href: '/dashboard/playground', icon: MessagesSquare },
       { label: 'Inbox', href: '/dashboard/inbox', icon: Inbox },
+      { label: 'Analytics', href: '/dashboard/analytics', icon: ChartNoAxesCombined },
       { label: 'Company', href: '/dashboard/company', icon: Building2 },
       { label: 'Team members', href: '/dashboard/team', icon: UsersRound },
       { label: 'Queues', href: '/dashboard/queues', icon: ListChecks },

@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
-> Last repository audit: 2026-08-09
-> Current delivery point: Modules 1-4.7 and Module 5.1-5.9 are complete; Module 5.10 SLA analytics is next. Module 5 overall remains incomplete.
+> Last repository audit: 2026-08-10
+> Current delivery point: Modules 1-4.7 and Module 5.1-5.10 are complete; Module 5.11 security/lifecycle hardening is next. Module 5 overall remains incomplete.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File
@@ -253,6 +253,7 @@ Current migration sequence:
 0044_realtime_notification_target_guard.sql
 0045_realtime_operational_event_normalization.sql
 0046_realtime_outbox_health.sql
+0047_operational_analytics.sql
 ```
 
 Rules for every schema change:
@@ -797,9 +798,9 @@ Module 5.9 is complete while Module 5 remains incomplete. The existing Express H
 
 Migrations `0043_realtime_coordination_notifications.sql` through `0046_realtime_outbox_health.sql` are immutable and applied. They add forced-RLS tickets, a safe transactional outbox, durable user notifications, unique IDs/cursors, processing leases, attempts, retry scheduling, stale recovery, terminal failure, retention/purge, tenant cascades, exact grants, active-human notification targeting, realtime naming that preserves the established operational-history labels, and sanitized backlog health. PostgreSQL remains authoritative. Redis channels are internal HMAC-derived tenant names and contain bounded envelope metadata only.
 
-The existing inbox never mutates paginated data from socket payloads. It invalidates precise list/detail/message/agent/notification keys, detects duplicate/out-of-order/gapped cursors, refetches on connect/reconnect/degradation, and polls every ten seconds when realtime is unavailable. The existing AppShell bell now displays accessible per-user notifications with read/dismiss state; conversation navigation performs a fresh authorization check. No duplicate page, layout, AppShell, header, or navigation was created.
+The existing inbox never mutates paginated data from socket payloads. It invalidates precise list/detail/message/agent/notification keys, detects duplicate/out-of-order/gapped cursors, refetches on connect/reconnect/degradation, and polls every ten seconds when realtime is unavailable. The existing AppShell bell now displays accessible per-user notifications with read/dismiss state; conversation navigation performs a fresh authorization check. Dashboard CSP configuration validates `REALTIME_PUBLIC_ORIGIN`, converts `http`/`https` to `ws`/`wss`, and adds only the configured WebSocket origin; development also permits the two explicit loopback API origins on port 4000. No duplicate page, layout, AppShell, header, or navigation was created.
 
-Final `npm.cmd run verify:module5.9` passed in 446.2 seconds and included Modules 5.1-5.8, 47 migrations, environment, forced/auth RLS, shared/API/dashboard builds, dashboard lint, 72 tests, production routing, live rollback silence, committed outbox, ticket replay rejection, session revocation, notification targeting, two-subscriber fan-out, and `git diff --check`. A controlled real Redis stop preserved Module 5.8 PostgreSQL workflows; Redis restart, authentication verification, and Module 5.9 fan-out recovery passed. Typing is explicitly deferred because there is no authenticated customer socket/session surface yet. Actual public widget, WhatsApp, external delivery/read receipts, email/push notifications, SLA analytics, Flow Builder, lead CRM, and autonomous-agent frameworks remain deferred.
+Final `npm.cmd run verify:module5.9` passed in 446.2 seconds and included Modules 5.1-5.8, 47 migrations, environment, forced/auth RLS, shared/API/dashboard builds, dashboard lint, 72 tests, production routing, live rollback silence, committed outbox, ticket replay rejection, session revocation, notification targeting, two-subscriber fan-out, and `git diff --check`. A controlled real Redis stop preserved Module 5.8 PostgreSQL workflows; Redis restart, authentication verification, and Module 5.9 fan-out recovery passed. Follow-up local browser acceptance on 2026-08-09 confirmed the inbox changes from red `degraded` to connected after the CSP WebSocket origin fix and dashboard restart. Typing is explicitly deferred because there is no authenticated customer socket/session surface yet. Actual public widget, WhatsApp, external delivery/read receipts, email/push notifications, SLA analytics, Flow Builder, lead CRM, and autonomous-agent frameworks remain deferred.
 
 ## 31. Exact Module 5.10 SLA and Operational Analytics Prompt
 
@@ -825,7 +826,37 @@ Create npm.cmd run verify:module5.10 and make it include verify:module5.9. Test 
 Explicitly defer the full Module 5.11 security/lifecycle audit, Module 5.12 end-to-end release acceptance, real external-channel delivery/read receipts, public widget, WhatsApp, email/push notifications, Flow Builder, lead CRM, revenue/profit reporting, and autonomous agent frameworks. After verification, update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md; mark only Module 5.10 complete; keep Module 5 overall incomplete; list every migration and changed file; report every command and skipped live check honestly; confirm PostgreSQL remains authoritative, Redis loss remains non-blocking, no applied migration changed, and no duplicate dashboard shell/page was created; and provide the exact Module 5.11 prompt.
 ~~~
 
-## 32. Handoff Checklist
+## 32. Module 5.10 SLA, Financial and Operational Analytics
+
+Module 5.10 is complete while Module 5 remains incomplete. Shared `operational-analytics-v1` definitions specify authoritative events, cohorts, incomplete/reopen behavior, target snapshots, units, aggregation, and unavailable semantics for queue wait, first/subsequent human response, outcome-specific resolution, and AI containment.
+
+Immutable migration `0047_operational_analytics.sql` adds a forced-RLS per-handoff episode projection and original queue, priority, queue-entry, SLA-target, and assignment-capacity snapshots. Composite tenant foreign keys and cascade retention/tenant deletion apply. The projection stores no transcript content, ciphertext, customer identity, notes, or encrypted reasons. PostgreSQL handoffs, assignments, message metadata, operational events, conversations, profiles, and the Module 4.5 usage ledger remain authoritative; Redis, WebSockets, browser state, delivery timing, and notifications are never analytics inputs.
+
+Authenticated overview, SLA, queue, agent, containment, cost, and health APIs plus same-origin BFF routes enforce a 90-day maximum, inclusive start/exclusive end, validated IANA timezones, agent self-scope, owner/admin health access, tenant-auth platform denial, and a minimum viewer cohort of five. Exact costs stay decimal strings with actual, estimated, unavailable, and not-applicable states separated. `/dashboard/analytics` exists only under the established `(console)/dashboard` layout and reuses the current AppShell/navigation.
+
+Final `npm.cmd run verify:module5.10` passed in 565.7 seconds. It included Modules 5.1-5.9 live regressions, environment validation, all 49 immutable migration files, forced/auth RLS, shared/API/dashboard typechecks and builds, dashboard lint, 72 tests, production routes, realtime/socket acceptance, deterministic analytics fixtures, live PostgreSQL projection, and `git diff --check`. No new secret or environment variable was introduced.
+
+## 33. Exact Module 5.11 Security and Lifecycle Hardening Prompt
+
+```text
+You are continuing development of D:\01 TrpleWLabs\chatbot.
+
+Implement Module 5.11 only: Security and Lifecycle Hardening. First read brain.md, TASKS.md, and DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md completely, then inspect the actual Modules 5.1-5.10 code, all applied migrations through 0047_operational_analytics.sql, the deny-by-default ACL reconciler, authentication/session middleware, conversation retention worker, routing/realtime workers, InboxService authorization, encrypted conversation boundaries, operational analytics projection, BFF routes, and dashboard role behavior. Current code and applied migrations are authoritative. Preserve unrelated worktree changes, leave .claude/ untouched, never expose .env values or secrets, never modify an applied migration, and never run npm audit fix --force.
+
+Audit and harden forced RLS, tenant-scoped composite foreign keys, least-privilege table/function/sequence grants, owner/admin/agent/viewer/platform authorization, cross-tenant concealment, session revocation, membership/role/version changes, tenant suspension/closure, encrypted transcript/note/handback/supervisor-reason boundaries, append-only histories, operation-id replay, rate and payload limits, and safe error/log behavior across Modules 5.1-5.10. Add only immutable migrations after 0047 where a database correction is required.
+
+Verify lifecycle recovery for stale presence, expired offers, routing leases, transfer intents, inactive/deactivated agents, workload reservations, human-delivery attempts, realtime outbox leases/tickets/notifications, analytics recomputation, retention expiry, conversation reset/deletion, and tenant deletion. PostgreSQL must remain authoritative; Redis, WebSockets, Qdrant, and browser state must remain rebuildable or non-authoritative. Security/lifecycle failures must not corrupt assignments, revive terminal history, leak another tenant, or leave permanent capacity reservations. Do not weaken an existing business transaction by adding network work inside it.
+
+Confirm retention and deletion remove or cascade every Module 5 row, including handoffs, assignments, replay ledgers, notes/tags, delivery state, supervisor operations, realtime state, notifications, and operational analytics, without retaining transcript content or customer identity in aggregate stores. Verify purge/rebuild idempotency, bounded batches, stale recovery, retry/terminal visibility, and restoration after API/Redis restarts. Document production KMS/envelope-encryption, key rotation, backup/restore, monitoring, and incident-response gaps honestly; do not claim those controls are complete without live evidence.
+
+Keep the dashboard architecture unchanged. Reuse the existing `(console)/dashboard` layout, AppShell, inbox, queue, team, handoff-policy, analytics, React Query, BFF, and role-aware components. Do not create another dashboard route group, layout, shell, header, navigation, inbox, queue, team, or analytics page. Platform credentials must not enter tenant routes. Ordinary agents must not see another agent's private metrics or unauthorized conversation data; viewer aggregates must preserve small-cohort suppression.
+
+Create `npm.cmd run verify:module5.11` and make it include `verify:module5.10`. Test RLS/no-context/cross-tenant writes, composite-FK rejection, exact ACLs, revoked sessions, role changes, suspension/closure, agent inactivity and recovery, competing retries, append-only mutation denial, encrypted-at-rest boundaries, operation replay conflicts, payload/rate limits, retention/reset/tenant deletion, stale worker leases, Redis outage/restart, API restart reconstruction, analytics deletion/rebuild, dashboard role redaction, and Modules 5.1-5.10 regressions. Run env verification, migrations, forced/auth RLS, shared/API/dashboard typechecks and builds, dashboard lint/tests/production build, every Module 5 verifier through 5.11, and git diff --check.
+
+Explicitly defer Module 5.12 final end-to-end acceptance, public widget, WhatsApp, external delivery/read receipts, email/push notifications, Flow Builder, lead CRM, employee labor cost, revenue/profit reporting, and autonomous agent frameworks. After verification, update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md; mark only Module 5.11 complete; keep Module 5 overall incomplete; report every migration/file/command and skipped live check; confirm no applied migration changed and no duplicate dashboard shell/page was created; and provide the exact Module 5.12 prompt.
+```
+
+## 34. Handoff Checklist
 
 Before ending any future development slice, answer these in the handoff and update this file:
 
