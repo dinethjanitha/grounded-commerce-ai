@@ -17,7 +17,7 @@ import { AccountSecurityService, SecurityContext } from '../account/account-secu
 import { decryptSecret } from '../../security/secret-encryption.js';
 import { verifyTotpCode } from '../../security/totp.js';
 
-type TokenIdentity = Omit<JwtPayload, 'tokenType' | 'jti'>;
+type TokenIdentity = Omit<JwtPayload, 'tokenType' | 'jti' | 'sessionJti'>;
 
 interface BuiltTokenPair extends TokenPair {
   refreshJti: string;
@@ -501,12 +501,12 @@ export class AuthService {
     };
 
     const accessToken = jwt.sign(
-      { ...identity, tokenType: 'access', jti: accessJti },
+      { ...identity, tokenType: 'access', jti: accessJti, sessionJti: refreshJti },
       env.JWT_SECRET,
       { ...commonOptions, expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions['expiresIn'] }
     );
     const refreshToken = jwt.sign(
-      { ...identity, tokenType: 'refresh', jti: refreshJti },
+      { ...identity, tokenType: 'refresh', jti: refreshJti, sessionJti: refreshJti },
       env.JWT_REFRESH_SECRET,
       { ...commonOptions, expiresIn: env.JWT_REFRESH_EXPIRES_IN as jwt.SignOptions['expiresIn'] }
     );

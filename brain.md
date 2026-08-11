@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
 > Last repository audit: 2026-08-10
-> Current delivery point: Modules 1-4.7 and Module 5.1-5.10 are complete; Module 5.11 security/lifecycle hardening is next. Module 5 overall remains incomplete.
+> Current delivery point: Modules 1-4.7 and Module 5.1-5.12 are complete; typed Flow Builder operations are ready. Module 6 is next.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File
@@ -79,7 +79,7 @@ Product principles:
 
 ### In Progress / Not Started
 
-- **Module 5** — human-agent operations are complete through realtime coordination and notifications; SLA analytics, lifecycle hardening, and final acceptance remain.
+- **Module 5** — complete through security/lifecycle hardening, deterministic end-to-end acceptance, and typed Flow Builder operation readiness.
 - **Module 6** — embeddable web widget.
 - **Module 7** — Meta WhatsApp Cloud API.
 - **Module 8** — foundation, current feature screens, and Module 4.5 usage/provider-cost views exist; leads/history, widget customization, and real profit reporting remain.
@@ -857,6 +857,14 @@ Explicitly defer Module 5.12 final end-to-end acceptance, public widget, WhatsAp
 ```
 
 ## 34. Handoff Checklist
+
+## 35. Module 5 Completion (2026-08-10)
+
+Module 5.11 security and lifecycle hardening and Module 5.12 deterministic end-to-end acceptance are complete. `npm.cmd run verify:module5.11` passed the cumulative Module 5.1-5.10 chain plus migration, RLS/auth-RLS, shared/API/dashboard checks, lifecycle security acceptance, and diff checks. `npm.cmd run verify:module5.12` is the final cumulative gate and adds the typed Flow Operation Registry and the deterministic two-tenant live lifecycle fixture.
+
+Immutable migrations `0048_module5_security_lifecycle_hardening.sql`, `0049_module5_retention_purge_compatibility.sql`, and `0050_handoff_policy_application_acl.sql` add bounded reconciliation and delivery claims, append-only delivery-attempt enforcement, purge compatibility for Module 5 histories, and the missing application policy ACL. No applied migration was edited. PostgreSQL remains authoritative for conversations, assignments, delivery, realtime outbox/notifications, and analytics; Redis loss only removes acceleration/fan-out state and is reconstructed through HTTP/worker reconciliation.
+
+Flow Builder readiness is complete only at the typed server-operation boundary: strict versioned contracts and registry entries cover availability, request, queue routing, assignment, non-blocking queue wait, takeover, and Return to AI. There is no Flow Builder UI, generic executor, or public generic operation endpoint. Production KMS/envelope-key rotation, external channel delivery/read receipts, the public widget, WhatsApp, email/push, CRM, billing, and autonomous execution remain deferred. The exact next module is Module 6: the embeddable web widget.
 
 Before ending any future development slice, answer these in the handoff and update this file:
 

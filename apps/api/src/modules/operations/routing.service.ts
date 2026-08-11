@@ -22,6 +22,18 @@ function inWorkingHours(workingHours: any, timezone: string, now = new Date()) {
 }
 
 export class RoutingService {
+  static async routeConversation(tenantId: string, conversationId: string): Promise<RoutingResult> {
+    if (!tenantId) throw new Error('Authoritative tenant ID is required.');
+    return withTenantContext(tenantId, async (sql: any) => {
+      const [request] = await sql`SELECT h.*,c.channel,c.locale,c.retention_expires_at,q.routing_strategy_config,q.acceptance_timeout_seconds,q.supported_channels,q.supported_languages,q.required_skills,q.preferred_skills,q.is_active AS queue_active
+        FROM handoff_requests h JOIN conversations c ON c.tenant_id=h.tenant_id AND c.id=h.conversation_id JOIN conversation_queues q ON q.tenant_id=h.tenant_id AND q.id=h.queue_id
+        WHERE h.tenant_id=${tenantId} AND h.conversation_id=${conversationId} AND h.status IN ('requested','queued') AND (h.next_routing_at IS NULL OR h.next_routing_at<=CURRENT_TIMESTAMP) AND c.handling_mode='bot_active'
+        FOR UPDATE OF h`;
+      if (!request) throw Object.assign(new Error('ROUTING_REQUEST_NOT_FOUND'), { statusCode: 404 });
+      return this.routeOne(sql, tenantId, request);
+    });
+  }
+
   static async routePending(tenantId: string, batchSize = MAX_BATCH): Promise<RoutingResult[]> {
     if (!tenantId) throw new Error('Authoritative tenant ID is required.');
     return withTenantContext(tenantId, async (sql: any) => {
@@ -53,7 +65,7 @@ export class RoutingService {
       if (agent.membership_status !== 'active') reasons.push('inactive_membership');
       if (!agent.is_active) reasons.push('inactive_user');
       if (!agent.assignment_enabled) reasons.push('assignment_disabled');
-      if (!['owner','admin','agent'].includes(agent.role)) reasons.push('permission_denied');
+      if (agent.role !== 'agent') reasons.push('permission_denied');
       if (agent.configured_presence !== 'available') reasons.push('presence_unavailable');
       if (!agent.heartbeat_at || Date.now() - new Date(agent.heartbeat_at).getTime() > FRESH_SECONDS * 1000) reasons.push('heartbeat_stale');
       if (!request.channel || !(request.channel === 'playground' ? request.supported_channels.includes('playground') : request.supported_channels.includes(request.channel))) reasons.push('channel_mismatch');

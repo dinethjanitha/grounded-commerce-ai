@@ -7,6 +7,7 @@ import { ConversationPurgeWorker } from './modules/conversations/conversation-pu
 import { RoutingWorker } from './modules/operations/routing.worker.js';
 import { RealtimeHub } from './modules/realtime/realtime.hub.js';
 import { RealtimeOutboxWorker } from './modules/realtime/realtime-outbox.worker.js';
+import { Module5LifecycleWorker } from './modules/operations/module5-lifecycle.worker.js';
 import { ConversationCache } from './modules/conversations/conversation.cache.js';
 import { closeDbClient } from '@ai-saas/shared';
 
@@ -18,7 +19,8 @@ async function startServer(): Promise<void> {
   const server=createServer(app);
   RealtimeHub.start(server);
   RealtimeOutboxWorker.start();
-  const shutdown=async()=>{EmailDeliveryWorker.stop();ConversationPurgeWorker.stop();RoutingWorker.stop();RealtimeOutboxWorker.stop();await RealtimeHub.close();await ConversationCache.close();server.close(async()=>{await closeDbClient();process.exit(0);});setTimeout(()=>process.exit(1),10_000).unref();};
+  Module5LifecycleWorker.start();
+  const shutdown=async()=>{EmailDeliveryWorker.stop();ConversationPurgeWorker.stop();RoutingWorker.stop();RealtimeOutboxWorker.stop();Module5LifecycleWorker.stop();await RealtimeHub.close();await ConversationCache.close();server.close(async()=>{await closeDbClient();process.exit(0);});setTimeout(()=>process.exit(1),10_000).unref();};
   process.once('SIGTERM',()=>void shutdown());process.once('SIGINT',()=>void shutdown());
   server.listen(env.PORT, () => {
     console.log(`🚀 Node.js Backend API running on port ${env.PORT} [${env.NODE_ENV}]`);

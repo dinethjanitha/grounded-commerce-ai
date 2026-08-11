@@ -11,6 +11,7 @@ import { conversationRouter } from './modules/conversations/conversation.control
 import { operationsRouter } from './modules/operations/operations.controller.js';
 import { RealtimeHub } from './modules/realtime/realtime.hub.js';
 import { RealtimeOutboxWorker } from './modules/realtime/realtime-outbox.worker.js';
+import { Module5LifecycleWorker } from './modules/operations/module5-lifecycle.worker.js';
 
 const allowedOrigins = new Set(
   env.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean)
@@ -57,6 +58,7 @@ app.get('/health', (_req: Request, res: Response) => {
       routing_worker: env.ROUTING_WORKER_ENABLED ? 'enabled' : 'disabled',
       realtime: RealtimeHub.health(),
       realtime_outbox: RealtimeOutboxWorker.health(),
+      module5_lifecycle: Module5LifecycleWorker.health(),
     },
     timestamp: new Date().toISOString(),
   });

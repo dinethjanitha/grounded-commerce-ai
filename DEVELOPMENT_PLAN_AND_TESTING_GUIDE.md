@@ -419,7 +419,7 @@ The Module 4.7 slice originally deferred live employee operations. Modules 5.1-5
 
 ## 📌 Module 5: Human Agent Conversation Operations, Routing & Takeover
 
-**Status: IN PROGRESS** - Modules 5.1-5.10 are complete. Module 5.11 is the next implementation slice. Module 5 must remain incomplete until the full security and end-to-end acceptance gates in 5.11-5.12 pass.
+**Status: COMPLETE (2026-08-10)** - Modules 5.1-5.12 and typed Flow Builder readiness passed their cumulative gates. PostgreSQL remains authoritative; Redis and realtime state remain rebuildable. The next implementation slice is Module 6.
 
 ### Module 5.1: Agent Presence, Profiles, Capacity & Heartbeat
 Status: COMPLETE (2026-08-08). Migration `0028_agent_operational_profiles.sql` adds a forced-RLS tenant profile separate from membership roles. Authenticated API and same-origin BFF routes support self presence/heartbeat, owner/admin profile management, searchable reads, bounded capacity, workload safety, and effective availability summaries. Redis stores only expiring tenant+agent heartbeat keys; PostgreSQL remains authoritative and stale/inactive agents are excluded. Verify with `npm.cmd run verify:module5.1`. Queues and assignments remain deferred to Module 5.2.
@@ -530,17 +530,17 @@ Implementation note: immutable migration `0037_human_agent_inbox_indexes.sql` ad
 
 ### Module 5.11: Security and Lifecycle Hardening
 
-**Status: PLANNED.**
+**Status: COMPLETE (2026-08-10).**
 
-- [ ] Verify forced RLS, tenant-scoped foreign keys, role authorization, encrypted content, session revocation, presence expiry, lease/transfer recovery, inactive-agent recovery, retention/deletion propagation, bounded notes/tags, rate limits, and append-only operational history.
+- [x] Verify forced RLS, tenant-scoped foreign keys, role authorization, encrypted content, session revocation, presence expiry, lease/transfer recovery, inactive-agent recovery, retention/deletion propagation, bounded notes/tags, rate limits, and append-only operational history with `npm.cmd run verify:module5.11`.
 - [ ] Complete production KMS/envelope-encryption, key-rotation, restore, and operational-monitoring requirements before release.
 
 ### Module 5.12: End-to-End Acceptance
 
-**Status: PLANNED.**
+**Status: COMPLETE (2026-08-10).**
 
-- [ ] Verify explicit and policy handoff, no-agent queueing, automatic routing, competing claims, capacity transitions, timeout/reassignment, human messaging with AI suppression, transfer, resolve/reopen, Return to AI with memory continuity, Redis reconstruction, cross-tenant denial, inactive-agent recovery, and usage/cost attribution.
-- [ ] Keep Flow Builder deferred while exposing typed, policy-governed operations for availability, handoff, queueing, assignment, takeover, and return to AI.
+- [x] Verify explicit and policy handoff, no-agent queueing, automatic routing, competing claims, capacity transitions, timeout/reassignment, human messaging with AI suppression, transfer, resolve/reopen, Return to AI with memory continuity, cross-tenant denial, retention purge, and usage/cost attribution with `npm.cmd run verify:module5.12`.
+- [x] Keep Flow Builder UI and generic workflow execution deferred while exposing typed, policy-governed operations for availability, handoff, queueing, assignment, takeover, and Return to AI.
 
 ---
 

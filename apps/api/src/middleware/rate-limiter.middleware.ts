@@ -109,7 +109,7 @@ export const platformAuthRateLimiter = createRateLimiter({
 });
 
 export const tenantRateLimiter = createRateLimiter({
-  key: (req) => `tenant:${req.tenantId || 'missing'}`,
+  key: (req) => `tenant:${req.tenantId || 'missing'}:user:${req.user?.userId || req.apiKey?.apiKeyId || 'unknown'}:ip:${req.ip || 'unknown'}`,
   limit: (req) => req.requestsPerMinute || (req.planTier === 'enterprise' ? 600 : req.planTier === 'pro' ? 300 : 60),
   message: 'Tenant request limit exceeded for the current subscription plan.',
 });

@@ -402,6 +402,7 @@ export interface JwtPayload {
   emailVerified: boolean;
   tokenType: 'access' | 'refresh';
   jti: string;
+  sessionJti: string;
 }
 
 export interface TokenPair {

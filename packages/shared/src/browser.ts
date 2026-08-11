@@ -5,3 +5,4 @@ export * from './types/conversation.js';
 export * from './types/assistant.js';
 export * from './types/realtime.js';
 export * from './types/operational-analytics.js';
+export * from './types/flow-operations.js';

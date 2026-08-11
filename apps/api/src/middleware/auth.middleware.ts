@@ -38,7 +38,7 @@ export async function authenticateJwt(req: AuthenticatedRequest, res: Response, 
       audience: env.JWT_AUDIENCE,
     }) as JwtPayload;
 
-    if (decoded.tokenType !== 'access') {
+    if (decoded.tokenType !== 'access' || !decoded.sessionJti) {
       throw new Error('Expected an access token.');
     }
     if (env.REQUIRE_EMAIL_VERIFICATION && !decoded.emailVerified) {
@@ -49,8 +49,17 @@ export async function authenticateJwt(req: AuthenticatedRequest, res: Response, 
     const sql = getDbClient();
     const rows = await sql`SELECT * FROM get_access_context(${decoded.userId}, ${decoded.tenantId})`;
     const context = rows[0];
+    const [session] = await withTenantContext(decoded.tenantId, (tenantSql) => tenantSql`
+      SELECT 1 FROM refresh_tokens
+      WHERE tenant_id = ${decoded.tenantId} AND user_id = ${decoded.userId}
+        AND jti = ${decoded.sessionJti} AND revoked_at IS NULL AND expires_at > CURRENT_TIMESTAMP
+    `);
     if (!context || !context.user_is_active || context.tenant_status !== 'active') {
       res.status(403).json({ error: 'Access is blocked because the account or company is inactive.' });
+      return;
+    }
+    if (!session) {
+      res.status(401).json({ error: 'The session has been revoked or expired.' });
       return;
     }
     if (
