@@ -36,8 +36,11 @@ publicWidgetConversationRouter.post('/start', async (req: WidgetSessionRequest, 
   const conversation=await ConversationService.get(session.tenantId, started.conversation.id); res.status(started.created?201:200).json({conversation,created:started.created});
 } catch(e){ fail(res,e); } });
 publicWidgetConversationRouter.get('/:conversationId/messages', async (req: WidgetSessionRequest,res) => { try {
-  const session=sessionOf(req); await WidgetService.authorizeConversation(session,z.string().uuid().parse(req.params.conversationId));
-  res.json(await ConversationService.customerMessages(session.tenantId,req.params.conversationId,widgetHistoryQuerySchema.parse(req.query)));
+  const session=sessionOf(req); const conversationId=z.string().uuid().parse(req.params.conversationId); await WidgetService.authorizeConversation(session,conversationId);
+  res.json({ ...await ConversationService.customerMessages(session.tenantId,conversationId,widgetHistoryQuerySchema.parse(req.query)), customer_status: await WidgetService.customerStatus(session,conversationId) });
+} catch(e){ fail(res,e); } });
+publicWidgetConversationRouter.get('/:conversationId/status', async (req: WidgetSessionRequest,res) => { try {
+  const session=sessionOf(req); const id=z.string().uuid().parse(req.params.conversationId); await WidgetService.authorizeConversation(session,id); res.json(await WidgetService.customerStatus(session,id));
 } catch(e){ fail(res,e); } });
 publicWidgetConversationRouter.post('/:conversationId/messages', async (req: WidgetSessionRequest,res) => { try {
   const session=sessionOf(req); const id=z.string().uuid().parse(req.params.conversationId); await WidgetService.authorizeConversation(session,id);

@@ -152,6 +152,21 @@ export class WidgetService {
     return rows[0];
   }
 
+  /** Customer-safe lifecycle projection; internal IDs, staff data and diagnostics never leave the API. */
+  static async customerStatus(session: { tenantId:string; customerId:string; identityId:string }, conversationId:string) {
+    return withTenantContext(session.tenantId, async (sql:any) => {
+      const [row] = await sql`SELECT c.lifecycle_status,c.handling_mode,c.takeover_state,
+        EXISTS(SELECT 1 FROM conversation_assignments a WHERE a.tenant_id=c.tenant_id AND a.conversation_id=c.id AND a.status='accepted') AS assigned,
+        EXISTS(SELECT 1 FROM handoff_requests h WHERE h.tenant_id=c.tenant_id AND h.conversation_id=c.id AND h.status IN ('requested','queued','assigned')) AS queued
+        FROM conversations c WHERE c.tenant_id=${session.tenantId} AND c.id=${conversationId} AND c.customer_id=${session.customerId} AND c.identity_id=${session.identityId} AND c.channel='web' AND c.deletion_requested_at IS NULL`;
+      if (!row) throw new Error('Widget conversation is unavailable.');
+      if (row.lifecycle_status === 'resolved' || row.lifecycle_status === 'archived') return { state:'resolved', message:'This conversation is closed.', queue:'none', assigned_human:false, ai_responses_suppressed:true };
+      if (row.handling_mode === 'human_takeover' || row.assigned) return { state:'human_active', message:'A team member is handling this conversation.', queue:'assigned', assigned_human:true, ai_responses_suppressed:true };
+      if (row.queued || ['handoff_requested','queued','assigned'].includes(row.takeover_state)) return { state:'waiting_for_team', message:'Your message is waiting for the team.', queue:'queued', assigned_human:false, ai_responses_suppressed:false };
+      return { state:'ai_active', message:'AI assistance is active.', queue:'none', assigned_human:false, ai_responses_suppressed:false };
+    });
+  }
+
   static async createRealtimeTicket(session: { tenantId:string; installationId:string; sessionId:string; origin:string }, conversationId:string) {
     const raw = randomKey('wst_');
     const expires = new Date(Date.now()+60_000);

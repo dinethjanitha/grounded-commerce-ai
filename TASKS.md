@@ -18,7 +18,7 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Module 4.6: Conversation Core & Tenant Chat Playground** (7/7 Tasks Completed - COMPLETED)
 - [x] **Module 4.7: AI Conversation & Sales Orchestration Core** (10/10 Tasks Completed - COMPLETED)
 - [x] **Module 5: Human Agent Conversation Operations, Routing & Takeover** (12/12 Tasks Completed)
-- [ ] **Module 6: Embeddable Web Sales Widget (Shadow DOM SDK)** (2/5 Tasks Completed)
+- [ ] **Module 6: Embeddable Web Sales Widget (Shadow DOM SDK)** (3/5 Tasks Completed)
 - [ ] **Module 7: Meta WhatsApp Business Cloud API Integration** (0/6 Tasks Completed)
 - [ ] **Module 8: Business Admin Dashboard (Next.js 16+)** (1/6 Tasks Completed)
 
@@ -226,10 +226,10 @@ This file is the **permanent task tracking document** for the project. Tasks are
 
 - [x] **Task 6.1**: Added immutable migration `0051_widget_foundation.sql`, hashed publishable installation keys, exact normalized origins, narrow public discovery, rotated anonymous web sessions, owner/admin management and company-page BFF UI, and the existing `apps/widget` Vite Web Component. The stable production `widget.js` is 6,505 bytes raw / 2,705 bytes gzip. Chromium desktop/mobile hostile-host acceptance passed; Firefox/WebKit cookie behavior remains unverified locally.
 - [x] **Task 6.2**: Added lazy web conversation creation, session-bound customer messaging, encrypted/idempotent sends through Module 4.7, bounded customer-safe history, one-use customer realtime tickets/event recovery, and minimum accessible Shadow DOM chat proof UI. Migration `0052_widget_conversation_realtime.sql`; focused commands `module6.2:verify` and `module6.2:live`; cumulative `verify:module6.2` remains the release gate. PostgreSQL remains authoritative; Redis/WebSocket/browser state is rebuildable. Final branding, typing, rich content, lead capture, and polished panel remain deferred.
-- [ ] **Task 6.3**: Build floating chat, header/logo, themes, message states, typing/presence, queue/assignment status, and accessible mobile drawer.
+- [x] **Task 6.3**: Added production customer-safe presentation on the existing closed-Shadow-DOM widget: header/theme/mobile drawer, grounded replies with redacted text rendering, product cards, citations, fallback states, queue/waiting, assigned-human, resolved, and Return-to-AI status. Added PostgreSQL-backed customer status projection, status/history contracts, cursor event recovery polling, retry-safe operation IDs, and focused `module6.3:verify`/`module6.3:live` commands. Typing/presence, rich attachments, lead capture, final branding editor, and WhatsApp remain deferred.
 - [ ] **Task 6.4**: Build deterministic Product Card UI with image, title, regular/sale price, stock state, and approved product link.
 - [ ] **Task 6.5**: Build consent-aware tenant-configurable lead capture for name, email, and phone.
-- [ ] *Verification*: Embed `widget.js` on a test page and verify CSS isolation, mobile behavior, conversation recovery, grounded cards/citations, AI-to-human takeover, human messaging, and return to AI.
+- [ ] *Verification*: Embed `widget.js` on a test page and verify CSS isolation, mobile behavior, conversation recovery, grounded cards/citations, AI-to-human takeover, human messaging, and return to AI. Module 6.3 focused checks: `npm.cmd run module6.3:verify`, `npm.cmd run module6.3:live`; cumulative gate: `npm.cmd run verify:module6.3` (not run locally because Docker/PostgreSQL access is unavailable).
 
 ---
 

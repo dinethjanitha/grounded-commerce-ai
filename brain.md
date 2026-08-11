@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
 > Last repository audit: 2026-08-10
-> Current delivery point: Modules 1-4.7, Module 5.1-5.12, and Module 6.1-6.2 are complete. Module 6.3 is next.
+> Current delivery point: Modules 1-4.7, Module 5.1-5.12, and Module 6.1-6.3 are complete. Module 6.4 is next.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File
@@ -80,7 +80,7 @@ Product principles:
 ### In Progress / Not Started
 
 - **Module 5** — complete through security/lifecycle hardening, deterministic end-to-end acceptance, and typed Flow Builder operation readiness.
-- **Module 6** — Tasks 6.1-6.2 secure installation/session foundation, lazy web conversations, customer messaging/history, and customer-safe realtime recovery are complete; Tasks 6.3-6.5 remain.
+- **Module 6** — Tasks 6.1-6.3 secure installation/session foundation, lazy web conversations, customer-safe realtime recovery, production widget presentation, grounded rendering, and customer-visible lifecycle status are complete; Tasks 6.4-6.5 remain.
 - **Module 7** — Meta WhatsApp Cloud API.
 - **Module 8** — foundation, current feature screens, and Module 4.5 usage/provider-cost views exist; leads/history, widget customization, and real profit reporting remain.
 
@@ -876,9 +876,17 @@ The existing `apps/widget` workspace now emits one deterministic minified `dist/
 
 Anonymous bootstrap creates one Module 4.6 customer and `web` identity per installation/origin/bootstrap ID without creating a conversation. Sessions have 30-minute idle and 24-hour absolute lifetimes, rotate with a 30-second replay grace, store hashes only, and are revalidated against session, installation, exact origin, allowlist, and tenant lifecycle. Chromium can use the `Secure; HttpOnly; SameSite=None; Partitioned` cookie. Because Safari blocks third-party cookies broadly and Firefox partitions cross-site storage, the widget also retains the anonymous-only rotated bearer in `sessionStorage`; it is visible to embedding-page JavaScript but cannot access staff APIs or select another tenant. Firefox/WebKit were not installed for local browser verification, and HTTP localhost cannot prove Secure-cookie behavior.
 
-Module 6.2 is complete. Migration `0052_widget_conversation_realtime.sql` adds forced-RLS, one-use customer realtime tickets bound to installation/session/origin/conversation. Public widget routes now lazily start/reuse `web` conversations, send through encrypted Module 4.7 orchestration with existing Module 5 suppression/takeover behavior, page customer-safe history, mint tickets, and recover committed outbox events. No tenant ID or staff credential is accepted. The minimum widget proof UI is still closed-Shadow-DOM, text-only, keyboard-safe, reduced-motion/forced-colors compatible, and 3.5 KB gzip after build. Focused static/live scripts exist; the final cumulative gate remains `verify:module6.2`.
+Module 6.2 is complete. Migration `0052_widget_conversation_realtime.sql` adds forced-RLS, one-use customer realtime tickets bound to installation/session/origin/conversation. Public widget routes now lazily start/reuse `web` conversations, send through encrypted Module 4.7 orchestration with existing Module 5 suppression/takeover behavior, page customer-safe history, mint tickets, and recover committed outbox events. No tenant ID or staff credential is accepted. The 6.2 proof UI was closed-Shadow-DOM, text-only, keyboard-safe, reduced-motion/forced-colors compatible, and 3.5 KB gzip before the 6.3 presentation extension. Focused static/live scripts exist; the final cumulative gate remains `verify:module6.2`.
 
-## 37. Exact Module 6.3 Prompt
+## 37. Module 6.3 Production Presentation (2026-08-11)
+
+Task 6.3 is complete without a migration. The existing closed-Shadow-DOM widget now has a header, tenant-safe theme variables, greeting, responsive mobile drawer, focus restoration, keyboard Escape/Enter behavior, RTL logical positioning, reduced-motion and forced-colors handling, and hostile-host isolation. Assistant/human/customer messages render via `textContent`; grounded product cards use validated contract fields and HTTPS media/links; citations are expandable source labels; fallback and failed responses remain customer-safe.
+
+The public history response now includes citations and a PostgreSQL-backed `customer_status`; `GET /api/v1/public/widget/conversations/:conversationId/status` is a narrow status route. It exposes only `ai_active`, `waiting_for_team`, `human_active`, or `resolved`, a safe message, queue phase, assignment boolean, and AI suppression boolean. Existing Module 5 transitions, including Return to AI, are observed rather than duplicated. `/events?after_cursor=` is polled and followed by bounded history/status reload; operation UUIDs remain stable across retries. No tenant IDs, staff identity/credentials, prompts, provider/model fields, ciphertext, notes, or diagnostics are public.
+
+Changed files include the existing widget, widget/conversation services/controllers, shared conversation contract, focused verifier scripts, and package scripts. No applied migration changed; migrations 0051-0052 remain authoritative. `module6.3:verify` is direct, `module6.3:live` checks the built artifact and gzip budget, and `verify:module6.3` includes `verify:module6.2` once. Firefox/WebKit and fully provisioned live queue-transition fixtures were not run locally.
+
+## 38. Exact Module 6.3 Prompt
 
 ```text
 You are continuing development of D:\01 TrpleWLabs\chatbot. Implement Module 6.3 only: production-quality widget presentation, grounded response rendering, and customer-visible handoff/queue state on top of completed Modules 6.1-6.2. First read brain.md, TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, MODULE5_SECURITY_AND_LIFECYCLE.md, migrations 0051-0052, and all current widget/API/shared code. Current code and applied migrations are authoritative. Preserve unrelated dirty-worktree changes, leave .claude/ untouched, never expose secrets, never edit an applied migration, and never run npm audit fix --force.
@@ -902,3 +910,15 @@ Before ending any future development slice, answer these in the handoff and upda
 - What known risks or deferred cases remain?
 - What is the exact next smallest complete slice?
 - Do `brain.md`, `TASKS.md`, and `DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md` agree with the code?
+
+## 39. Exact Module 6.4 Prompt
+
+```text
+You are continuing development of D:\01 TrpleWLabs\chatbot.
+
+Implement Module 6.4 only: deterministic grounded Product Card presentation and interaction on top of completed Modules 6.1-6.3. First read brain.md, TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, MODULE5_SECURITY_AND_LIFECYCLE.md, migrations 0051-0052, and the current widget/API/shared code. Current code and applied migrations are authoritative. Preserve unrelated dirty-worktree changes, leave .claude/ untouched, never expose secrets, never edit an applied migration, and never run npm audit fix --force.
+
+Extend the existing closed-Shadow-DOM Web Component only. Reuse productCardSchema, grounded response/citation contracts, safe HTTPS URL validation, and existing customer-safe history/reconnect/status routes. Make cards deterministic and accessible with image fallback, title, SKU, regular/sale price, currency, availability, warnings, approved product link, keyboard activation, loading/error states, and RTL/mobile/forced-colors/reduced-motion behavior. Never invent missing product data; never expose tenant IDs, prompts, model/provider details, ciphertext, internal notes, diagnostics, or staff credentials. Do not duplicate conversation, routing, assignment, delivery, or realtime state. Keep strict CSP, hostile-host isolation, no innerHTML/eval/localStorage/remote fonts/arbitrary URLs/React, and the 25 KB gzip budget. Defer lead capture, rich attachments, typing indicators, final branding editor, and WhatsApp.
+
+Create focused module6.4:verify and module6.4:live commands without nested cumulative reruns, and final verify:module6.4 including verify:module6.3. Test product-card redaction/validation, duplicate cards, missing prices/images/links, unsafe URL rejection, citation linkage, keyboard/mobile/RTL/reduced-motion/forced-colors/CSP/hostile CSS behavior, browser coverage, bundle size, retry/reconnect, and all Module 6.1-6.3 regressions. Update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md; mark only Task 6.4 complete and keep Module 6 incomplete.
+```

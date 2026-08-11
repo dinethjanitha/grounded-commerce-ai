@@ -99,14 +99,21 @@ export function buildGroundedContract(input: { query: string; locale: string; ch
   const productCards: ProductCard[] = [];
   for (const item of safeEvidence.filter((x) => x.sourceType === 'product')) {
     const p = (item.raw.product || {}) as Record<string, any>;
-    const url = (value: unknown) => typeof value === 'string' && /^https?:\/\//i.test(value) ? value : null;
+    const url = (value: unknown) => {
+      if (typeof value !== 'string' || !value.trim()) return null;
+      try {
+        const parsed = new URL(value);
+        if (parsed.protocol !== 'https:' || parsed.username || parsed.password || !parsed.hostname) return null;
+        return parsed.toString();
+      } catch { return null; }
+    };
     const image = url(p.image_url); const productUrl = url(p.product_url);
     const name = String(p.name || p.product_name || item.raw.title || '').replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f]/g, '').trim();
     if (!name) continue;
     const price = p.price == null || p.price === '' ? null : String(p.price);
     const salePrice = p.sale_price == null || p.sale_price === '' ? null : String(p.sale_price);
     const currency = p.currency && /^[A-Za-z]{3}$/.test(String(p.currency).trim()) ? String(p.currency).trim().toUpperCase() : null;
-    const cardWarnings = [...(price ? [] : ['PRICE_MISSING']), ...(productUrl ? [] : ['PRODUCT_URL_MISSING']), ...(image || !p.image_url ? [] : ['IMAGE_URL_INVALID']), ...(p.currency && !currency ? ['CURRENCY_INVALID'] : [])];
+    const cardWarnings = [...(price ? [] : ['PRICE_MISSING']), ...(price && !currency ? ['CURRENCY_MISSING'] : []), ...(productUrl ? [] : ['PRODUCT_URL_MISSING']), ...(image || !p.image_url ? [] : ['IMAGE_URL_INVALID']), ...(p.currency && !currency ? ['CURRENCY_INVALID'] : []), ...(p.availability ? [] : ['AVAILABILITY_UNKNOWN'])];
     const card = productCardSchema.parse({ name, sku: p.sku || p.product_code || null, price, sale_price: salePrice, currency, availability: p.availability ?? null, image_url: image, product_url: productUrl, category: p.category ?? null, source_reference: item.ref.reference_id, buy_enabled: Boolean(productUrl), warnings: cardWarnings });
     productCards.push(card);
   }
@@ -118,10 +125,14 @@ export function buildGroundedContract(input: { query: string; locale: string; ch
   const selectedProductCards = exactProducts.length ? exactProducts : productCards;
   const productKeys = new Map<string, string>(); let conflict = false;
   for (const card of selectedProductCards) { const key = card.sku?.toLowerCase(); if (!key) continue; const value = JSON.stringify([card.price, card.sale_price, card.currency, card.availability]); if (productKeys.has(key) && productKeys.get(key) !== value) conflict = true; productKeys.set(key, value); }
+  const orderedCards = [...selectedProductCards].sort((a, b) => {
+    const identity = (card: ProductCard) => (card.sku || card.name).normalize('NFKC').toLocaleLowerCase();
+    return identity(a).localeCompare(identity(b)) || a.source_reference.localeCompare(b.source_reference);
+  });
   const deduplicatedProductCards: ProductCard[] = [];
   const seenProducts = new Set<string>();
-  for (const card of selectedProductCards) {
-    const identity = (card.sku || card.name).toLocaleLowerCase();
+  for (const card of orderedCards) {
+    const identity = (card.sku || card.name).normalize('NFKC').toLocaleLowerCase();
     if (seenProducts.has(identity)) continue;
     seenProducts.add(identity);
     deduplicatedProductCards.push(card);

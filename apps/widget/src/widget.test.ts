@@ -13,4 +13,22 @@ describe('widget host', () => {
     expect(element.shadowRoot).toBeNull();
     expect(() => customElements.define('triplew-chat-widget-v1', ctor!)).toThrow();
   });
+
+  it('accepts only HTTPS product media and links', () => {
+    return import('./widget').then(({ safeHttps }) => {
+      expect(safeHttps('https://shop.example/product')).toBe('https://shop.example/product');
+      expect(safeHttps('http://shop.example/product')).toBeNull();
+      expect(safeHttps('javascript:alert(1)')).toBeNull();
+      expect(safeHttps('not a url')).toBeNull();
+    });
+  });
+
+  it('keeps customer rendering boundaries out of the bundle source', async () => {
+    const source = await import.meta.glob('./widget.ts', { query: '?raw', import: 'default', eager: true })['./widget.ts'] as string;
+    expect(source).not.toContain('innerHTML');
+    expect(source).not.toContain('localStorage');
+    expect(source).not.toContain('tenant_id');
+    expect(source).toContain('textContent');
+    expect(source).toContain('citations');
+  });
 });

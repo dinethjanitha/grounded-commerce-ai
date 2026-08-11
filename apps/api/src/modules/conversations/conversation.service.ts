@@ -60,6 +60,7 @@ export class ConversationService {
     return { messages: result.messages.filter((m: any) => ['customer','assistant','human'].includes(m.role)).map((m: any) => ({
       id:m.id, conversation_id:m.conversation_id, sequence_number:m.sequence_number, role:m.role, content:m.content,
       status:m.status, response_state:m.response_state, product_cards:m.product_cards || [], fallback:m.fallback, created_at:m.created_at,
+      citations:(m.citations || []).map((citation:any) => ({ reference_id:citation.reference_id, label:citation.label, source_title:citation.source_title, page:citation.page })),
     })), next_before_sequence: result.next_before_sequence };
   }
   static async ensurePlaygroundIdentity(tenantId: string, actor: Actor, locale: string) {

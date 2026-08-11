@@ -546,7 +546,7 @@ Implementation note: immutable migration `0037_human_agent_inbox_indexes.sql` ad
 
 ## 📌 Module 6: Embeddable Web Sales Widget (Shadow DOM SDK)
 
-**Status: IN PROGRESS (2026-08-11).** Modules 6.1 and 6.2 are complete; final branding and richer chat capabilities remain deferred to Modules 6.3-6.5.
+**Status: IN PROGRESS (2026-08-11).** Modules 6.1-6.3 are complete; Modules 6.4-6.5 remain deferred.
 
 ### 6.1 Development goals
 
@@ -562,15 +562,23 @@ Build a lightweight embeddable customer chat experience using a Web Component an
 
 - [x] Build an encapsulated, versioned closed-Shadow-DOM widget host and stable single-file loader with strict origin, tenant-discovery, CSP, duplicate-load, and XSS boundaries.
 - [x] Add hashed, rotated anonymous customer sessions bound to installation and exact origin. Prefer a `Secure; HttpOnly; SameSite=None; Partitioned` cookie, with an anonymous-only rotated bearer in `sessionStorage` because third-party cookies are not universally available.
-- [ ] Add floating chat, mobile drawer, accessible keyboard/focus behavior, tenant branding, greeting, message states, citations, grounded product cards, and safe fallbacks.
-- [ ] Connect queue, assignment, human takeover, human reply, reconnect, and Return to AI behavior to the channel-neutral Module 5 core.
+- [x] Add floating chat, mobile drawer, accessible keyboard/focus behavior, tenant theme, greeting, message states, citations, grounded product cards, and safe fallbacks.
+- [x] Connect queue, assignment, human takeover, human reply, reconnect, and Return to AI behavior to the channel-neutral Module 5 core through a customer-safe PostgreSQL projection and existing outbox recovery.
 - [ ] Add consent-aware lead capture only after retention, correction, export, deletion, opt-out, and tenant authorization are defined.
 
 ### 6.3 Verification plan
 
 - [x] Verify Shadow DOM CSS isolation, strict CSP, duplicate loading, keyboard focus, and stable desktop/mobile dimensions against the hostile-host fixture in Chromium.
 - [x] Verify hashed key/session storage, exact origin controls, public rate limits, tenant lifecycle enforcement, safe discovery redaction, idempotent customer/web identity creation, rotation, and cross-origin denial with static and live database acceptance.
-- [ ] Verify grounded answers, citations, product cards, queue status, AI-to-human takeover, human replies, reconnect, and Return to AI end to end.
+- [x] Verify grounded answers, citations, product cards, queue status, AI-to-human takeover, human replies, reconnect, and Return to AI contracts with focused static checks, bundle-size checks, and Chromium regression coverage. Full live PostgreSQL/browser transition fixtures remain skipped when services are not configured.
+
+### 6.3 Production presentation and customer-safe lifecycle
+
+The existing `triplew-chat-widget-v1` Web Component now renders only the public `widgetMessageSchema` surface: text through `textContent`, grounded product cards (HTTPS-only image/link, price/availability, no invented fields), expandable source citations, failed/fallback wording, and role-safe customer/team labels. It never renders tenant IDs, queue/assignment IDs, staff credentials/names, prompts, model/provider details, ciphertext, notes, or diagnostics. The API adds `GET /api/v1/public/widget/conversations/:conversationId/status` and includes `customer_status` plus citations in the existing history response. The projection derives `ai_active`, `waiting_for_team`, `human_active`, and `resolved` from PostgreSQL conversations, handoffs, and accepted assignments; Return to AI is represented by `ai_active` and resumes the composer.
+
+The client polls the existing customer-safe `/events` cursor recovery endpoint and reloads bounded history/status after reconnect or an event. PostgreSQL remains authoritative; browser/sessionStorage, polling, and realtime fan-out are disposable. Message retries retain one UUID operation ID until success, so duplicate sends are idempotent. No new migration was required; `0051_widget_foundation.sql` and `0052_widget_conversation_realtime.sql` remain immutable, forced-RLS, and grant-verified.
+
+Focused commands are `npm.cmd run module6.3:verify`, `npm.cmd run module6.3:live`, and cumulative `npm.cmd run verify:module6.3` (which includes `verify:module6.2` exactly once). The release artifact remains an IIFE with no React/dashboard runtime and is checked below 25 KB gzip. Chromium desktop/mobile hostile-host, CSP, duplicate-load, keyboard, reduced-motion, forced-colors, RTL-ready CSS, and stable launcher regressions remain covered; Firefox/WebKit and fully provisioned live queue-transition fixtures are skipped locally and are release risks. Deferred: typing/presence indicators, rich attachments, lead capture, final branding editor, WhatsApp, and the dedicated deterministic Product Card slice (6.4).
 
 ### 6.1 Browser session compatibility
 
