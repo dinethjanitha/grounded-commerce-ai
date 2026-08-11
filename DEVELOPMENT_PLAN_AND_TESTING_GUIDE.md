@@ -546,7 +546,7 @@ Implementation note: immutable migration `0037_human_agent_inbox_indexes.sql` ad
 
 ## 📌 Module 6: Embeddable Web Sales Widget (Shadow DOM SDK)
 
-**Status: IN PROGRESS (2026-08-11).** Modules 6.1-6.3 are complete; Modules 6.4-6.5 remain deferred.
+**Status: IN PROGRESS (2026-08-11).** Modules 6.1-6.4 are complete; Module 6.5 remains deferred.
 
 ### 6.1 Development goals
 

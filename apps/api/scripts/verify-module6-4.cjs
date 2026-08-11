@@ -1,0 +1,11 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve(__dirname, '../../..');
+const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
+const must = (value, message) => { if (!value) throw new Error(message); };
+const widget = read('apps/widget/src/widget.ts');
+const grounded = read('packages/shared/src/types/grounded.ts');
+for (const token of ['productCardSchema', 'source_reference', 'AVAILABILITY_UNKNOWN', 'CURRENCY_MISSING', 'normalize(\'NFKC\')', 'protocol !== \'https:\'']) must(grounded.includes(token), `Grounded product contract missing ${token}`);
+for (const token of ['safeHttps', 'Image unavailable', 'Availability unknown', 'Price unavailable', 'Regular', 'Sale', 'noopener noreferrer', 'referrerPolicy', 'Product ${card.name}', 'card.warnings']) must(widget.includes(token), `Widget product presentation missing ${token}`);
+for (const forbidden of ['innerHTML', 'eval(', 'localStorage', 'tenant_id', 'ciphertext', 'provider_details']) must(!widget.includes(forbidden), `Unsafe customer surface token ${forbidden}`);
+console.log('Module 6.4 focused deterministic acceptance passed.');

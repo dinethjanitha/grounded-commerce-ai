@@ -9,6 +9,8 @@
     "module6.2:live": "npm run build && node scripts/verify-module6-2-live.cjs",
     "module6.3:verify": "npm run build && node scripts/verify-module6-3.cjs",
     "module6.3:live": "npm run build && node scripts/verify-module6-3-live.cjs",
+    "module6.4:verify": "npm run build && node scripts/verify-module6-4.cjs",
+    "module6.4:live": "npm run build && node scripts/verify-module6-4-live.cjs",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "dev": "tsx watch src/main.ts",
