@@ -546,13 +546,19 @@ Implementation note: immutable migration `0037_human_agent_inbox_indexes.sql` ad
 
 ## 📌 Module 6: Embeddable Web Sales Widget (Shadow DOM SDK)
 
-**Status: IN PROGRESS (2026-08-11).** Module 6.1 is complete; the full chat experience remains deferred to Modules 6.2-6.5.
+**Status: IN PROGRESS (2026-08-11).** Modules 6.1 and 6.2 are complete; final branding and richer chat capabilities remain deferred to Modules 6.3-6.5.
 
 ### 6.1 Development goals
 
 Build a lightweight embeddable customer chat experience using a Web Component and Shadow DOM. Reuse the existing conversation, RAG, product-card, handoff, queue, human-takeover, human-reply, and return-to-AI contracts rather than creating widget-specific business logic.
 
 ### 6.2 Functional checklist
+
+- [x] Lazy web conversation start/send bound to installation, origin, tenant, and anonymous session; no conversation is created by discovery/bootstrap.
+- [x] Idempotent encrypted customer sends reuse Module 4.7 and preserve Module 5 takeover/queue/Return-to-AI behavior.
+- [x] Bounded cursor history and customer-safe realtime ticket/event recovery survive refresh, Redis loss, and API restart through PostgreSQL.
+- [x] Minimum closed-Shadow-DOM chat proof UI supports start, send, history, retry, reconnect, keyboard, reduced-motion, forced-colors, mobile, and RTL-ready layout.
+- [x] Migration `0052_widget_conversation_realtime.sql`; focused commands: `npm.cmd run module6.2:verify --workspace=apps/api`, `npm.cmd run module6.2:live --workspace=apps/api`; final gate: `npm.cmd run verify:module6.2`.
 
 - [x] Build an encapsulated, versioned closed-Shadow-DOM widget host and stable single-file loader with strict origin, tenant-discovery, CSP, duplicate-load, and XSS boundaries.
 - [x] Add hashed, rotated anonymous customer sessions bound to installation and exact origin. Prefer a `Secure; HttpOnly; SameSite=None; Partitioned` cookie, with an anonymous-only rotated bearer in `sessionStorage` because third-party cookies are not universally available.

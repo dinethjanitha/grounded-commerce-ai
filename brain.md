@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
 > Last repository audit: 2026-08-10
-> Current delivery point: Modules 1-4.7, Module 5.1-5.12, and Module 6.1 are complete. Module 6.2 is next.
+> Current delivery point: Modules 1-4.7, Module 5.1-5.12, and Module 6.1-6.2 are complete. Module 6.3 is next.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File
@@ -80,7 +80,7 @@ Product principles:
 ### In Progress / Not Started
 
 - **Module 5** — complete through security/lifecycle hardening, deterministic end-to-end acceptance, and typed Flow Builder operation readiness.
-- **Module 6** — Task 6.1 secure installation, discovery, anonymous-session, and closed-Shadow-DOM foundation is complete; Tasks 6.2-6.5 remain.
+- **Module 6** — Tasks 6.1-6.2 secure installation/session foundation, lazy web conversations, customer messaging/history, and customer-safe realtime recovery are complete; Tasks 6.3-6.5 remain.
 - **Module 7** — Meta WhatsApp Cloud API.
 - **Module 8** — foundation, current feature screens, and Module 4.5 usage/provider-cost views exist; leads/history, widget customization, and real profit reporting remain.
 
@@ -254,6 +254,8 @@ Current migration sequence:
 0045_realtime_operational_event_normalization.sql
 0046_realtime_outbox_health.sql
 0047_operational_analytics.sql
+0051_widget_foundation.sql
+0052_widget_conversation_realtime.sql
 ```
 
 Rules for every schema change:
@@ -874,18 +876,19 @@ The existing `apps/widget` workspace now emits one deterministic minified `dist/
 
 Anonymous bootstrap creates one Module 4.6 customer and `web` identity per installation/origin/bootstrap ID without creating a conversation. Sessions have 30-minute idle and 24-hour absolute lifetimes, rotate with a 30-second replay grace, store hashes only, and are revalidated against session, installation, exact origin, allowlist, and tenant lifecycle. Chromium can use the `Secure; HttpOnly; SameSite=None; Partitioned` cookie. Because Safari blocks third-party cookies broadly and Firefox partitions cross-site storage, the widget also retains the anonymous-only rotated bearer in `sessionStorage`; it is visible to embedding-page JavaScript but cannot access staff APIs or select another tenant. Firefox/WebKit were not installed for local browser verification, and HTTP localhost cannot prove Secure-cookie behavior.
 
-The next slice is Module 6.2: connect anonymous widget sessions to lazy conversation creation, customer messaging, history recovery, and the existing Module 5 channel-neutral lifecycle without building the final visual chat experience.
+Module 6.2 is complete. Migration `0052_widget_conversation_realtime.sql` adds forced-RLS, one-use customer realtime tickets bound to installation/session/origin/conversation. Public widget routes now lazily start/reuse `web` conversations, send through encrypted Module 4.7 orchestration with existing Module 5 suppression/takeover behavior, page customer-safe history, mint tickets, and recover committed outbox events. No tenant ID or staff credential is accepted. The minimum widget proof UI is still closed-Shadow-DOM, text-only, keyboard-safe, reduced-motion/forced-colors compatible, and 3.5 KB gzip after build. Focused static/live scripts exist; the final cumulative gate remains `verify:module6.2`.
 
-## 37. Exact Module 6.2 Prompt
+## 37. Exact Module 6.3 Prompt
 
 ```text
-You are continuing development of D:\01 TrpleWLabs\chatbot. Implement Module 6.2 only: anonymous widget conversation creation, customer messaging, bounded history recovery, and customer realtime delivery on top of the completed Module 6.1 installation/session boundary and the existing Module 4.6/Module 5 channel-neutral core. First read brain.md, TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, MODULE5_SECURITY_AND_LIFECYCLE.md, migration 0051, and all Module 6.1 API/widget/dashboard code. Current code and applied migrations are authoritative. Preserve unrelated dirty-worktree changes, leave .claude/ untouched, never expose secrets, never edit an applied migration, and never run npm audit fix --force.
+You are continuing development of D:\01 TrpleWLabs\chatbot. Implement Module 6.3 only: production-quality widget presentation, grounded response rendering, and customer-visible handoff/queue state on top of completed Modules 6.1-6.2. First read brain.md, TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, MODULE5_SECURITY_AND_LIFECYCLE.md, migrations 0051-0052, and all current widget/API/shared code. Current code and applied migrations are authoritative. Preserve unrelated dirty-worktree changes, leave .claude/ untouched, never expose secrets, never edit an applied migration, and never run npm audit fix --force.
 
-Create conversations lazily only when an authenticated anonymous customer first sends or explicitly starts chat. Use only the dedicated widget-session middleware; never accept tenant IDs, staff roles, JWTs, API keys, prompts, service URLs, or browser-selected capabilities. Reuse the Module 4.6 web customer/identity and encrypted conversation/message persistence, Module 4.7 grounded orchestration, and Module 5 handoff/queue/takeover/human-reply/Return-to-AI contracts without duplicating business state. Add idempotent customer send operations, bounded history pagination, origin/installation/session enforcement, session expiry/revocation handling, public-specific rate limits, safe errors, retention/deletion propagation, and a customer-only realtime ticket/socket authorization boundary with PostgreSQL-authoritative reconnect recovery.
+Extend the existing Web Component only. Render customer-safe assistant replies, product cards, citations, fallback, queue/handoff, assigned-human, resolved, and Return-to-AI states using the existing shared contracts and Module 5 state machine. Keep PostgreSQL authoritative and reuse existing outbox/reconnect recovery; do not duplicate conversation, assignment, routing, delivery, or realtime state. Add no tenant-selected fields, staff credentials, prompts, model/provider details, ciphertext, notes, or private diagnostics to public responses.
 
-Extend the existing apps/widget Web Component only with the minimal conversation transport and explicit loading/error/reconnect states needed to prove the lifecycle. Keep final panel composition, product cards, citations, typing indicators, lead capture, and full branding/customization deferred to Modules 6.3-6.5. Keep the stable single-file loader under 25 KB gzip, closed Shadow DOM, hostile-host isolation, strict CSP, keyboard/focus, reduced-motion, forced-colors, RTL readiness, duplicate-load safety, and no localStorage/React/dashboard runtime.
+Preserve closed Shadow DOM, hostile-host CSS isolation, strict CSP, keyboard/focus accessibility, reduced-motion, forced-colors, mobile/RTL readiness, duplicate-load protection, no localStorage/innerHTML/eval/remote fonts/arbitrary URLs, no React/dashboard runtime, and the 25 KB gzip budget. Defer lead capture, rich attachments, typing indicators, final branding editor, and WhatsApp. Reuse the existing dashboard layout and BFF only if a narrowly scoped customer-safe status contract requires it.
 
-Create npm.cmd run verify:module6.2 and include verify:module6.1. Test lazy creation, idempotent retries, encrypted content/hash-at-rest, exact origin and installation binding, cross-tenant denial, expired/revoked/rotated sessions, tenant suspension/closure, message and history authorization, no conversation on config/bootstrap, customer realtime ticket replay/revocation/reconnect/gap recovery, queue/takeover/human reply/Return-to-AI compatibility, public limits, retention/tenant deletion, hostile CSS/CSP/mobile accessibility, bundle size, and all Module 5/6.1 regressions. Run the complete environment, migration, RLS, shared/API/dashboard/widget, live database/API, and available Chromium/Firefox/WebKit browser checks; report unavailable engines honestly. Update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md; mark only Task 6.2 complete and keep Module 6 incomplete.
+Create focused `module6.3:verify` and `module6.3:live` commands without nested cumulative reruns, and final `verify:module6.3` including `verify:module6.2`. Test rendering and redaction, handoff/queue/takeover/Return-to-AI transitions, reconnect/gap recovery, retry/idempotency, CSP/hostile CSS, keyboard/mobile/RTL/reduced-motion/forced-colors, browser coverage, bundle size, and all prior regressions. Update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md; mark only Task 6.3 complete and keep Module 6 incomplete.
+
 ```
 
 Before ending any future development slice, answer these in the handoff and update this file:

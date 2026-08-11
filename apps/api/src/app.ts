@@ -12,7 +12,7 @@ import { operationsRouter } from './modules/operations/operations.controller.js'
 import { RealtimeHub } from './modules/realtime/realtime.hub.js';
 import { RealtimeOutboxWorker } from './modules/realtime/realtime-outbox.worker.js';
 import { Module5LifecycleWorker } from './modules/operations/module5-lifecycle.worker.js';
-import { publicWidgetRouter, widgetManagementRouter } from './modules/widget/widget.controller.js';
+import { publicWidgetRouter, publicWidgetConversationRouter, widgetManagementRouter } from './modules/widget/widget.controller.js';
 
 const allowedOrigins = new Set(
   env.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean)
@@ -23,6 +23,7 @@ export const app = express();
 app.disable('x-powered-by');
 app.use(helmet());
 app.use('/api/v1/public/widget', express.json({ limit: '8kb' }), publicWidgetRouter);
+app.use('/api/v1/public/widget/conversations', express.json({ limit: '8kb' }), publicWidgetConversationRouter);
 app.use(cors({
   origin(origin, callback) {
     if (!origin || allowedOrigins.has(origin)) {

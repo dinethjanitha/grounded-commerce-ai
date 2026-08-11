@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { getDbClient, withTenantContext } from '@ai-saas/shared';
+import { ConversationService } from '../conversations/conversation.service.js';
 
 export const WIDGET_CONTRACT_VERSION = 'widget-v1' as const;
 const PUBLIC_KEY_PATTERN = /^wpk_[A-Za-z0-9_-]{32}$/;
@@ -137,5 +138,30 @@ export class WidgetService {
       return session;
     });
     return { contract_version: WIDGET_CONTRACT_VERSION, session_token: token, expires_at: result.absolute_expires_at, idle_expires_at: result.idle_expires_at, transport: 'partitioned-cookie-with-session-storage-fallback' as const };
+  }
+
+  static async startConversation(session: { tenantId:string; customerId:string; identityId:string }, requestId:string, locale='en') {
+    const existing:any[] = await withTenantContext(session.tenantId, (sql:any) => sql`SELECT * FROM conversations WHERE tenant_id=${session.tenantId} AND identity_id=${session.identityId} AND channel='web' AND lifecycle_status='open' AND deletion_requested_at IS NULL ORDER BY created_at DESC LIMIT 1`) as any;
+    if (existing[0]) return { conversation: existing[0], created: false };
+    return { conversation: await ConversationService.createWeb(session.tenantId, { customerId:session.customerId, identityId:session.identityId, locale }, requestId), created: true };
+  }
+
+  static async authorizeConversation(session: { tenantId:string; installationId:string; customerId:string; identityId:string; origin:string }, conversationId:string) {
+    const rows:any[] = await withTenantContext(session.tenantId, (sql:any) => sql`SELECT id,locale FROM conversations WHERE tenant_id=${session.tenantId} AND id=${conversationId} AND channel='web' AND customer_id=${session.customerId} AND identity_id=${session.identityId} AND deletion_requested_at IS NULL`) as any;
+    if (!rows[0]) throw new Error('Widget conversation is unavailable.');
+    return rows[0];
+  }
+
+  static async createRealtimeTicket(session: { tenantId:string; installationId:string; sessionId:string; origin:string }, conversationId:string) {
+    const raw = randomKey('wst_');
+    const expires = new Date(Date.now()+60_000);
+    await withTenantContext(session.tenantId, async (sql:any) => {
+      await sql`INSERT INTO widget_realtime_tickets (tenant_id,installation_id,session_id,conversation_id,ticket_hash,origin,expires_at) VALUES (${session.tenantId},${session.installationId},${session.sessionId},${conversationId},${digest(raw)},${session.origin},${expires})`;
+    });
+    return { contract_version:'widget-realtime-ticket-v1', ticket:raw, expires_at:expires.toISOString() };
+  }
+
+  static async recoverEvents(session: { tenantId:string }, conversationId:string, afterCursor=0) {
+    return withTenantContext(session.tenantId, async (sql:any) => sql`SELECT cursor,event_id,event_type,entity_type,entity_id,conversation_id,entity_version,reason_code,status_code,occurred_at FROM realtime_outbox WHERE tenant_id=${session.tenantId} AND conversation_id=${conversationId} AND cursor>${Math.max(0,afterCursor)} AND published_at IS NOT NULL ORDER BY cursor ASC LIMIT 100`);
   }
 }

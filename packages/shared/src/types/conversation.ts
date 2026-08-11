@@ -31,6 +31,11 @@ export const conversationMessagesQuerySchema = z.object({
 export const conversationSendSchema = z.object({
   operation_id: z.string().uuid(), content: z.string().trim().min(1).max(2_000),
 }).strict();
+export const widgetStartSchema = z.object({ locale: conversationLocaleSchema.default('en') }).strict();
+export const widgetSendSchema = z.object({ operation_id: z.string().uuid(), content: z.string().trim().min(1).max(2000) }).strict();
+export const widgetHistoryQuerySchema = z.object({ before_sequence: z.coerce.number().int().positive().optional(), limit: z.coerce.number().int().min(1).max(50).default(25) }).strict();
+export const widgetMessageSchema = z.object({ id:z.string().uuid(), conversation_id:z.string().uuid(), sequence_number:z.number().int().positive(), role:z.enum(['customer','assistant','human']), content:z.string(), status:z.enum(['accepted','completed','failed']), response_state:groundedStateSchema.nullable(), product_cards:z.array(productCardSchema), fallback:z.record(z.string(),z.unknown()).nullable(), created_at:z.string() }).strict();
+export const widgetConversationSchema = z.object({ id:z.string().uuid(), channel:z.literal('web'), locale:conversationLocaleSchema, lifecycle_status:conversationLifecycleSchema, handling_mode:conversationHandlingSchema, generation_status:conversationProgressSchema, last_message_at:z.string().nullable(), created_at:z.string(), retention_expires_at:z.string() }).strict();
 export const conversationUpdateSchema = z.object({ lifecycle_status:z.literal('archived') }).strict();
 export const conversationIdSchema = z.string().uuid();
 

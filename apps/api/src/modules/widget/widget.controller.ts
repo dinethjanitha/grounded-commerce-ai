@@ -3,6 +3,9 @@ import { z } from 'zod';
 import { authenticateJwt, AuthenticatedRequest, requireRoles } from '../../middleware/auth.middleware.js';
 import { publicWidgetConfigRateLimiter, publicWidgetSessionRateLimiter, tenantRateLimiter } from '../../middleware/rate-limiter.middleware.js';
 import { normalizeWidgetOrigin, WidgetService } from './widget.service.js';
+import { authenticateWidgetSession, WidgetSessionRequest } from '../../middleware/widget-session.middleware.js';
+import { ConversationService } from '../conversations/conversation.service.js';
+import { widgetHistoryQuerySchema, widgetSendSchema, widgetStartSchema } from '@ai-saas/shared';
 
 const unavailable = { error: 'Widget is unavailable.' };
 const installationInput = z.object({ label: z.string().trim().min(1).max(120), allowed_origins: z.array(z.string().min(1).max(300)).min(1).max(50), public_config: z.object({ assistant_name: z.string().max(80).optional(), default_locale: z.string().max(10).optional(), supported_locales: z.array(z.string().max(10)).max(10).optional(), theme: z.object({ primary: z.string().optional(), foreground: z.string().optional(), background: z.string().optional() }).strict().optional() }).strict().optional() }).strict();
@@ -24,6 +27,30 @@ export const publicWidgetRouter = Router();
 publicWidgetRouter.options(['/config', '/session'], (req, res) => { try { cors(req, res); res.setHeader('Access-Control-Allow-Methods', req.path === '/session' ? 'POST, OPTIONS' : 'GET, OPTIONS'); res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization'); res.setHeader('Access-Control-Max-Age', '600'); res.status(204).end(); } catch (e) { fail(res, e); } });
 publicWidgetRouter.get('/config', publicWidgetConfigRateLimiter, async (req, res) => { try { const origin = cors(req, res); res.json(await WidgetService.publicConfig(String(req.query.key || ''), origin)); } catch (e) { fail(res, e); } });
 publicWidgetRouter.post('/session', publicWidgetSessionRateLimiter, async (req, res) => { try { const origin = cors(req, res); const body = sessionInput.parse(req.body); const cookie = req.header('Cookie')?.match(/(?:^|;\s*)wws=([^;]+)/)?.[1]; const bearer = req.header('Authorization')?.match(/^WidgetSession (wst_[A-Za-z0-9_-]+)$/)?.[1]; const result = await WidgetService.bootstrap(body.widget_key, origin, body.bootstrap_id, bearer || cookie); res.setHeader('Set-Cookie', `wws=${result.session_token}; Path=/api/v1/public/widget; Max-Age=86400; Secure; HttpOnly; SameSite=None; Partitioned`); res.status(201).json(result); } catch (e) { fail(res, e); } });
+
+export const publicWidgetConversationRouter = Router();
+publicWidgetConversationRouter.use(authenticateWidgetSession);
+const sessionOf = (req: WidgetSessionRequest) => req.widgetSession!;
+publicWidgetConversationRouter.post('/start', async (req: WidgetSessionRequest, res) => { try {
+  const session=sessionOf(req); const body=widgetStartSchema.parse(req.body || {}); const started=await WidgetService.startConversation(session, String(req.header('X-Request-ID')||''), body.locale);
+  const conversation=await ConversationService.get(session.tenantId, started.conversation.id); res.status(started.created?201:200).json({conversation,created:started.created});
+} catch(e){ fail(res,e); } });
+publicWidgetConversationRouter.get('/:conversationId/messages', async (req: WidgetSessionRequest,res) => { try {
+  const session=sessionOf(req); await WidgetService.authorizeConversation(session,z.string().uuid().parse(req.params.conversationId));
+  res.json(await ConversationService.customerMessages(session.tenantId,req.params.conversationId,widgetHistoryQuerySchema.parse(req.query)));
+} catch(e){ fail(res,e); } });
+publicWidgetConversationRouter.post('/:conversationId/messages', async (req: WidgetSessionRequest,res) => { try {
+  const session=sessionOf(req); const id=z.string().uuid().parse(req.params.conversationId); await WidgetService.authorizeConversation(session,id);
+  const body=widgetSendSchema.parse(req.body); const result=await ConversationService.send(session.tenantId,id,{userId:'',role:'customer',requestId:String(req.header('X-Request-ID')||'')},body);
+  res.status(result.duplicate?200:201).json({contract_version:'widget-message-v1',...result});
+} catch(e){ fail(res,e); } });
+publicWidgetConversationRouter.post('/:conversationId/realtime-ticket', async (req: WidgetSessionRequest,res) => { try {
+  const session=sessionOf(req); const id=z.string().uuid().parse(req.params.conversationId); await WidgetService.authorizeConversation(session,id); res.status(201).json(await WidgetService.createRealtimeTicket({tenantId:session.tenantId,installationId:session.installationId,sessionId:session.sessionId,origin:session.origin},id));
+} catch(e){ fail(res,e); } });
+publicWidgetConversationRouter.get('/:conversationId/events', async (req: WidgetSessionRequest,res) => { try {
+  const session=sessionOf(req); const id=z.string().uuid().parse(req.params.conversationId); await WidgetService.authorizeConversation(session,id);
+  const after=Math.min(Math.max(Number(req.query.after_cursor||0),0),Number.MAX_SAFE_INTEGER); res.json({events:await WidgetService.recoverEvents(session,id,after)});
+} catch(e){ fail(res,e); } });
 
 export const widgetManagementRouter = Router();
 widgetManagementRouter.use(authenticateJwt, tenantRateLimiter);

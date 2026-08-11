@@ -44,6 +44,24 @@ function mapConversation(row: any) {
 }
 
 export class ConversationService {
+  static async createWeb(tenantId: string, session: { customerId: string; identityId: string; locale: string }, requestId: string) {
+    return withTenantContext(tenantId, async (sql: any) => {
+      const retention = new Date(Date.now() + env.CONVERSATION_RETENTION_DAYS * 86_400_000);
+      const [row] = await sql`INSERT INTO conversations (tenant_id,channel,customer_identifier,customer_name,customer_id,identity_id,
+        lifecycle_status,handling_mode,status,locale,title,retention_expires_at)
+        VALUES (${tenantId},'web',${session.identityId},NULL,${session.customerId},${session.identityId},'open','bot_active','bot_active',${session.locale},NULL,${retention}) RETURNING *`;
+      await addEvent(sql, tenantId, row.id, 'conversation_created', null, null, null, 'open', retention, { channel: 'web', request_id: requestId.slice(0,100) });
+      return mapConversation(row);
+    });
+  }
+
+  static async customerMessages(tenantId: string, conversationId: string, input: { before_sequence?: number; limit: number }) {
+    const result = await this.messages(tenantId, conversationId, input);
+    return { messages: result.messages.filter((m: any) => ['customer','assistant','human'].includes(m.role)).map((m: any) => ({
+      id:m.id, conversation_id:m.conversation_id, sequence_number:m.sequence_number, role:m.role, content:m.content,
+      status:m.status, response_state:m.response_state, product_cards:m.product_cards || [], fallback:m.fallback, created_at:m.created_at,
+    })), next_before_sequence: result.next_before_sequence };
+  }
   static async ensurePlaygroundIdentity(tenantId: string, actor: Actor, locale: string) {
     return withTenantContext(tenantId, async (sql: any) => {
       await sql`SELECT id FROM users WHERE id=${actor.userId} FOR UPDATE`;
@@ -144,7 +162,7 @@ export class ConversationService {
     return withTenantContext(tenantId, async (sql: any) => {
       const [conversation] = await sql`SELECT * FROM conversations WHERE id=${conversationId} FOR UPDATE`;
       if (!conversation || conversation.deletion_requested_at) throw new ConversationError('CONVERSATION_NOT_FOUND', 404);
-      if (conversation.channel !== 'playground') throw new ConversationError('CHANNEL_NOT_AVAILABLE', 409);
+      if (!['playground','web'].includes(conversation.channel)) throw new ConversationError('CHANNEL_NOT_AVAILABLE', 409);
       const [existing] = await sql`SELECT id,conversation_id,sequence_number,message_status FROM messages WHERE operation_id=${operationId} AND role='customer'`;
       if (existing) {
         if (existing.conversation_id && existing.conversation_id !== conversationId) throw new ConversationError('DUPLICATE_OPERATION', 409);
