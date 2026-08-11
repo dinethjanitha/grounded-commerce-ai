@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
 > Last repository audit: 2026-08-10
-> Current delivery point: Modules 1-4.7 and Module 5.1-5.12 are complete; typed Flow Builder operations are ready. Module 6 is next.
+> Current delivery point: Modules 1-4.7, Module 5.1-5.12, and Module 6.1 are complete. Module 6.2 is next.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File
@@ -80,7 +80,7 @@ Product principles:
 ### In Progress / Not Started
 
 - **Module 5** — complete through security/lifecycle hardening, deterministic end-to-end acceptance, and typed Flow Builder operation readiness.
-- **Module 6** — embeddable web widget.
+- **Module 6** — Task 6.1 secure installation, discovery, anonymous-session, and closed-Shadow-DOM foundation is complete; Tasks 6.2-6.5 remain.
 - **Module 7** — Meta WhatsApp Cloud API.
 - **Module 8** — foundation, current feature screens, and Module 4.5 usage/provider-cost views exist; leads/history, widget customization, and real profit reporting remain.
 
@@ -865,6 +865,28 @@ Module 5.11 security and lifecycle hardening and Module 5.12 deterministic end-t
 Immutable migrations `0048_module5_security_lifecycle_hardening.sql`, `0049_module5_retention_purge_compatibility.sql`, and `0050_handoff_policy_application_acl.sql` add bounded reconciliation and delivery claims, append-only delivery-attempt enforcement, purge compatibility for Module 5 histories, and the missing application policy ACL. No applied migration was edited. PostgreSQL remains authoritative for conversations, assignments, delivery, realtime outbox/notifications, and analytics; Redis loss only removes acceleration/fan-out state and is reconstructed through HTTP/worker reconciliation.
 
 Flow Builder readiness is complete only at the typed server-operation boundary: strict versioned contracts and registry entries cover availability, request, queue routing, assignment, non-blocking queue wait, takeover, and Return to AI. There is no Flow Builder UI, generic executor, or public generic operation endpoint. Production KMS/envelope-key rotation, external channel delivery/read receipts, the public widget, WhatsApp, email/push, CRM, billing, and autonomous execution remain deferred. The exact next module is Module 6: the embeddable web widget.
+
+## 36. Module 6.1 Secure Widget Foundation (2026-08-11)
+
+Immutable migration `0051_widget_foundation.sql` adds forced-RLS tenant widget installations and anonymous sessions with composite tenant foreign keys, hashed publishable/session credentials, exact normalized origin arrays, immutable tenant ownership, lifecycle cascades, narrow fixed-search-path SECURITY DEFINER resolvers, and exact application grants. Public discovery and bootstrap accept no tenant ID and return no internal tenant/plan/prompt/allowed-origin data. Owner/admin management is integrated into the existing company page and audit log; agents/viewers cannot mutate and platform credentials cannot enter the tenant route.
+
+The existing `apps/widget` workspace now emits one deterministic minified `dist/widget.js` IIFE. `triplew-chat-widget-v1` registers defensively, uses a closed Shadow DOM, constructable stylesheets, bounded launcher/status DOM, keyboard focus, forced-colors and reduced-motion support, safe text-only configuration, and no React/dashboard runtime, eval, remote font, arbitrary API URL, `innerHTML`, or `localStorage`. The measured artifact is 6,505 bytes raw and 2,705 bytes gzip.
+
+Anonymous bootstrap creates one Module 4.6 customer and `web` identity per installation/origin/bootstrap ID without creating a conversation. Sessions have 30-minute idle and 24-hour absolute lifetimes, rotate with a 30-second replay grace, store hashes only, and are revalidated against session, installation, exact origin, allowlist, and tenant lifecycle. Chromium can use the `Secure; HttpOnly; SameSite=None; Partitioned` cookie. Because Safari blocks third-party cookies broadly and Firefox partitions cross-site storage, the widget also retains the anonymous-only rotated bearer in `sessionStorage`; it is visible to embedding-page JavaScript but cannot access staff APIs or select another tenant. Firefox/WebKit were not installed for local browser verification, and HTTP localhost cannot prove Secure-cookie behavior.
+
+The next slice is Module 6.2: connect anonymous widget sessions to lazy conversation creation, customer messaging, history recovery, and the existing Module 5 channel-neutral lifecycle without building the final visual chat experience.
+
+## 37. Exact Module 6.2 Prompt
+
+```text
+You are continuing development of D:\01 TrpleWLabs\chatbot. Implement Module 6.2 only: anonymous widget conversation creation, customer messaging, bounded history recovery, and customer realtime delivery on top of the completed Module 6.1 installation/session boundary and the existing Module 4.6/Module 5 channel-neutral core. First read brain.md, TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, MODULE5_SECURITY_AND_LIFECYCLE.md, migration 0051, and all Module 6.1 API/widget/dashboard code. Current code and applied migrations are authoritative. Preserve unrelated dirty-worktree changes, leave .claude/ untouched, never expose secrets, never edit an applied migration, and never run npm audit fix --force.
+
+Create conversations lazily only when an authenticated anonymous customer first sends or explicitly starts chat. Use only the dedicated widget-session middleware; never accept tenant IDs, staff roles, JWTs, API keys, prompts, service URLs, or browser-selected capabilities. Reuse the Module 4.6 web customer/identity and encrypted conversation/message persistence, Module 4.7 grounded orchestration, and Module 5 handoff/queue/takeover/human-reply/Return-to-AI contracts without duplicating business state. Add idempotent customer send operations, bounded history pagination, origin/installation/session enforcement, session expiry/revocation handling, public-specific rate limits, safe errors, retention/deletion propagation, and a customer-only realtime ticket/socket authorization boundary with PostgreSQL-authoritative reconnect recovery.
+
+Extend the existing apps/widget Web Component only with the minimal conversation transport and explicit loading/error/reconnect states needed to prove the lifecycle. Keep final panel composition, product cards, citations, typing indicators, lead capture, and full branding/customization deferred to Modules 6.3-6.5. Keep the stable single-file loader under 25 KB gzip, closed Shadow DOM, hostile-host isolation, strict CSP, keyboard/focus, reduced-motion, forced-colors, RTL readiness, duplicate-load safety, and no localStorage/React/dashboard runtime.
+
+Create npm.cmd run verify:module6.2 and include verify:module6.1. Test lazy creation, idempotent retries, encrypted content/hash-at-rest, exact origin and installation binding, cross-tenant denial, expired/revoked/rotated sessions, tenant suspension/closure, message and history authorization, no conversation on config/bootstrap, customer realtime ticket replay/revocation/reconnect/gap recovery, queue/takeover/human reply/Return-to-AI compatibility, public limits, retention/tenant deletion, hostile CSS/CSP/mobile accessibility, bundle size, and all Module 5/6.1 regressions. Run the complete environment, migration, RLS, shared/API/dashboard/widget, live database/API, and available Chromium/Firefox/WebKit browser checks; report unavailable engines honestly. Update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md; mark only Task 6.2 complete and keep Module 6 incomplete.
+```
 
 Before ending any future development slice, answer these in the handoff and update this file:
 

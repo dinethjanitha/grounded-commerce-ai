@@ -1,0 +1,2 @@
+import { defineConfig, devices } from '@playwright/test';
+export default defineConfig({ testDir:'./tests/e2e', testMatch:'widget-foundation.spec.ts', fullyParallel:true, reporter:'dot', use:{baseURL:'http://127.0.0.1:4175'}, webServer:{command:'npm run build --workspace=apps/widget && npm run preview --workspace=apps/widget -- --host 127.0.0.1 --port 4175',url:'http://127.0.0.1:4175/hostile-host.html',reuseExistingServer:true,timeout:120000}, projects:[{name:'chromium',use:{...devices['Desktop Chrome']}},{name:'mobile-chrome',use:{...devices['Pixel 7']}}] });

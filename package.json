@@ -8,6 +8,7 @@
     "packages/*"
   ],
   "scripts": {
+    "verify:module6.1": "npm run env:verify && npm run db:migrate && npm run db:verify-rls && npm run db:verify-auth-rls && npm run build --workspace=packages/shared && npm run typecheck --workspace=apps/api && npm run build --workspace=apps/api && npm run typecheck --workspace=apps/dashboard && npm run dashboard:verify && npm run verify --workspace=apps/widget && npm run test:widget-browser --workspace=apps/dashboard && npm run flow-operations:verify --workspace=apps/api && npm run module5.12:acceptance --workspace=apps/api && npm run module6.1:verify --workspace=apps/api && npm run module6.1:live --workspace=apps/api && git diff --check",
     "dev": "npm run build --workspace=packages/shared && npm run dev --workspaces --if-present",
     "dev:api": "npm run build --workspace=packages/shared && npm run dev --workspace=apps/api",
     "docker:up": "docker compose up -d",

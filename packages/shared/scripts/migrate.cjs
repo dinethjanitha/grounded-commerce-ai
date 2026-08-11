@@ -257,6 +257,7 @@ async function migrate() {
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION claim_module5_reconciliation_tenants(INTEGER) TO ${roleIdentifier}`);
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION claim_human_delivery_tenants(INTEGER) TO ${roleIdentifier}`);
       await sql.unsafe(`GRANT EXECUTE ON FUNCTION resolve_public_widget_installation(TEXT, TEXT) TO ${roleIdentifier}`);
+      await sql.unsafe(`GRANT EXECUTE ON FUNCTION resolve_widget_anonymous_session(TEXT, TEXT) TO ${roleIdentifier}`);
     });
 
     const roles = await adminSql`

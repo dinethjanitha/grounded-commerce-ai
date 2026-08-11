@@ -12,6 +12,7 @@ import { operationsRouter } from './modules/operations/operations.controller.js'
 import { RealtimeHub } from './modules/realtime/realtime.hub.js';
 import { RealtimeOutboxWorker } from './modules/realtime/realtime-outbox.worker.js';
 import { Module5LifecycleWorker } from './modules/operations/module5-lifecycle.worker.js';
+import { publicWidgetRouter, widgetManagementRouter } from './modules/widget/widget.controller.js';
 
 const allowedOrigins = new Set(
   env.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean)
@@ -21,6 +22,7 @@ export const app = express();
 
 app.disable('x-powered-by');
 app.use(helmet());
+app.use('/api/v1/public/widget', express.json({ limit: '8kb' }), publicWidgetRouter);
 app.use(cors({
   origin(origin, callback) {
     if (!origin || allowedOrigins.has(origin)) {
@@ -42,6 +44,7 @@ app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/auth', accountRouter);
 app.use('/api/v1/tenant/conversations', conversationRouter);
 app.use('/api/v1/tenant', operationsRouter);
+app.use('/api/v1/tenant/widget-installations', widgetManagementRouter);
 app.use('/api/v1/tenant', tenantRouter);
 app.use('/api/v1/platform', platformRouter);
 

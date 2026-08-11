@@ -546,7 +546,7 @@ Implementation note: immutable migration `0037_human_agent_inbox_indexes.sql` ad
 
 ## 📌 Module 6: Embeddable Web Sales Widget (Shadow DOM SDK)
 
-**Status: NOT STARTED.** Module 6 begins only after the required Module 5 conversation-operation boundaries are stable enough for external customer traffic.
+**Status: IN PROGRESS (2026-08-11).** Module 6.1 is complete; the full chat experience remains deferred to Modules 6.2-6.5.
 
 ### 6.1 Development goals
 
@@ -554,17 +554,23 @@ Build a lightweight embeddable customer chat experience using a Web Component an
 
 ### 6.2 Functional checklist
 
-- [ ] Build an encapsulated Shadow DOM widget host and loader with strict origin, tenant-discovery, CSP, and XSS boundaries.
-- [ ] Add opaque rotated HttpOnly anonymous customer sessions with tenant/channel isolation and conversation recovery.
+- [x] Build an encapsulated, versioned closed-Shadow-DOM widget host and stable single-file loader with strict origin, tenant-discovery, CSP, duplicate-load, and XSS boundaries.
+- [x] Add hashed, rotated anonymous customer sessions bound to installation and exact origin. Prefer a `Secure; HttpOnly; SameSite=None; Partitioned` cookie, with an anonymous-only rotated bearer in `sessionStorage` because third-party cookies are not universally available.
 - [ ] Add floating chat, mobile drawer, accessible keyboard/focus behavior, tenant branding, greeting, message states, citations, grounded product cards, and safe fallbacks.
 - [ ] Connect queue, assignment, human takeover, human reply, reconnect, and Return to AI behavior to the channel-neutral Module 5 core.
 - [ ] Add consent-aware lead capture only after retention, correction, export, deletion, opt-out, and tenant authorization are defined.
 
 ### 6.3 Verification plan
 
-- [ ] Verify Shadow DOM CSS isolation against hostile host-page styles.
-- [ ] Verify anonymous session/token security, origin controls, rate limits, tenant routing, XSS-safe rendering, conversation recovery, and mobile layout.
+- [x] Verify Shadow DOM CSS isolation, strict CSP, duplicate loading, keyboard focus, and stable desktop/mobile dimensions against the hostile-host fixture in Chromium.
+- [x] Verify hashed key/session storage, exact origin controls, public rate limits, tenant lifecycle enforcement, safe discovery redaction, idempotent customer/web identity creation, rotation, and cross-origin denial with static and live database acceptance.
 - [ ] Verify grounded answers, citations, product cards, queue status, AI-to-human takeover, human replies, reconnect, and Return to AI end to end.
+
+### 6.1 Browser session compatibility
+
+Chromium supports the preferred CHIPS cookie when served over HTTPS with `Secure`, `HttpOnly`, `SameSite=None`, and `Partitioned`. Safari/WebKit blocks third-party cookie access broadly, and Firefox partitions cross-site storage under Total Cookie Protection; neither engine was installed for local browser acceptance. Plain HTTP localhost cannot validate a Secure third-party cookie. The fallback bearer is anonymous-only, short-lived, rotated, installation/origin-bound, stored in `sessionStorage` rather than `localStorage`, and cannot authorize tenant staff APIs. It is visible to embedding-page JavaScript and is documented as such.
+
+`npm.cmd run verify:module6.1` is a flattened release gate: it runs direct Flow Operations and Module 5.12 acceptance once, environment/migrations/RLS checks, shared/API/dashboard/widget checks, bundle size, Chromium browser acceptance, Module 6.1 static/live acceptance, and diff checks. It does not recursively invoke the nested Module 5.1-5.11 verifier chain.
 
 ---
 

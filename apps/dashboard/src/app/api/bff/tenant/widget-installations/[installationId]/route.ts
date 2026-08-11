@@ -1,0 +1,4 @@
+import { authorizedBackendRequest } from '@/lib/api/authorized-backend';
+import { errorResponse, forwardedRequestHeaders } from '@/lib/api/backend-client';
+export async function PATCH(request:Request,{params}:{params:Promise<{installationId:string}>}){try{const{id}= {id:(await params).installationId};return Response.json(await authorizedBackendRequest(`/api/v1/tenant/widget-installations/${encodeURIComponent(id)}`,{method:'PATCH',body:await request.text(),headers:forwardedRequestHeaders(request)}));}catch(e){return errorResponse(e);}}
+export async function DELETE(request:Request,{params}:{params:Promise<{installationId:string}>}){try{const{id}= {id:(await params).installationId};return Response.json(await authorizedBackendRequest(`/api/v1/tenant/widget-installations/${encodeURIComponent(id)}`,{method:'DELETE',headers:forwardedRequestHeaders(request)}));}catch(e){return errorResponse(e);}}

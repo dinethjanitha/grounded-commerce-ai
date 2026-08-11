@@ -10,6 +10,7 @@
     "lint": "node ../../node_modules/eslint/bin/eslint.js .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:widget-browser": "playwright test -c playwright.widget.config.ts",
     "test:e2e": "playwright test",
     "test:auth-live": "node scripts/verify-auth-bff.mjs",
     "test:company-live": "node scripts/verify-auth-bff.mjs",

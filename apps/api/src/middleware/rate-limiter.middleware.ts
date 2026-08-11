@@ -102,6 +102,22 @@ export const publicAuthRateLimiter = createRateLimiter({
   message: 'Too many authentication attempts. Please try again later.',
 });
 
+function privacyBucket(value: unknown) {
+  return crypto.createHash('sha256').update(String(value || 'missing')).digest('hex').slice(0, 20);
+}
+
+export const publicWidgetConfigRateLimiter = createRateLimiter({
+  key: (req) => `public-widget:config:key:${privacyBucket(req.query.key)}:origin:${privacyBucket(req.header('Origin'))}:network:${privacyBucket(req.ip)}`,
+  limit: () => 60,
+  message: 'Widget is unavailable.',
+});
+
+export const publicWidgetSessionRateLimiter = createRateLimiter({
+  key: (req) => `public-widget:session:key:${privacyBucket(req.body?.widget_key)}:origin:${privacyBucket(req.header('Origin'))}:network:${privacyBucket(req.ip)}`,
+  limit: () => 20,
+  message: 'Widget is unavailable.',
+});
+
 export const platformAuthRateLimiter = createRateLimiter({
   key: (req) => `platform-auth:${req.ip || 'unknown'}`,
   limit: () => 10,

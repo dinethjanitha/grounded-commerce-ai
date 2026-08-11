@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "main": "dist/main.js",
   "scripts": {
+    "module6.1:verify": "node scripts/verify-module6-1.cjs",
+    "module6.1:live": "node scripts/verify-module6-1-live.cjs",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "dev": "tsx watch src/main.ts",
