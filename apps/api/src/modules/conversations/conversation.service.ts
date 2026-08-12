@@ -221,7 +221,7 @@ export class ConversationService {
       const { cache_status: cacheStatus, ...modelContext } = context;
       const tenant = await TenantService.getTenant(tenantId);
       const conversation=await this.get(tenantId,conversationId);
-      const orchestrated=await AgentOrchestrator.run({tenantId,conversationId,operationId:input.operation_id,message:input.content,locale:conversation.locale,role:actor.role,
+      const orchestrated=await AgentOrchestrator.run({tenantId,conversationId,operationId:input.operation_id,message:input.content,locale:conversation.locale,channel:conversation.channel,role:actor.role,
         requestId:actor.requestId,brandName:tenant.name,conversationContext:modelContext,retention:accepted.retentionExpiresAt},{generationProvider:options?.provider,prepare:options?.prepare,classifier:options?.classifier});
       await this.finalize(tenantId,conversationId,actor,input.operation_id,accepted.customerMessageId,accepted.retentionExpiresAt,orchestrated,reservation.ledgerId,cacheStatus);
       await UsageService.complete(tenantId,reservation,orchestrated.generation,orchestrated.attempts);

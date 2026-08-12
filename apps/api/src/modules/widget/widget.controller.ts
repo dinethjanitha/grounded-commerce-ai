@@ -5,7 +5,7 @@ import { publicWidgetConfigRateLimiter, publicWidgetLeadRateLimiter, publicWidge
 import { normalizeWidgetOrigin, WidgetService } from './widget.service.js';
 import { authenticateWidgetSession, WidgetSessionRequest } from '../../middleware/widget-session.middleware.js';
 import { ConversationService } from '../conversations/conversation.service.js';
-import { widgetHistoryQuerySchema, widgetSendSchema, widgetStartSchema } from '@ai-saas/shared';
+import { widgetConversationSchema, widgetHistoryQuerySchema, widgetSendSchema, widgetStartSchema } from '@ai-saas/shared';
 import { WidgetLeadService } from './widget-lead.service.js';
 
 const unavailable = { error: 'Widget is unavailable.' };
@@ -16,6 +16,8 @@ const sessionInput = z.object({ widget_key: z.string().max(80), bootstrap_id: z.
 const leadContact=z.object({name:z.string().max(120).optional(),email:z.string().max(254).optional(),phone:z.string().max(30).optional()}).strict();
 const leadSubmit=z.object({operation_id:z.string().uuid(),conversation_id:z.string().uuid().optional(),consent:z.literal(true),fields:leadContact}).strict();
 const leadAction=z.object({operation_id:z.string().uuid()}).strict();
+
+function publicConversation(value:Record<string,unknown>){return widgetConversationSchema.parse({id:value.id,channel:value.channel,locale:value.locale,lifecycle_status:value.lifecycle_status,handling_mode:value.handling_mode,generation_status:value.generation_status,last_message_at:value.last_message_at,created_at:value.created_at,retention_expires_at:value.retention_expires_at});}
 
 function cors(req: Request, res: Response) {
   const raw = req.header('Origin');
@@ -59,7 +61,7 @@ publicWidgetConversationRouter.post('/lead-capture/withdraw',publicWidgetLeadRat
 publicWidgetConversationRouter.post('/lead-capture/deletion-request',publicWidgetLeadRateLimiter,async(req:WidgetSessionRequest,res)=>{try{res.status(202).json({capture:await WidgetLeadService.lifecycle(sessionOf(req),leadAction.parse(req.body).operation_id,'deletion_requested')});}catch(e){fail(res,e);}});
 publicWidgetConversationRouter.post('/start', async (req: WidgetSessionRequest, res) => { try {
   const session=sessionOf(req); const body=widgetStartSchema.parse(req.body || {}); const started=await WidgetService.startConversation(session, String(req.header('X-Request-ID')||''), body.locale);
-  const conversation=await ConversationService.get(session.tenantId, started.conversation.id); res.status(started.created?201:200).json({conversation,created:started.created});
+  const conversation=await ConversationService.get(session.tenantId, started.conversation.id); res.status(started.created?201:200).json({conversation:publicConversation(conversation),created:started.created});
 } catch(e){ fail(res,e); } });
 publicWidgetConversationRouter.get('/:conversationId/messages', async (req: WidgetSessionRequest,res) => { try {
   const session=sessionOf(req); const conversationId=z.string().uuid().parse(req.params.conversationId); await WidgetService.authorizeConversation(session,conversationId);
@@ -71,7 +73,8 @@ publicWidgetConversationRouter.get('/:conversationId/status', async (req: Widget
 publicWidgetConversationRouter.post('/:conversationId/messages', async (req: WidgetSessionRequest,res) => { try {
   const session=sessionOf(req); const id=z.string().uuid().parse(req.params.conversationId); await WidgetService.authorizeConversation(session,id);
   const body=widgetSendSchema.parse(req.body); const result=await ConversationService.send(session.tenantId,id,{userId:'',role:'customer',requestId:String(req.header('X-Request-ID')||'')},body);
-  res.status(result.duplicate?200:201).json({contract_version:'widget-message-v1',...result});
+  const conversation=await ConversationService.get(session.tenantId,id);const history=await ConversationService.customerMessages(session.tenantId,id,{limit:10});const customerStatus=await WidgetService.customerStatus(session,id);
+  res.status(result.duplicate?200:201).json({contract_version:'widget-message-v1',duplicate:result.duplicate,conversation:publicConversation(conversation),...history,customer_status:customerStatus});
 } catch(e){ fail(res,e); } });
 publicWidgetConversationRouter.post('/:conversationId/realtime-ticket', async (req: WidgetSessionRequest,res) => { try {
   const session=sessionOf(req); const id=z.string().uuid().parse(req.params.conversationId); await WidgetService.authorizeConversation(session,id); res.status(201).json(await WidgetService.createRealtimeTicket({tenantId:session.tenantId,installationId:session.installationId,sessionId:session.sessionId,origin:session.origin},id));

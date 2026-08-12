@@ -5,4 +5,17 @@ for(const token of ['widget_realtime_tickets','FORCE ROW LEVEL SECURITY','widget
 const controller=read('apps/api/src/modules/widget/widget.controller.ts');
 for(const token of ['/start','/messages','realtime-ticket','authenticateWidgetSession',"req.method === 'OPTIONS'",'Access-Control-Allow-Methods',"'Content-Type, Authorization, X-Request-ID'"])must(controller.includes(token),`Missing widget route or preflight boundary ${token}`);
 const service=read('apps/api/src/modules/conversations/conversation.service.ts');must(service.includes("channel !== 'playground'")===false,'Web channel is not accepted by conversation boundary.');must(service.includes('customerMessages'),'Customer-safe history contract missing.');
+const tools=read('apps/api/src/modules/assistant/tool-registry.ts');must(tools.includes("customerAssistantRoles=['owner','admin','agent','customer']"),'Customer-facing assistant tools do not authorize the server-assigned customer role.');
+const orchestrator=read('apps/api/src/modules/assistant/agent-orchestrator.ts');
+must(orchestrator.includes('groundedConversationContext(input.conversationContext)'),'Strict grounded conversation projection is missing.');
+must(orchestrator.includes("channel:input.channel"),'Assistant generation does not preserve the actual conversation channel.');
+must(!orchestrator.includes("channel:'playground'"),'Assistant generation still hardcodes the playground channel.');
+must(orchestrator.includes('Human handoff memory (untrusted customer context)'),'Return-to-AI memory is not safely projected into grounded context.');
+must(service.includes('channel:conversation.channel'),'Conversation channel is not passed to assistant orchestration.');
+must(orchestrator.includes("request.output?.message"),'Customer handoff message does not use the authoritative tool result.');
+must(orchestrator.includes("handoffResult.output?.requested===true"),'Handoff requested state is still inferred instead of using the durable request result.');
+must(orchestrator.includes("handoffResult.output?.available===true"),'Handoff availability is still hardcoded.');
+must(controller.includes('widgetConversationSchema.parse'),'Public conversation projection is not schema-bound.');
+must(controller.includes('ConversationService.customerMessages(session.tenantId,id,{limit:10})'),'Public send response does not use the customer-safe message projection.');
+must(!controller.includes("json({contract_version:'widget-message-v1',...result})"),'Public send response spreads internal orchestration metadata.');
 console.log('Module 6.2 focused static acceptance passed.');
