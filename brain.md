@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
 > Last repository audit: 2026-08-10
-> Current delivery point: Modules 1-4.7, Module 5.1-5.12, and Module 6.1-6.4 are complete. Module 6.5 is next.
+> Current delivery point: Modules 1-4.7, Module 5.1-5.12, and Module 6.1-6.5 are complete and release-verified. Module 7.1 is next.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File
@@ -80,7 +80,7 @@ Product principles:
 ### In Progress / Not Started
 
 - **Module 5** — complete through security/lifecycle hardening, deterministic end-to-end acceptance, and typed Flow Builder operation readiness.
-- **Module 6** — Tasks 6.1-6.3 secure installation/session foundation, lazy web conversations, customer-safe realtime recovery, production widget presentation, grounded rendering, and customer-visible lifecycle status are complete; Tasks 6.4-6.5 remain.
+- **Module 6** — Tasks 6.1-6.5 are complete on the existing widget/API/dashboard architecture. Migrations 0053-0054 add consent-aware tenant-configurable name/email/phone capture with immutable versioned configuration, encrypted PII, keyed hashes, customer-safe lifecycle actions, role-bound reads, retention/purge, and optional non-blocking widget UI. The flattened final gate passed on 2026-08-12.
 - **Module 7** — Meta WhatsApp Cloud API.
 - **Module 8** — foundation, current feature screens, and Module 4.5 usage/provider-cost views exist; leads/history, widget customization, and real profit reporting remain.
 

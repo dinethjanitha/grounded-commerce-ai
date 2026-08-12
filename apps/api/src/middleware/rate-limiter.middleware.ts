@@ -118,6 +118,12 @@ export const publicWidgetSessionRateLimiter = createRateLimiter({
   message: 'Widget is unavailable.',
 });
 
+export const publicWidgetLeadRateLimiter = createRateLimiter({
+  key: (req) => `public-widget:lead:session:${privacyBucket((req as any).widgetSession?.sessionId)}:network:${privacyBucket(req.ip)}`,
+  limit: () => 20,
+  message: 'Contact capture is temporarily unavailable.',
+});
+
 export const platformAuthRateLimiter = createRateLimiter({
   key: (req) => `platform-auth:${req.ip || 'unknown'}`,
   limit: () => 10,

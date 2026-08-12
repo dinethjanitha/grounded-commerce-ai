@@ -1,5 +1,6 @@
 import { env } from '../../config/env.js';
 import { ConversationService } from './conversation.service.js';
+import { WidgetLeadService } from '../widget/widget-lead.service.js';
 
 export class ConversationPurgeWorker {
   private static timer: NodeJS.Timeout | null = null;
@@ -9,7 +10,7 @@ export class ConversationPurgeWorker {
     const run = async () => {
       if (this.running) return;
       this.running = true;
-      try { await ConversationService.purgeExpired(env.CONVERSATION_PURGE_BATCH_SIZE); }
+      try { await ConversationService.purgeExpired(env.CONVERSATION_PURGE_BATCH_SIZE); await WidgetLeadService.purge(env.CONVERSATION_PURGE_BATCH_SIZE); }
       catch (error) { console.error('Conversation purge failed:', (error as Error).message); }
       finally { this.running = false; }
     };

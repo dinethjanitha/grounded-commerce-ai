@@ -1,1 +1,18 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src https://api.example.com; style-src 'self'"><title>Widget isolation fixture</title><link rel="stylesheet" href="/hostile-host.css"></head><body><main>Hostile host fixture</main><script src="/dist/widget.js" data-widget-key="wpk_00000000000000000000000000000000"></script></body></html>
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self'; connect-src http://localhost:4000 https://api.example.com; style-src 'self'; img-src 'self' https:">
+    <title>Widget isolation fixture</title>
+    <link rel="stylesheet" href="/hostile-host.css">
+</head>
+
+<body>
+    <main>Hostile host fixture</main>
+    <script async src="/widget.js" data-widget-key="wpk_IW2V5--jiZnrBu5jcA8fgC1OsdJj_q6U"></script>
+</body>
+
+</html>

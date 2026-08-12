@@ -69,7 +69,9 @@ export class WidgetService {
   }
 
   static async list(tenantId: string) {
-    return withTenantContext(tenantId, async (sql) => sql`SELECT id,label,public_key_prefix,allowed_origins,public_config,contract_version,enabled,revoked_at,created_at,updated_at,rotated_at FROM widget_installations WHERE tenant_id=${tenantId} ORDER BY created_at DESC LIMIT 50`);
+    return withTenantContext(tenantId, async (sql) => sql`SELECT i.id,i.label,i.public_key_prefix,i.allowed_origins,i.public_config,i.contract_version,i.enabled,i.revoked_at,i.created_at,i.updated_at,i.rotated_at,
+      CASE WHEN c.id IS NULL THEN NULL ELSE jsonb_build_object('enabled',c.enabled,'name',jsonb_build_object('enabled',c.name_enabled,'required',c.name_required),'email',jsonb_build_object('enabled',c.email_enabled,'required',c.email_required),'phone',jsonb_build_object('enabled',c.phone_enabled,'required',c.phone_required),'disclosure_text',c.disclosure_text,'purpose_text',c.purpose_text,'privacy_policy_url',c.privacy_policy_url,'version',c.version) END AS lead_capture
+      FROM widget_installations i LEFT JOIN widget_lead_config_versions c ON c.tenant_id=i.tenant_id AND c.id=i.current_lead_config_id WHERE i.tenant_id=${tenantId} ORDER BY i.created_at DESC LIMIT 50`);
   }
 
   static async create(tenantId: string, input: { label: string; allowed_origins: string[]; public_config?: WidgetConfigInput }, context: WidgetAuditContext) {

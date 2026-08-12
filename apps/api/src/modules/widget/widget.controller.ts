@@ -1,16 +1,21 @@
 import { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { authenticateJwt, AuthenticatedRequest, requireRoles } from '../../middleware/auth.middleware.js';
-import { publicWidgetConfigRateLimiter, publicWidgetSessionRateLimiter, tenantRateLimiter } from '../../middleware/rate-limiter.middleware.js';
+import { publicWidgetConfigRateLimiter, publicWidgetLeadRateLimiter, publicWidgetSessionRateLimiter, tenantRateLimiter } from '../../middleware/rate-limiter.middleware.js';
 import { normalizeWidgetOrigin, WidgetService } from './widget.service.js';
 import { authenticateWidgetSession, WidgetSessionRequest } from '../../middleware/widget-session.middleware.js';
 import { ConversationService } from '../conversations/conversation.service.js';
 import { widgetHistoryQuerySchema, widgetSendSchema, widgetStartSchema } from '@ai-saas/shared';
+import { WidgetLeadService } from './widget-lead.service.js';
 
 const unavailable = { error: 'Widget is unavailable.' };
+const leadConfigInput=z.object({enabled:z.boolean(),name:z.object({enabled:z.boolean(),required:z.boolean()}).strict(),email:z.object({enabled:z.boolean(),required:z.boolean()}).strict(),phone:z.object({enabled:z.boolean(),required:z.boolean()}).strict(),disclosure_text:z.string().trim().min(1).max(500),purpose_text:z.string().trim().min(1).max(300),privacy_policy_url:z.string().trim().max(500).nullable().optional()}).strict();
 const installationInput = z.object({ label: z.string().trim().min(1).max(120), allowed_origins: z.array(z.string().min(1).max(300)).min(1).max(50), public_config: z.object({ assistant_name: z.string().max(80).optional(), default_locale: z.string().max(10).optional(), supported_locales: z.array(z.string().max(10)).max(10).optional(), theme: z.object({ primary: z.string().optional(), foreground: z.string().optional(), background: z.string().optional() }).strict().optional() }).strict().optional() }).strict();
-const updateInput = installationInput.partial().extend({ enabled: z.boolean().optional() }).strict();
+const updateInput = installationInput.partial().extend({ enabled: z.boolean().optional(), lead_capture: leadConfigInput.optional() }).strict();
 const sessionInput = z.object({ widget_key: z.string().max(80), bootstrap_id: z.string().uuid() }).strict();
+const leadContact=z.object({name:z.string().max(120).optional(),email:z.string().max(254).optional(),phone:z.string().max(30).optional()}).strict();
+const leadSubmit=z.object({operation_id:z.string().uuid(),conversation_id:z.string().uuid().optional(),consent:z.literal(true),fields:leadContact}).strict();
+const leadAction=z.object({operation_id:z.string().uuid()}).strict();
 
 function cors(req: Request, res: Response) {
   const raw = req.header('Origin');
@@ -29,8 +34,29 @@ publicWidgetRouter.get('/config', publicWidgetConfigRateLimiter, async (req, res
 publicWidgetRouter.post('/session', publicWidgetSessionRateLimiter, async (req, res) => { try { const origin = cors(req, res); const body = sessionInput.parse(req.body); const cookie = req.header('Cookie')?.match(/(?:^|;\s*)wws=([^;]+)/)?.[1]; const bearer = req.header('Authorization')?.match(/^WidgetSession (wst_[A-Za-z0-9_-]+)$/)?.[1]; const result = await WidgetService.bootstrap(body.widget_key, origin, body.bootstrap_id, bearer || cookie); res.setHeader('Set-Cookie', `wws=${result.session_token}; Path=/api/v1/public/widget; Max-Age=86400; Secure; HttpOnly; SameSite=None; Partitioned`); res.status(201).json(result); } catch (e) { fail(res, e); } });
 
 export const publicWidgetConversationRouter = Router();
+publicWidgetConversationRouter.use((req, res, next) => {
+  try {
+    cors(req, res);
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Request-ID');
+      res.setHeader('Access-Control-Max-Age', '600');
+      res.status(204).end();
+      return;
+    }
+    next();
+  } catch (error) {
+    fail(res, error);
+  }
+});
 publicWidgetConversationRouter.use(authenticateWidgetSession);
 const sessionOf = (req: WidgetSessionRequest) => req.widgetSession!;
+publicWidgetConversationRouter.get('/lead-capture/config',publicWidgetLeadRateLimiter,async(req:WidgetSessionRequest,res)=>{try{res.json({lead_capture:await WidgetLeadService.config(sessionOf(req))});}catch(e){fail(res,e);}});
+publicWidgetConversationRouter.get('/lead-capture',publicWidgetLeadRateLimiter,async(req:WidgetSessionRequest,res)=>{try{res.json({capture:await WidgetLeadService.inspect(sessionOf(req))});}catch(e){fail(res,e);}});
+publicWidgetConversationRouter.put('/lead-capture',publicWidgetLeadRateLimiter,async(req:WidgetSessionRequest,res)=>{try{const result=await WidgetLeadService.act(sessionOf(req),leadSubmit.parse(req.body),'granted');res.status(result.duplicate?200:201).json(result);}catch(e){fail(res,e);}});
+publicWidgetConversationRouter.patch('/lead-capture',publicWidgetLeadRateLimiter,async(req:WidgetSessionRequest,res)=>{try{res.json(await WidgetLeadService.act(sessionOf(req),leadSubmit.parse(req.body),'corrected'));}catch(e){fail(res,e);}});
+publicWidgetConversationRouter.post('/lead-capture/withdraw',publicWidgetLeadRateLimiter,async(req:WidgetSessionRequest,res)=>{try{res.json({capture:await WidgetLeadService.lifecycle(sessionOf(req),leadAction.parse(req.body).operation_id,'withdrawn')});}catch(e){fail(res,e);}});
+publicWidgetConversationRouter.post('/lead-capture/deletion-request',publicWidgetLeadRateLimiter,async(req:WidgetSessionRequest,res)=>{try{res.status(202).json({capture:await WidgetLeadService.lifecycle(sessionOf(req),leadAction.parse(req.body).operation_id,'deletion_requested')});}catch(e){fail(res,e);}});
 publicWidgetConversationRouter.post('/start', async (req: WidgetSessionRequest, res) => { try {
   const session=sessionOf(req); const body=widgetStartSchema.parse(req.body || {}); const started=await WidgetService.startConversation(session, String(req.header('X-Request-ID')||''), body.locale);
   const conversation=await ConversationService.get(session.tenantId, started.conversation.id); res.status(started.created?201:200).json({conversation,created:started.created});
@@ -59,7 +85,9 @@ export const widgetManagementRouter = Router();
 widgetManagementRouter.use(authenticateJwt, tenantRateLimiter);
 const context = (req: AuthenticatedRequest) => ({ actorId: req.user!.userId, actorRole: req.user!.role, ipAddress: req.ip, requestId: String(req.header('X-Request-ID') || '') });
 widgetManagementRouter.get('/', async (req: AuthenticatedRequest, res) => res.json({ installations: await WidgetService.list(req.tenantId!) }));
+widgetManagementRouter.get('/lead-contact/:conversationId',requireRoles('owner','admin','agent'),async(req:AuthenticatedRequest,res)=>{try{res.json({contact:await WidgetLeadService.authorizedContact(req.tenantId!,z.string().uuid().parse(req.params.conversationId),{userId:req.user!.userId,role:req.user!.role})});}catch(e){fail(res,e);}});
 widgetManagementRouter.post('/', requireRoles('owner','admin'), async (req: AuthenticatedRequest, res) => { try { res.status(201).json(await WidgetService.create(req.tenantId!, installationInput.parse(req.body), context(req))); } catch (e) { fail(res, e); } });
-widgetManagementRouter.patch('/:id', requireRoles('owner','admin'), async (req: AuthenticatedRequest, res) => { try { res.json({ installation: await WidgetService.update(req.tenantId!, z.string().uuid().parse(req.params.id), updateInput.parse(req.body), context(req)) }); } catch (e) { fail(res, e); } });
+widgetManagementRouter.patch('/:id', requireRoles('owner','admin'), async (req: AuthenticatedRequest, res) => { try { const id=z.string().uuid().parse(req.params.id),body=updateInput.parse(req.body);const installation=await WidgetService.update(req.tenantId!,id,body,context(req));const leadCapture=body.lead_capture?await WidgetLeadService.configure(req.tenantId!,id,body.lead_capture,req.user!.userId):undefined;res.json({installation:leadCapture?{...installation,lead_capture:leadCapture}:installation}); } catch (e) { fail(res, e); } });
+widgetManagementRouter.put('/:id/lead-capture',requireRoles('owner','admin'),async(req:AuthenticatedRequest,res)=>{try{res.json({lead_capture:await WidgetLeadService.configure(req.tenantId!,z.string().uuid().parse(req.params.id),leadConfigInput.parse(req.body),req.user!.userId)});}catch(e){fail(res,e);}});
 widgetManagementRouter.post('/:id/rotate', requireRoles('owner','admin'), async (req: AuthenticatedRequest, res) => { try { res.json(await WidgetService.rotate(req.tenantId!, z.string().uuid().parse(req.params.id), context(req))); } catch (e) { fail(res, e); } });
 widgetManagementRouter.delete('/:id', requireRoles('owner','admin'), async (req: AuthenticatedRequest, res) => { try { res.json(await WidgetService.revoke(req.tenantId!, z.string().uuid().parse(req.params.id), context(req))); } catch (e) { fail(res, e); } });

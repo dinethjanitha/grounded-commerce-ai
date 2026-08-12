@@ -4,7 +4,7 @@ const read=(p)=>fs.readFileSync(path.join(root,p),'utf8');const must=(condition,
 const migration=read('packages/shared/src/db/migrations/0051_widget_foundation.sql');
 for(const token of ['CREATE TABLE widget_installations','CREATE TABLE widget_anonymous_sessions','FORCE ROW LEVEL SECURITY','SECURITY DEFINER','SET search_path = pg_catalog, public','REVOKE ALL ON FUNCTION resolve_public_widget_installation','widget_sessions_tenant_installation_fkey'])must(migration.includes(token),`Migration missing ${token}`);
 const widget=read('apps/widget/src/widget.ts');
-for(const token of ["attachShadow({ mode: 'closed' })",'customElements.get(ELEMENT_NAME)','sessionStorage','prefers-reduced-motion','forced-colors'])must(widget.includes(token),`Widget missing ${token}`);
+must(/attachShadow\(\{\s*mode:\s*['"]closed['"]\s*\}\)/.test(widget),'Widget missing closed Shadow DOM');for(const token of ['customElements.get(ELEMENT_NAME)','sessionStorage','prefers-reduced-motion','forced-colors'])must(widget.includes(token),`Widget missing ${token}`);
 must(!widget.includes('localStorage'),'Widget must not use localStorage.');must(!widget.includes('innerHTML'),'Widget must not use innerHTML.');must(!/\beval\s*\(/.test(widget),'Widget must not use eval.');
 const artifact=fs.readFileSync(path.join(root,'apps/widget/dist/widget.js'));const gzip=zlib.gzipSync(artifact,{level:9});must(gzip.length<=25*1024,'Widget bundle exceeds gzip budget.');
 must(!fs.existsSync(path.join(root,'apps/dashboard/src/app/dashboard/page.tsx'))&&!fs.existsSync(path.join(root,'apps/dashboard/src/app/dashboard/layout.tsx')),'Duplicate dashboard route/layout exists.');

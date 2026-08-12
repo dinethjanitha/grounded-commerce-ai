@@ -546,7 +546,13 @@ Implementation note: immutable migration `0037_human_agent_inbox_indexes.sql` ad
 
 ## 📌 Module 6: Embeddable Web Sales Widget (Shadow DOM SDK)
 
-**Status: IN PROGRESS (2026-08-11).** Modules 6.1-6.4 are complete; Module 6.5 remains deferred.
+**Status: COMPLETE (2026-08-12).** Modules 6.1-6.5 implementation and the flattened Module 6 release gate are complete.
+
+Module 6.5 adds migrations `0053_widget_lead_capture.sql` and `0054_widget_lead_config_lifecycle.sql` with forced-RLS tenant-scoped configuration snapshots, encrypted contact capture, keyed lookup hashes, append-only content-free lifecycle events, bounded idempotency, retention/purge, and installation/customer/conversation/session cascades. Owner/admin configuration is integrated into the existing company widget-installation workspace and existing installation PATCH BFF; agents can read contact details only for an authorized active accepted conversation, viewers receive none, and platform credentials are denied. Public widget routes use the existing exact origin/session binding and expose only customer-safe configuration, own-field export, submit/correction, withdrawal, and deletion-request actions. The widget form is optional, dismissible, explicitly unchecked consent, keyboard/mobile/RTL/reduced-motion/forced-colors safe, and never blocks chat or handoff. No proactive follow-up, CRM, marketing automation, or legal compliance claim is included.
+
+Focused commands: `npm.cmd run module6.5:verify`, `npm.cmd run module6.5:live`. Final flattened gate: `npm.cmd run verify:module6.5`; it runs shared checks once and invokes direct Module 6.1-6.5 verifiers once without cumulative recursion. It passed in 80.6s with 56 migration files, PostgreSQL RLS/auth-RLS checks, production builds, live 6.1/6.5 database fixtures, widget unit tests, and four Chromium desktop/mobile hostile-host browser tests. Widget production output is 8.16 KB gzip (under 25 KB). Firefox/WebKit, external messaging providers, proactive follow-up, CRM sync, and formal legal review remain outside Module 6.
+
+The exact next development recommendation is Module 7.1 only: implement the Meta WhatsApp Business Cloud API webhook verification endpoint (`GET /api/v1/integrations/whatsapp/webhook`) with bounded configuration and verification-token handling, without starting inbound message processing or outbound delivery.
 
 ### 6.1 Development goals
 
