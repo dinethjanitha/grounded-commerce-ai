@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { tenantNavigation, type NavigationGroup } from '@/config/navigation';
 import { logout } from '@/lib/auth/client';
 import { cn } from '@/lib/utils';
+import { useInboxRealtime } from '@/lib/tenant/realtime-client';
 import { NotificationMenu } from './notification-menu';
 
 interface AppShellProps {
@@ -96,6 +97,7 @@ function Sidebar({ navigation, pathname, tenantName, userName, onNavigate, onSig
 }
 
 export function AppShell({ children, navigation = tenantNavigation, tenantName = 'Acme Retail', user = { name: 'Alex Morgan', email: 'alex@acme.example' } }: AppShellProps) {
+  useInboxRealtime(null);
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);

@@ -1,6 +1,6 @@
 import type { RealtimeEnvelope } from '@ai-saas/shared/browser';
 import { QueryClient } from '@tanstack/react-query';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { invalidateRealtimeEvent, reconcileRealtimeState } from './realtime-client';
 
 function event(eventType: RealtimeEnvelope['event_type'], conversationId: string | null = null): RealtimeEnvelope {
@@ -24,30 +24,38 @@ function invalidations(queryClient: QueryClient) {
 }
 
 describe('realtime query invalidation', () => {
-  it('does not refetch inbox, notifications, or analytics for presence heartbeats', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('does not refetch inbox, notifications, or analytics for presence heartbeats', async () => {
+    vi.useFakeTimers();
     const queryClient = new QueryClient();
     vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue();
 
     invalidateRealtimeEvent(queryClient, event('presence_changed'));
+    vi.advanceTimersByTime(100);
 
     expect(invalidations(queryClient)).toEqual([['agents'], ['agent-profiles']]);
   });
 
-  it('refreshes notifications only for notification events', () => {
+  it('refreshes notifications only for notification events', async () => {
+    vi.useFakeTimers();
     const queryClient = new QueryClient();
     vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue();
 
     invalidateRealtimeEvent(queryClient, event('notification_created'));
+    vi.advanceTimersByTime(100);
 
     expect(invalidations(queryClient)).toEqual([['notifications']]);
   });
 
-  it('refreshes the inbox, matching detail, and messages once for a customer message', () => {
+  it('refreshes the inbox, matching detail, and messages once for a customer message', async () => {
+    vi.useFakeTimers();
     const queryClient = new QueryClient();
     vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue();
     const conversationId = '33333333-3333-4333-8333-333333333333';
 
     invalidateRealtimeEvent(queryClient, event('customer_message_persisted', conversationId));
+    vi.advanceTimersByTime(100);
 
     expect(invalidations(queryClient)).toEqual([
       ['inbox'],
@@ -56,11 +64,13 @@ describe('realtime query invalidation', () => {
     ]);
   });
 
-  it('uses a single bounded set of broad invalidations for reconciliation', () => {
+  it('uses a single bounded set of broad invalidations for reconciliation', async () => {
+    vi.useFakeTimers();
     const queryClient = new QueryClient();
     vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue();
 
     reconcileRealtimeState(queryClient);
+    vi.advanceTimersByTime(100);
 
     expect(invalidations(queryClient)).toEqual([
       ['inbox'],
