@@ -911,7 +911,23 @@ Before ending any future development slice, answer these in the handoff and upda
 - What is the exact next smallest complete slice?
 - Do `brain.md`, `TASKS.md`, and `DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md` agree with the code?
 
-## 39. Exact Module 6.4 Prompt
+## 39. Multilingual Conversation Core (2026-08-13)
+
+The existing conversation engine now supports English, Sinhala script, Romanized Sinhala (`si-Latn`), Tamil script, and Romanized Tamil (`ta-Latn`). `packages/shared/src/types/language.ts` is the authoritative browser-safe locale, style, detection, base-language, and generation-instruction boundary. Romanized styles use BCP 47 script tags rather than misusing a region tag.
+
+Migration `0055_conversation_locale_script_tags.sql` is required and immutable. It replaces the older locale check, which accepted only two-letter region subtags and caused PostgreSQL `23514` when the orchestrator persisted `si-Latn` or `ta-Latn`.
+
+Migration `0056_conversation_customer_locale_script_tags.sql` completes that correction for `conversation_customers.locale`. The orchestrator updates conversation and customer locale in one transaction, so both constraints must stay aligned.
+
+Language detection is deliberately conservative. Native Sinhala/Tamil scripts are detected deterministically; Romanized messages require multiple vocabulary signals. A detected locale is persisted to the conversation and customer only when the tenant enabled it and confidence is at least `0.7`; otherwise the configured locale remains authoritative. The model never controls tenant selection or language authorization.
+
+OpenRouter grounded generation receives a locale-specific output instruction and must preserve product names, SKUs, prices, currencies, URLs, and citations. Retrieval tries base-language evidence first, then removes the filter when no evidence exists so multilingual Voyage embeddings can bridge English knowledge and Sinhala/Tamil questions. Human queues and agents match by base language, allowing Sinhala agents to handle Romanized Sinhala and Tamil agents to handle Romanized Tamil.
+
+The existing playground, assistant profile, widget installation editor, and widget were extended in place. The widget customer chooses from tenant-enabled languages before conversation creation; browser locale only suggests a default. No migration or new secret was introduced. Focused verification is `npm.cmd run multilingual-chat:verify --workspace=apps/api`; widget tests/build and dashboard production build also pass. Real multilingual retrieval/generation evaluation, native-speaker review, Romanized spelling corpora, and locale-level quality/cost monitoring remain production risks.
+
+Contact Capture management is also hardened: the dashboard uses the dedicated installation lead-capture BFF/API route and removes the response-only `version` field before sending a strict write payload. Authenticated widget-management failures now preserve actionable messages, while public widget failures remain opaque by design. Module 6.5 live acceptance covers the encrypted save, idempotent retry, correction, withdrawal, deletion, and purge lifecycle.
+
+## 40. Exact Module 6.4 Prompt
 
 ```text
 You are continuing development of D:\01 TrpleWLabs\chatbot.

@@ -1,0 +1,58 @@
+import { z } from 'zod';
+
+export const customerLocaleSchema = z.enum(['en', 'si', 'si-Latn', 'ta', 'ta-Latn']);
+export type CustomerLocale = z.infer<typeof customerLocaleSchema>;
+export type CustomerLanguageStyle = 'english' | 'sinhala_script' | 'sinhala_romanized' | 'tamil_script' | 'tamil_romanized';
+
+export const customerLocaleOptions: ReadonlyArray<{ locale: CustomerLocale; label: string; language: 'en' | 'si' | 'ta'; style: CustomerLanguageStyle }> = [
+  { locale: 'en', label: 'English', language: 'en', style: 'english' },
+  { locale: 'si', label: 'Sinhala', language: 'si', style: 'sinhala_script' },
+  { locale: 'si-Latn', label: 'Sinhala (English letters)', language: 'si', style: 'sinhala_romanized' },
+  { locale: 'ta', label: 'Tamil', language: 'ta', style: 'tamil_script' },
+  { locale: 'ta-Latn', label: 'Tamil (English letters)', language: 'ta', style: 'tamil_romanized' },
+] as const;
+
+const sinhalaRomanized = new Set(['mata','mama','mage','oya','oyata','oyage','api','ape','me','eka','gana','gena','kohomada','koheda','kiyada','kiyanna','puluwanda','one','ona','thiyenawa','tiyenawa','nadda','ne','hari','istuti','bohoma','karanna','denna','balanna','ganna','salli','ganan','mudala']);
+const tamilRomanized = new Set(['enakku','ennoda','unga','ungal','intha','indha','athu','enna','eppadi','evvalavu','irukka','irukku','venum','vendum','sollunga','kudunga','nandri','romba','vaanga','pannunga','seiya','vilai','thagaval','porul','orderu']);
+
+function words(value: string) { return value.toLocaleLowerCase().normalize('NFKC').match(/[a-z]+/g) || []; }
+function score(tokens: string[], vocabulary: Set<string>) { return tokens.reduce((total, token) => total + (vocabulary.has(token) ? 1 : 0), 0); }
+
+export function localeLanguage(locale: string): 'en' | 'si' | 'ta' {
+  const base = locale.toLocaleLowerCase().split('-')[0];
+  return base === 'si' || base === 'ta' ? base : 'en';
+}
+
+export function localeStyle(locale: string): CustomerLanguageStyle {
+  if (locale === 'si') return 'sinhala_script';
+  if (locale.toLocaleLowerCase() === 'si-latn') return 'sinhala_romanized';
+  if (locale === 'ta') return 'tamil_script';
+  if (locale.toLocaleLowerCase() === 'ta-latn') return 'tamil_romanized';
+  return 'english';
+}
+
+export function detectCustomerLocale(message: string, configuredLocale: string = 'en'): { locale: CustomerLocale; language: 'en' | 'si' | 'ta'; style: CustomerLanguageStyle; confidence: number; source: 'script' | 'romanized' | 'configured' } {
+  const sinhalaCount = (message.match(/[\u0D80-\u0DFF]/g) || []).length;
+  const tamilCount = (message.match(/[\u0B80-\u0BFF]/g) || []).length;
+  if (sinhalaCount || tamilCount) {
+    const locale: CustomerLocale = sinhalaCount >= tamilCount ? 'si' : 'ta';
+    return { locale, language: locale, style: locale === 'si' ? 'sinhala_script' : 'tamil_script', confidence: Math.min(0.99, 0.75 + Math.max(sinhalaCount, tamilCount) / 20), source: 'script' };
+  }
+  const tokens = words(message); const sinhalaScore = score(tokens, sinhalaRomanized); const tamilScore = score(tokens, tamilRomanized);
+  if (Math.max(sinhalaScore, tamilScore) >= 2 && Math.abs(sinhalaScore - tamilScore) >= 1) {
+    const locale: CustomerLocale = sinhalaScore > tamilScore ? 'si-Latn' : 'ta-Latn';
+    return { locale, language: localeLanguage(locale), style: localeStyle(locale), confidence: Math.min(0.94, 0.58 + Math.max(sinhalaScore, tamilScore) * 0.09), source: 'romanized' };
+  }
+  const configured = customerLocaleSchema.safeParse(configuredLocale);
+  const locale = configured.success ? configured.data : 'en';
+  return { locale, language: localeLanguage(locale), style: localeStyle(locale), confidence: 0.5, source: 'configured' };
+}
+
+export function languageInstruction(locale: string) {
+  const style = localeStyle(locale);
+  if (style === 'sinhala_script') return 'Reply naturally in Sinhala script. Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly as supplied.';
+  if (style === 'sinhala_romanized') return 'Reply in natural Romanized Sinhala using English letters, matching the customer style. Do not answer in Sinhala script. Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly as supplied.';
+  if (style === 'tamil_script') return 'Reply naturally in Tamil script. Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly as supplied.';
+  if (style === 'tamil_romanized') return 'Reply in natural Romanized Tamil using English letters, matching the customer style. Do not answer in Tamil script. Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly as supplied.';
+  return 'Reply naturally in English. Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly as supplied.';
+}

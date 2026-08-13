@@ -3,7 +3,7 @@ import { assistantProfileSchema, type AssistantProfile, withTenantContext } from
 const defaults = (companyName: string): AssistantProfile => assistantProfileSchema.parse({
   assistant_name: 'Assistant', company_identity: companyName, tone: 'friendly', response_length: 'balanced',
   welcome_enabled: true, welcome_message: 'Hello! How can I help today?', goodbye_enabled: true,
-  goodbye_message: 'Thanks for chatting with us.', default_locale: 'en', supported_locales: ['en'],
+  goodbye_message: 'Thanks for chatting with us.', default_locale: 'en', supported_locales: ['en','si','si-Latn','ta','ta-Latn'],
   sales_objective: 'assist', cta_wording: 'Would you like to view this option?',
   handoff_wording: 'I can request help from the team. Availability is not guaranteed.',
   enabled_capabilities: ['knowledge_search', 'product_comparison', 'handoff_request'],

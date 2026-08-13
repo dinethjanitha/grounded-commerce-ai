@@ -28,11 +28,11 @@ export function normalizeWidgetOrigin(value: string, allowDevelopmentLoopback = 
 
 function safeConfig(input: WidgetConfigInput = {}) {
   const color = (value: unknown, fallback: string) => typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback;
-  const locales = Array.isArray(input.supported_locales) ? input.supported_locales.filter((v) => /^[A-Za-z]{2}(?:-[A-Za-z]{2})?$/.test(v)).slice(0, 10) : ['en'];
+  const locales = Array.isArray(input.supported_locales) ? input.supported_locales.filter((v) => /^(?:en|si|si-Latn|ta|ta-Latn)$/.test(v)).slice(0, 10) : ['en','si','si-Latn','ta','ta-Latn'];
   const defaultLocale = typeof input.default_locale === 'string' && locales.includes(input.default_locale) ? input.default_locale : locales[0] || 'en';
   return {
     assistant_name: typeof input.assistant_name === 'string' ? input.assistant_name.trim().slice(0, 80) || 'Assistant' : 'Assistant',
-    default_locale: defaultLocale, supported_locales: locales.length ? locales : ['en'],
+    default_locale: defaultLocale, supported_locales: locales.length ? locales : ['en','si','si-Latn','ta','ta-Latn'],
     theme: { primary: color(input.theme?.primary, '#166534'), foreground: color(input.theme?.foreground, '#111827'), background: color(input.theme?.background, '#ffffff') },
     capabilities: { session_bootstrap: true },
   };

@@ -231,6 +231,19 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Task 6.5**: Added immutable `0053_widget_lead_capture.sql` and lifecycle correction `0054_widget_lead_config_lifecycle.sql`, forced-RLS consent/config snapshots, encrypted domain-separated contact fields, keyed lookup hashes, idempotent customer submit/correction/export/withdrawal/deletion APIs, owner/admin installation controls, assigned-agent-only contact reads, and an optional accessible widget form.
 - [x] *Verification*: `npm.cmd run verify:module6.5` passed in 80.6s with environment validation, all 56 migration files, RLS/auth-RLS, shared/API/dashboard/widget typechecks and production builds, direct Module 6.1-6.5 focused checks, live 6.1/6.5 PostgreSQL fixtures, widget tests, four Chromium desktop/mobile hostile-host tests, 8.16 KB gzip size, and diff hygiene. No legal compliance claim is made.
 
+### Multilingual Conversation Enhancement
+
+- [x] Added immutable migration `0055_conversation_locale_script_tags.sql` so persisted conversation locales accept BCP 47 script tags such as `si-Latn` and `ta-Latn`; this closes the PostgreSQL `23514` failure during Romanized Sinhala/Tamil turns.
+- [x] Added immutable migration `0056_conversation_customer_locale_script_tags.sql` to align customer locale persistence with conversations; both rows are updated atomically during language detection.
+
+- [x] Support English, Sinhala script, Romanized Sinhala (`si-Latn`), Tamil script, and Romanized Tamil (`ta-Latn`) through one shared locale/detection contract.
+- [x] Preserve customer language style across deterministic replies and grounded OpenRouter generation while protecting product names, SKUs, prices, currencies, URLs, and citations from translation.
+- [x] Persist only high-confidence script/Romanized detections enabled by the tenant; ambiguous messages retain the configured conversation language.
+- [x] Retrieve same-language knowledge first, then safely fall back to cross-language multilingual retrieval when no evidence is found.
+- [x] Route Sinhala/Romanized Sinhala and Tamil/Romanized Tamil to agents and queues by base language while retaining response script style.
+- [x] Add playground language choices, assistant supported-language settings, widget installation language controls, browser-language suggestion, and a customer selector before chat starts.
+- [x] Add `npm.cmd run multilingual-chat:verify --workspace=apps/api` plus widget regression coverage. Production multilingual quality evaluation and broader Romanized corpora remain required before a multilingual SLA is claimed.
+
 ---
 
 ## 📌 Module 7: Meta WhatsApp Business Cloud API Integration

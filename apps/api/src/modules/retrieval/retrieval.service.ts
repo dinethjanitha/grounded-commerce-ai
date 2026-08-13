@@ -1,3 +1,4 @@
+import { localeLanguage } from '@ai-saas/shared';
 import { env } from '../../config/env.js';
 
 export type RetrievalSearchInput = {
@@ -35,7 +36,9 @@ export class RetrievalService {
   }
 
   static async prepare(tenantId: string, input: { query: string; retrievalQuery?: string; channel: 'playground' | 'web' | 'whatsapp'; locale: string; brandName?: string; conversationContext?: import('@ai-saas/shared').GroundedGenerationRequest['conversation_context'] }, requestId: string) {
-    const result = await this.search(tenantId, { query: input.retrievalQuery || input.query, limit: 3, exact_match: true, strategy: 'reranked' }, requestId) as { results?: unknown[] };
+    const language=localeLanguage(input.locale);const query=input.retrievalQuery || input.query;
+    let result = await this.search(tenantId, { query, limit: 3, filters:{language}, exact_match: true, strategy: 'reranked' }, requestId) as { results?: unknown[] };
+    if(!(result.results||[]).length&&language!=='en')result=await this.search(tenantId,{query,limit:3,exact_match:true,strategy:'reranked'},requestId) as {results?:unknown[]};
     const { buildGroundedContract } = await import('@ai-saas/shared');
     return buildGroundedContract({ query: input.query, channel: input.channel, locale: input.locale, brandName: input.brandName,
       conversationContext: input.conversationContext, tenantId, evidence: result.results || [] });

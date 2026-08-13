@@ -6,7 +6,7 @@ export const conversationLifecycleSchema = z.enum(['open', 'resolved', 'archived
 export const conversationHandlingSchema = z.enum(['bot_active', 'human_takeover']);
 export const conversationProgressSchema = z.enum(['accepted', 'retrieving', 'reranking', 'generating', 'completed', 'failed']);
 export const conversationRoleSchema = z.enum(['customer', 'assistant', 'human', 'system_event']);
-export const conversationLocaleSchema = z.string().regex(/^[A-Za-z]{2}(?:-[A-Za-z]{2})?$/);
+export const conversationLocaleSchema = z.string().regex(/^[A-Za-z]{2}(?:-(?:[A-Za-z]{2}|[A-Za-z]{4}))?$/);
 
 export const rollingSummarySchema = z.object({
   format_version: z.literal('conversation-summary-v1'),

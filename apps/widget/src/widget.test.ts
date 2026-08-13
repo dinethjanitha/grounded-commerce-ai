@@ -32,5 +32,8 @@ describe('widget host', () => {
     expect(source).toContain('citations');
     expect(source).toContain('body.events.length>0');
     expect(source).toContain("Date.now()-this.#lastSnapshotAt>=30_000");
+    expect(source).toContain("'si-Latn':'Sinhala (English letters)'");
+    expect(source).toContain("'ta-Latn':'Tamil (English letters)'");
+    expect(source).toContain("aria-label','Chat language'");
   });
 });

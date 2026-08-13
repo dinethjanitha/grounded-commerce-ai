@@ -550,6 +550,8 @@ Implementation note: immutable migration `0037_human_agent_inbox_indexes.sql` ad
 
 Module 6.5 adds migrations `0053_widget_lead_capture.sql` and `0054_widget_lead_config_lifecycle.sql` with forced-RLS tenant-scoped configuration snapshots, encrypted contact capture, keyed lookup hashes, append-only content-free lifecycle events, bounded idempotency, retention/purge, and installation/customer/conversation/session cascades. Owner/admin configuration is integrated into the existing company widget-installation workspace and existing installation PATCH BFF; agents can read contact details only for an authorized active accepted conversation, viewers receive none, and platform credentials are denied. Public widget routes use the existing exact origin/session binding and expose only customer-safe configuration, own-field export, submit/correction, withdrawal, and deletion-request actions. The widget form is optional, dismissible, explicitly unchecked consent, keyboard/mobile/RTL/reduced-motion/forced-colors safe, and never blocks chat or handoff. No proactive follow-up, CRM, marketing automation, or legal compliance claim is included.
 
+The dashboard writes Contact Capture through the dedicated installation `PUT /lead-capture` BFF/API route and strips the read-only configuration version before validation. Authenticated management errors are returned as actionable validation/configuration messages; public widget errors remain deliberately opaque. This prevents an existing configuration's response-only `version` field from being rejected as “Widget is unavailable.”
+
 Focused commands: `npm.cmd run module6.5:verify`, `npm.cmd run module6.5:live`. Final flattened gate: `npm.cmd run verify:module6.5`; it runs shared checks once and invokes direct Module 6.1-6.5 verifiers once without cumulative recursion. It passed in 80.6s with 56 migration files, PostgreSQL RLS/auth-RLS checks, production builds, live 6.1/6.5 database fixtures, widget unit tests, and four Chromium desktop/mobile hostile-host browser tests. Widget production output is 8.16 KB gzip (under 25 KB). Firefox/WebKit, external messaging providers, proactive follow-up, CRM sync, and formal legal review remain outside Module 6.
 
 The exact next development recommendation is Module 7.1 only: implement the Meta WhatsApp Business Cloud API webhook verification endpoint (`GET /api/v1/integrations/whatsapp/webhook`) with bounded configuration and verification-token handling, without starting inbound message processing or outbound delivery.
@@ -593,6 +595,33 @@ Chromium supports the preferred CHIPS cookie when served over HTTPS with `Secure
 `npm.cmd run verify:module6.1` is a flattened release gate: it runs direct Flow Operations and Module 5.12 acceptance once, environment/migrations/RLS checks, shared/API/dashboard/widget checks, bundle size, Chromium browser acceptance, Module 6.1 static/live acceptance, and diff checks. It does not recursively invoke the nested Module 5.1-5.11 verifier chain.
 
 ---
+
+## Multilingual Conversation Enhancement
+
+Status: IMPLEMENTED (2026-08-13). This enhancement applies to the existing playground, grounded assistant, widget, retrieval boundary, and Module 5 routing core; it is not a separate channel or duplicate conversation engine.
+
+Immutable migration `0055_conversation_locale_script_tags.sql` aligns PostgreSQL with the shared BCP 47 contract by accepting optional two-letter region or four-letter script subtags. Without it, persisting Romanized Sinhala/Tamil as `si-Latn`/`ta-Latn` violates the original conversation locale check with PostgreSQL code `23514`.
+
+Immutable follow-up migration `0056_conversation_customer_locale_script_tags.sql` applies the same contract to `conversation_customers.locale`. Conversation and customer locale updates are atomic, so both constraints must accept script tags.
+
+- Supported customer styles are English (`en`), Sinhala script (`si`), Romanized Sinhala (`si-Latn`), Tamil script (`ta`), and Romanized Tamil (`ta-Latn`). Proper BCP 47 script tags are used for Romanized text.
+- Script detection is deterministic. Romanized Sinhala/Tamil detection uses conservative bounded phrase scoring and changes persisted conversation/customer locale only when the detected style is enabled by the tenant and confidence is at least `0.7`. Ambiguous text keeps the configured locale.
+- Deterministic greetings, thanks, clarification, discovery, no-evidence, unavailable, boundary, and handoff messages follow the configured/detected style. OpenRouter receives an explicit language-style instruction and must preserve product names, SKUs, prices, currencies, URLs, and citation labels.
+- Retrieval tries the base knowledge language first and retries without a language filter when no evidence is found, allowing multilingual embeddings to answer Sinhala/Tamil questions from English knowledge. Exact-code behavior remains unchanged.
+- Queue and agent eligibility compare the base language, so `si` agents can handle `si-Latn` and `ta` agents can handle `ta-Latn`. Script style remains available to the assistant.
+- Owners/admins configure supported assistant and widget languages in existing dashboard surfaces. Customers select a widget language before conversation creation; browser locale is only an initial suggestion.
+
+Verification commands:
+
+```powershell
+npm.cmd run build --workspace=packages/shared
+npm.cmd run multilingual-chat:verify --workspace=apps/api
+npm.cmd test --workspace=apps/widget -- --run
+npm.cmd run build --workspace=apps/widget
+npm.cmd run build --workspace=apps/dashboard
+```
+
+Production readiness still requires native-speaker fixtures, real Voyage cross-language recall evaluation, OpenRouter response-quality evaluation, Romanized spelling expansion, and cost/latency monitoring by locale. Do not claim a multilingual quality SLA from deterministic fixtures alone.
 
 ## 📌 Module 7: Meta WhatsApp Business Cloud API Integration
 

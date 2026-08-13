@@ -5,7 +5,7 @@ import type { ProviderAttempt } from '../generation/generation.types.js';
 export type IntentRoutingResult = { decision: AssistantIntentDecision; attempts: ProviderAttempt[] };
 export interface IntentClassificationProvider { classify(message: string, locale: string): Promise<IntentRoutingResult>; }
 
-function compact(value: string) { return value.trim().toLocaleLowerCase().replace(/[^\p{L}\p{N}\s?'!-]/gu, ' ').replace(/\s+/g, ' '); }
+function compact(value: string) { return value.trim().toLocaleLowerCase().normalize('NFC').replace(/[^\p{L}\p{M}\p{N}\s?'!-]/gu, ' ').replace(/\s+/g, ' '); }
 function decision(intent: AssistantIntentDecision['intent'], confidence: number, reason: string): IntentRoutingResult {
   return { decision: assistantIntentDecisionSchema.parse({ intent, confidence, route: 'deterministic', reason_code: reason }), attempts: [] };
 }
@@ -34,10 +34,18 @@ export class IntentRouter {
   constructor(private readonly provider:IntentClassificationProvider=new OpenRouterIntentProvider()){}
   async route(message:string,locale:string):Promise<IntentRoutingResult>{
     const text=compact(message); const words=text.split(' ').filter(Boolean);
+    if(words.length<=7&&/^(ආයුබෝවන්|හෙලෝ|හායි|வணக்கம்|ஹலோ|ஹாய்)[! ]*$/.test(text))return decision('greeting',0.99,'OBVIOUS_GREETING');
+    if(words.length<=7&&/^(ayubowan|kohomada|vanakkam|vannakkam|eppadi irukeenga)[! ]*$/.test(text))return decision('greeting',0.97,'ROMANIZED_GREETING');
+    if(words.length<=8&&/\b(hi|hello|hey)\b.{0,24}\b(oya|oyata|kohomada)\b/.test(text))return decision('social',0.95,'ROMANIZED_SOCIAL_GREETING');
+    if(words.length<=8&&/^(ස්තුතියි|බොහොම ස්තුතියි|நன்றி|மிக்க நன்றி)[! .]*$/.test(text))return decision('thanks',0.99,'OBVIOUS_THANKS');
+    if(words.length<=8&&/^(istuti|bohoma istuti|nandri|romba nandri)[! .]*$/.test(text))return decision('thanks',0.97,'ROMANIZED_THANKS');
+    if(words.length<=8&&/^(ගිහින් එන්නම්|සුභ දවසක්|பிரியாவிடை|பிறகு பேசலாம்)[! .]*$/.test(text))return decision('goodbye',0.96,'OBVIOUS_GOODBYE');
+    if(/(මනුස්සයෙකු|කෙනෙක්|නියෝජිතයෙකු|සහාය නිලධාරියෙකු).{0,24}(කතා|සම්බන්ධ)|(மனிதர்|ஒருவரிடம்|பிரதிநிதி|ஆதரவு).{0,24}(பேச|இணைக்க)/.test(text))return decision('human_request',0.96,'EXPLICIT_HUMAN_REQUEST');
+    if(/\b(real person|human|agent|support kenek|kenek ekka)\b.{0,24}\b(katha|connect|sambanda|ona|puluwanda)\b|\b(human|agent|support|oruvar)\b.{0,24}\b(pesa|connect|venum|mudiyuma)\b/.test(text))return decision('human_request',0.94,'ROMANIZED_HUMAN_REQUEST');
     if(words.length<=5&&/^(hi|hello|hey|good (morning|afternoon|evening)|howdy)[! ]*$/.test(text))return decision('greeting',0.99,'OBVIOUS_GREETING');
     if(words.length<=7&&/^(thanks|thank you|many thanks|appreciate it)[! .]*$/.test(text))return decision('thanks',0.99,'OBVIOUS_THANKS');
     if(words.length<=7&&/^(bye|goodbye|see you|talk later)[! .]*$/.test(text))return decision('goodbye',0.99,'OBVIOUS_GOODBYE');
-    if(/\b(connect me to|speak to|talk to|put me through to|need|want)\b.{0,24}\b(a )?(human|real person|representative|someone|person|live agent|support)\b/.test(text) || /\b(can i|could i)\s+(talk|speak)\s+to\s+(support|someone|a person)\b/.test(text))return decision('human_request',0.98,'EXPLICIT_HUMAN_REQUEST');
+    if(/\b(connect me to|connect (?:me )?(?:with|wit|to)|speak to|talk to|put me through to|need|want)\b.{0,24}\b(a )?(human|real person|representative|someone|person|live agent|support)\b/.test(text) || /\b(can i|could i)\s+(talk|speak)\s+to\s+(support|someone|a person)\b/.test(text))return decision('human_request',0.98,'EXPLICIT_HUMAN_REQUEST');
     if(/\b(compare|comparison|versus|vs\.?|difference between)\b/.test(text))return decision('product_comparison',0.94,'EXPLICIT_COMPARISON');
     if(/\b(broken|not working|error|issue|support|help me (fix|with)|how do i)\b/.test(text))return decision('support',0.9,'SUPPORT_SIGNAL');
     if(/\b(angry|unhappy|disappointed|terrible|awful|complain|complaint|frustrated)\b/.test(text))return decision('complaint',0.94,'COMPLAINT_SIGNAL');

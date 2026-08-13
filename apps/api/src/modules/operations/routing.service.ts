@@ -1,10 +1,11 @@
 import crypto from 'node:crypto';
-import { routingStrategySchema, routingResultSchema, withTenantContext, type RoutingResult } from '@ai-saas/shared';
+import { localeLanguage, routingStrategySchema, routingResultSchema, withTenantContext, type RoutingResult } from '@ai-saas/shared';
 import { TakeoverStateMachineService } from './takeover-state-machine.service.js';
 
 const PRIORITY = `CASE h.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END`;
 const FRESH_SECONDS = 90;
 const MAX_BATCH = 100;
+const supportsLanguage=(supported:string[],locale:string)=>supported.some(value=>value===locale||localeLanguage(value)===localeLanguage(locale));
 
 function safeMessage(policy: any, available: boolean) {
   return available ? String(policy?.customer_wording?.available || "I've requested help from the team. An available agent will join when the request is accepted.") : String(policy?.customer_wording?.unavailable || "I've added your request to the support queue. The team can review the conversation when they return.");
@@ -69,7 +70,7 @@ export class RoutingService {
       if (agent.configured_presence !== 'available') reasons.push('presence_unavailable');
       if (!agent.heartbeat_at || Date.now() - new Date(agent.heartbeat_at).getTime() > FRESH_SECONDS * 1000) reasons.push('heartbeat_stale');
       if (!request.channel || !request.supported_channels.includes(request.channel) || !agent.supported_channels.includes(request.channel)) reasons.push('channel_mismatch');
-      if (!request.locale || !request.supported_languages.includes(request.locale) || !agent.supported_languages.includes(request.locale)) reasons.push('language_mismatch');
+      if (!request.locale || !supportsLanguage(request.supported_languages,request.locale) || !supportsLanguage(agent.supported_languages,request.locale)) reasons.push('language_mismatch');
       const skills = new Set((agent.skills || []).map((s: string) => s.toLowerCase()));
       if ((request.required_skills || []).some((s: string) => !skills.has(s.toLowerCase()))) reasons.push('required_skill_missing');
       if (!inWorkingHours(agent.working_hours, agent.timezone)) reasons.push('outside_working_hours');
