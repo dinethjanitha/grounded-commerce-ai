@@ -1,5 +1,41 @@
 @import "tailwindcss";
 
+/* Keep the live Inbox workspace inside the viewport. Its three operational panes
+   own their scroll positions so the reply controls remain available. */
+.inbox-page > div:last-child {
+  display: flex;
+  min-height: 36rem;
+  height: calc(100vh - 9.5rem);
+  max-height: calc(100vh - 9.5rem);
+  flex-direction: column;
+}
+.inbox-page > div:last-child > div:last-child {
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.inbox-page section[aria-label="Conversation list"] {
+  min-height: 0;
+  overflow-y: auto;
+}
+.inbox-page section[aria-label="Conversation workspace"] {
+  min-height: 0;
+  overflow: hidden;
+}
+.inbox-page section[aria-label="Conversation workspace"] > div {
+  min-height: 0;
+  height: 100%;
+}
+.inbox-page aside {
+  min-height: 0;
+  overflow-y: auto;
+}
+@media (max-width: 1023px) {
+  .inbox-page > div:last-child {
+    height: calc(100vh - 8.5rem);
+    max-height: calc(100vh - 8.5rem);
+  }
+}
+
 :root,
 [data-theme="dark"] {
   color-scheme: dark;

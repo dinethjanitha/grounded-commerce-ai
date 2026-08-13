@@ -68,8 +68,8 @@ export class RoutingService {
       if (agent.role !== 'agent') reasons.push('permission_denied');
       if (agent.configured_presence !== 'available') reasons.push('presence_unavailable');
       if (!agent.heartbeat_at || Date.now() - new Date(agent.heartbeat_at).getTime() > FRESH_SECONDS * 1000) reasons.push('heartbeat_stale');
-      if (!request.channel || !(request.channel === 'playground' ? request.supported_channels.includes('playground') : request.supported_channels.includes(request.channel))) reasons.push('channel_mismatch');
-      if (!request.locale || !request.supported_languages.includes(request.locale)) reasons.push('language_mismatch');
+      if (!request.channel || !request.supported_channels.includes(request.channel) || !agent.supported_channels.includes(request.channel)) reasons.push('channel_mismatch');
+      if (!request.locale || !request.supported_languages.includes(request.locale) || !agent.supported_languages.includes(request.locale)) reasons.push('language_mismatch');
       const skills = new Set((agent.skills || []).map((s: string) => s.toLowerCase()));
       if ((request.required_skills || []).some((s: string) => !skills.has(s.toLowerCase()))) reasons.push('required_skill_missing');
       if (!inWorkingHours(agent.working_hours, agent.timezone)) reasons.push('outside_working_hours');

@@ -6,6 +6,7 @@ import { AppShell } from './app-shell';
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard' }));
 vi.mock('@/lib/tenant/realtime-client', () => ({ getNotifications: async () => ({ items: [], unread_count: 0, next_cursor: null }), updateNotification: vi.fn(), useInboxRealtime: () => ({ status: 'connected', polling: false }) }));
+vi.mock('@/lib/tenant/client', () => ({ heartbeatMyAgent: vi.fn() }));
 const renderShell=(children:React.ReactNode)=>render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><AppShell>{children}</AppShell></QueryClientProvider>);
 
 describe('AppShell', () => {

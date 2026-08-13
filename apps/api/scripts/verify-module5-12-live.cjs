@@ -18,6 +18,7 @@ const { HandoffService } = require('../dist/modules/operations/handoff.service.j
 const { HumanMessageService } = require('../dist/modules/operations/human-message.service.js');
 const { OperationsService } = require('../dist/modules/operations/operations.service.js');
 const { TakeoverStateMachineService } = require('../dist/modules/operations/takeover-state-machine.service.js');
+const { WidgetService } = require('../dist/modules/widget/widget.service.js');
 
 const id = () => crypto.randomUUID();
 const actor = (user, role = user.role || 'agent') => ({ userId: user.id, role, requestId: id() });
@@ -76,14 +77,14 @@ async function main() {
       const [presence, capacity, active, heartbeat] = profileConfig[index];
       const [profile] = await db.unsafe(`INSERT INTO agent_operational_profiles
         (tenant_id,user_id,configured_presence,assignment_enabled,supported_languages,supported_channels,skills,max_concurrent_conversations,active_conversations,heartbeat_at)
-        VALUES ($1,$2,$3,TRUE,ARRAY['en'],ARRAY['playground'],ARRAY['support','travel'],$4,$5,${heartbeat}) RETURNING id`,
+        VALUES ($1,$2,$3,TRUE,ARRAY['en'],ARRAY['playground','web'],ARRAY['support','travel'],$4,$5,${heartbeat}) RETURNING id`,
         [tenant.id, agents[index].id, presence, capacity, active]);
       profiles.push(profile);
     }
 
     const [autoQueue] = await db`INSERT INTO conversation_queues
       (tenant_id,name,supported_channels,supported_languages,required_skills,preferred_skills,routing_strategy_config,sla_target_seconds,created_by,updated_by)
-      VALUES (${tenant.id},'Automatic',ARRAY['playground'],ARRAY['en'],ARRAY['support'],ARRAY['travel'],${db.json({strategy:'least_loaded'})},300,${owner.id},${owner.id}) RETURNING id`;
+      VALUES (${tenant.id},'Automatic',ARRAY['playground','web'],ARRAY['en'],ARRAY['support'],ARRAY['travel'],${db.json({strategy:'least_loaded'})},300,${owner.id},${owner.id}) RETURNING id`;
     const [manualQueue] = await db`INSERT INTO conversation_queues
       (tenant_id,name,supported_channels,supported_languages,routing_strategy_config,sla_target_seconds,created_by,updated_by)
       VALUES (${tenant.id},'Manual',ARRAY['playground'],ARRAY['en'],${db.json({strategy:'manual'})},600,${owner.id},${owner.id}) RETURNING id`;
@@ -197,6 +198,23 @@ async function main() {
       provider, prepare:async (...args) => { freshRetrieval++; return prepareKnowledge(...args); },
     });
     assert.equal(freshRetrieval, 1);
+
+    const widget=await WidgetService.create(tenant.id,{label:'Acceptance widget',allowed_origins:['https://acceptance.example.test']},{actorId:owner.id,actorRole:'owner'});
+    const boot=await WidgetService.bootstrap(widget.publishable_key,'https://acceptance.example.test',id());
+    const widgetSession=await WidgetService.resolveSession(boot.session_token,'https://acceptance.example.test');
+    const webConversation=(await WidgetService.startConversation({tenantId:tenant.id,customerId:widgetSession.customer_id,identityId:widgetSession.identity_id},id(),'en')).conversation;
+    const webRequest=await HandoffService.request(tenant.id,{conversationId:webConversation.id,operationId:id(),triggerType:'explicit_request',reasonCode:'CUSTOMER_REQUESTED_HANDOFF',actor:{type:'customer'}});
+    assert.equal(webRequest.requested,true);
+    const webRoute=await FlowOperationRegistry.execute('handoff.route_to_queue',{conversation_id:webConversation.id,operation_id:id()},ownerCtx);
+    assert.equal(webRoute.output.status,'offered');
+    const webAgentIndex=webRoute.output.agent_profile_id===profiles[0].id?0:1;
+    await FlowOperationRegistry.execute('handoff.human_takeover',{assignment_id:webRoute.output.assignment_id,operation_id:id()},flowContext(tenant,agents[webAgentIndex]));
+    const webReply=await HumanMessageService.send(tenant.id,webConversation.id,actor(agents[webAgentIndex]),{operation_id:id(),content:'This reply is delivered through the web widget history.'});
+    assert.equal(webReply.delivery.state,'delivered');
+    assert.match(webReply.delivery.provider_message_id,/^web:/);
+    const customerHistory=await ConversationService.customerMessages(tenant.id,webConversation.id,{limit:50});
+    assert(customerHistory.messages.some(message=>message.id===webReply.message.id&&message.role==='human'));
+    await TakeoverStateMachineService.returnToAi(tenant.id,webConversation.id,actor(agents[webAgentIndex]),{operation_id:id(),summary:'Web delivery acceptance completed.'});
 
     const denied = await FlowOperationRegistry.execute('handoff.assign_agent', {
       conversation_id:conversation.id, operation_id:id(), target_agent_profile_id:profiles[0].id, audit_reason:'Viewer cannot assign an agent.'

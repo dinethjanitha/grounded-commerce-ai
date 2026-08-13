@@ -13,13 +13,14 @@ import { tenantNavigation, type NavigationGroup } from '@/config/navigation';
 import { logout } from '@/lib/auth/client';
 import { cn } from '@/lib/utils';
 import { useInboxRealtime } from '@/lib/tenant/realtime-client';
+import { heartbeatMyAgent, type TenantRole } from '@/lib/tenant/client';
 import { NotificationMenu } from './notification-menu';
 
 interface AppShellProps {
   children: React.ReactNode;
   navigation?: NavigationGroup[];
   tenantName?: string;
-  user?: { name: string; email: string };
+  user?: { name: string; email: string; role?: TenantRole };
 }
 
 function SidebarNavigation({ navigation, pathname, onNavigate }: { navigation: NavigationGroup[]; pathname: string; onNavigate?: () => void }) {
@@ -101,6 +102,14 @@ export function AppShell({ children, navigation = tenantNavigation, tenantName =
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+
+  useEffect(() => {
+    if (user.role !== 'agent') return;
+    const heartbeat = () => { void heartbeatMyAgent().catch(() => undefined); };
+    heartbeat();
+    const timer = window.setInterval(heartbeat, 45_000);
+    return () => window.clearInterval(timer);
+  }, [user.role]);
 
   async function handleSignOut() {
     setSigningOut(true);

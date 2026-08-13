@@ -1,7 +1,7 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, CircleAlert, Save, UserRound, WifiOff } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,9 +20,6 @@ export function AgentOperationsWorkspace({ currentUserId, currentRole }: { curre
   const agents = useQuery({ queryKey: ['agent-profiles'], queryFn: () => getAgentProfiles(), enabled: canManage, retry: false });
   const presenceMutation = useMutation({ mutationFn: (presence: AgentPresence) => updateMyAgentPresence(presence), onSuccess: (profile) => { queryClient.setQueryData(['agent-me'], profile); queryClient.invalidateQueries({ queryKey: ['agent-profiles'] }); toast.success('Presence updated.'); }, onError: (e) => toast.error(getApiErrorMessage(e, 'Presence could not be updated.')) });
   const heartbeatMutation = useMutation({ mutationFn: heartbeatMyAgent, onSuccess: (profile) => queryClient.setQueryData(['agent-me'], profile), onError: () => toast.error('Heartbeat service is unavailable.') });
-  // Keep the heartbeat interval stable for the current profile.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (!mine.data) return; const timer = window.setInterval(() => heartbeatMutation.mutate(), 45_000); return () => window.clearInterval(timer); }, [mine.data]);
   const profile = mine.data;
   return <div className="space-y-4">
     <Card><CardHeader><CardTitle className="flex items-center gap-2"><Activity className="size-4 text-primary" />Agent operations</CardTitle></CardHeader><CardContent>

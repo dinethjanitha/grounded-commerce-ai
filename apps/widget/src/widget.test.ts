@@ -30,5 +30,7 @@ describe('widget host', () => {
     expect(source).not.toContain('tenant_id');
     expect(source).toContain('textContent');
     expect(source).toContain('citations');
+    expect(source).toContain('body.events.length>0');
+    expect(source).toContain("Date.now()-this.#lastSnapshotAt>=30_000");
   });
 });
