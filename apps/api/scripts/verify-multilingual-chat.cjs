@@ -1,6 +1,8 @@
 const assert=require('node:assert/strict');
-const {detectCustomerLocale,languageInstruction}=require('@ai-saas/shared');
+const {detectCustomerLocale,hasLanguageSignal,languageInstruction}=require('@ai-saas/shared');
 const {IntentRouter}=require('../dist/modules/assistant/intent-router.js');
+const {planRetrievalQuery}=require('../dist/modules/assistant/retrieval-query-planner.js');
+const {repairGeneratedLanguage}=require('../dist/modules/assistant/agent-orchestrator.js');
 const {buildOpenRouterRequest}=require('../dist/modules/generation/generation.provider.js');
 const orchestratorSource=require('node:fs').readFileSync(require('node:path').join(__dirname,'../src/modules/assistant/agent-orchestrator.ts'),'utf8');
 const widgetWorkspaceSource=require('node:fs').readFileSync(require('node:path').join(__dirname,'../../dashboard/src/components/tenant/widget-installation-workspace.tsx'),'utf8');
@@ -16,17 +18,44 @@ async function main(){
     ['Can you show the product details?','en','english'],
   ];
   for(const [message,locale,style] of cases){const detected=detectCustomerLocale(message,'en');assert.equal(detected.locale,locale);assert.equal(detected.style,style);}
-  const router=new IntentRouter({classify:async()=>{throw new Error('Provider should not be called for deterministic multilingual signals.')}});
+  const providerDecisions={
+    'Vanakkam':{intent:'greeting',answer_type:'general'},
+    'bohoma istuti':{intent:'thanks',answer_type:'general'},
+    'hi oyata kohomada?':{intent:'social',answer_type:'general'},
+    'meka gana mata ona AeroBuds Pro':{intent:'product_search',answer_type:'product_details',product_mentions:['AeroBuds Pro']},
+    'product eka gana details ona':{intent:'product_search',answer_type:'product_details'},
+    'warrenty ekak tiyanwda mekata?':{intent:'support',answer_type:'warranty'},
+    'AeroBuds warranty ekak tiynw d me product ekata?':{intent:'support',answer_type:'warranty',product_mentions:['AeroBuds']},
+  };
+  const router=new IntentRouter({classify:async(message)=>({decision:{...providerDecisions[message]||{intent:'out_of_scope',answer_type:'general'},confidence:.95,route:'provider',reason_code:'PROVIDER_CLASSIFICATION',product_mentions:providerDecisions[message]?.product_mentions||[],requested_locale:null},attempts:[]})});
   assert.equal((await router.route('வணக்கம்','ta')).decision.intent,'greeting');
   assert.equal((await router.route('Vanakkam','ta-Latn')).decision.intent,'greeting');
   assert.equal((await router.route('bohoma istuti','si-Latn')).decision.intent,'thanks');
   assert.equal((await router.route('I want to connect with human','en')).decision.intent,'human_request');
   assert.equal((await router.route('i want to connect wit human','en')).decision.intent,'human_request');
   assert.equal((await router.route('hi oyata kohomada?','en')).decision.intent,'social');
+  assert.equal((await router.route('meka gana mata ona AeroBuds Pro','si-Latn')).decision.answer_type,'product_details');
+  assert.equal((await router.route('product eka gana details ona','si-Latn')).decision.answer_type,'product_details');
+  assert.equal((await router.route('warrenty ekak tiyanwda mekata?','si-Latn')).decision.answer_type,'warranty');
+  assert.equal((await router.route('AeroBuds warranty ekak tiynw d me product ekata?','si-Latn')).decision.answer_type,'warranty');
+  assert.equal((await router.route('can you use pls english language?','si-Latn')).decision.intent,'language_change');
+  const activeContext={authority:'customer_context_only',active_product:{knowledge_item_id:'10000000-0000-4000-8000-000000000001',name:'AeroBuds Pro',sku:'NS-AUDIO-100'}};
+  assert.match(planRetrievalQuery('warrenty ekak tiyanwda mekata?','support',activeContext),/^AeroBuds Pro NS-AUDIO-100 warranty guarantee repair returns support policy/);
+  assert.match(planRetrievalQuery('price eka kiyada?','product_search',activeContext,'price'),/^AeroBuds Pro NS-AUDIO-100 price sale price discount/);
+  assert.equal(planRetrievalQuery('tell me about ViewStand','product_search',activeContext,'product_details',['ViewStand']),'tell me about ViewStand');
   const request={template_version:'4.3.0',system_safety_policy:'Use supplied evidence only.',user_query:'mata details denna',brand_context:{name:'Store'},evidence_blocks:[],evidence_references:[],allowed_response_schema:'GroundedResponse',product_card_rules:[],citation_rules:[],fallback_rules:[],locale:'si-Latn',channel:'web',state:'supported'};
   const body=buildOpenRouterRequest(request,'test/model',200);const system=body.messages[0].content;
   assert.match(system,/Romanized Sinhala/);assert.match(system,/Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly/);
   assert.match(languageInstruction('ta-Latn'),/Romanized Tamil/);
+  assert.equal(hasLanguageSignal('AeroBuds Pro is a wireless earbud set priced at 79.99 USD.','si-Latn'),false);
+  assert.equal(hasLanguageSignal('AeroBuds Pro gana thahawuru details: mila 79.99 USD.','si-Latn'),true);
+  const repaired=repairGeneratedLanguage({template_version:'4.3.0',state:'partially_supported',answer:'I found verified information, but the answer service is temporarily unavailable.',product_cards:[{name:'AeroBuds Pro',sku:'NS-AUDIO-100',price:'89.99',sale_price:'79.99',currency:'USD',availability:'in stock',image_url:null,product_url:'https://shop.example.com/products/aerobuds-pro',category:'Audio',source_reference:'e1',buy_enabled:true,warnings:[]}],citations:[{reference_id:'e1',label:'AeroBuds Pro',source_title:'AeroBuds Pro',page:null}],fallback:{code:'PROVIDER_UNAVAILABLE',message:'I found verified information, but the answer service is temporarily unavailable.',handoff:false},handoff:false},'si-Latn','sinhala_romanized');
+  assert.match(repaired.answer,/thahawuru product details/i);
+  assert.equal(repaired.product_cards.length,1);
+  assert.equal(repaired.citations.length,1);
+  assert.equal(repaired.fallback.message,'Danata current details check karanna bari una. Tikakin aye try karanna.');
+  assert.doesNotMatch(orchestratorSource,/OyÄ|Oyā/);
+  assert.match(orchestratorSource,/planRetrievalQuery\(input\.message,routed\.decision\.intent,customerContext,routed\.decision\.answer_type,routed\.decision\.product_mentions\)/);
   assert.match(orchestratorSource,/if\(operationalOutcome==='generation_failure'\)\{kind='clarification';grounded=null;references=\[\];message=localized\[style\]\.unavailable;\}/);
   assert.doesNotMatch(widgetWorkspaceSource,/public_config:\{\.\.\.item\.public_config/);
   assert.match(widgetWorkspaceSource,/public_config:\{assistant_name:item\.public_config\.assistant_name,default_locale:defaultLocale,supported_locales:locales,theme:item\.public_config\.theme\}/);

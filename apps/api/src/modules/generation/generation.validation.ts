@@ -26,7 +26,6 @@ export function safeGenerationFallback(preview: GroundedResponse, reason: 'PROVI
   const message = reason === 'PROVIDER_UNAVAILABLE' ? PROVIDER_UNAVAILABLE_MESSAGE : INVALID_GENERATED_OUTPUT_MESSAGE;
   return groundedResponseSchema.parse({
     ...preview,
-    state: 'partially_supported',
     answer: message,
     citations: preview.citations,
     fallback: { code: reason, message, handoff: false },

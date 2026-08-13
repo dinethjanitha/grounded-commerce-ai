@@ -35,12 +35,16 @@ export class RetrievalService {
     } finally { clearTimeout(timer); }
   }
 
-  static async prepare(tenantId: string, input: { query: string; retrievalQuery?: string; channel: 'playground' | 'web' | 'whatsapp'; locale: string; brandName?: string; conversationContext?: import('@ai-saas/shared').GroundedGenerationRequest['conversation_context'] }, requestId: string) {
+  static async prepare(tenantId: string, input: { query: string; retrievalQuery?: string; answerType?: import('@ai-saas/shared').GroundedGenerationRequest['answer_type']; channel: 'playground' | 'web' | 'whatsapp'; locale: string; brandName?: string; conversationContext?: import('@ai-saas/shared').GroundedGenerationRequest['conversation_context'] }, requestId: string) {
     const language=localeLanguage(input.locale);const query=input.retrievalQuery || input.query;
-    let result = await this.search(tenantId, { query, limit: 3, filters:{language}, exact_match: true, strategy: 'reranked' }, requestId) as { results?: unknown[] };
-    if(!(result.results||[]).length&&language!=='en')result=await this.search(tenantId,{query,limit:3,exact_match:true,strategy:'reranked'},requestId) as {results?:unknown[]};
+    // `prepare` is passed into conversation handlers as a callback. Keep the
+    // lookup explicitly bound to the class so that callback invocation cannot
+    // lose the static method receiver and turn a valid retrieval into a
+    // generic availability failure.
+    let result = await RetrievalService.search(tenantId, { query, limit: 3, filters:{language}, exact_match: true, strategy: 'reranked' }, requestId) as { results?: unknown[] };
+    if(!(result.results||[]).length&&language!=='en')result=await RetrievalService.search(tenantId,{query,limit:3,exact_match:true,strategy:'reranked'},requestId) as {results?:unknown[]};
     const { buildGroundedContract } = await import('@ai-saas/shared');
-    return buildGroundedContract({ query: input.query, channel: input.channel, locale: input.locale, brandName: input.brandName,
+    return buildGroundedContract({ query: input.query, answerType: input.answerType, channel: input.channel, locale: input.locale, brandName: input.brandName,
       conversationContext: input.conversationContext, tenantId, evidence: result.results || [] });
   }
 }

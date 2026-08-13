@@ -152,6 +152,7 @@ async function main() {
   const providerFallback = await generatePreparedResponse(prepared, { generate: async () => { throw unavailable; } });
   assert.equal(providerFallback.generation.status, 'provider_error'); assert.equal(providerFallback.generation.attempts, 3);
   assert.equal(providerFallback.response.fallback.code, 'PROVIDER_UNAVAILABLE');
+  assert.equal(providerFallback.response.state, prepared.preview.state);
   assert.equal(providerFallback.response.product_cards.length, prepared.preview.product_cards.length);
   assert.equal(providerFallback.response.citations.length, prepared.preview.citations.length);
   assert.equal(providerFallback.response.handoff, false);

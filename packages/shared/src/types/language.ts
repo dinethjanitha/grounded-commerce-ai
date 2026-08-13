@@ -48,6 +48,15 @@ export function detectCustomerLocale(message: string, configuredLocale: string =
   return { locale, language: localeLanguage(locale), style: localeStyle(locale), confidence: 0.5, source: 'configured' };
 }
 
+export function hasLanguageSignal(value: string, locale: string): boolean {
+  const style = localeStyle(locale);
+  if (style === 'english') return true;
+  if (style === 'sinhala_script') return /[\u0D80-\u0DFF]/u.test(value);
+  if (style === 'tamil_script') return /[\u0B80-\u0BFF]/u.test(value);
+  const tokens = words(value);
+  return style === 'sinhala_romanized' ? score(tokens, sinhalaRomanized) >= 1 : score(tokens, tamilRomanized) >= 1;
+}
+
 export function languageInstruction(locale: string) {
   const style = localeStyle(locale);
   if (style === 'sinhala_script') return 'Reply naturally in Sinhala script. Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly as supplied.';
@@ -55,4 +64,17 @@ export function languageInstruction(locale: string) {
   if (style === 'tamil_script') return 'Reply naturally in Tamil script. Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly as supplied.';
   if (style === 'tamil_romanized') return 'Reply in natural Romanized Tamil using English letters, matching the customer style. Do not answer in Tamil script. Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly as supplied.';
   return 'Reply naturally in English. Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly as supplied.';
+}
+
+export function detectRequestedLocale(message: string): CustomerLocale | null {
+  const text = message.toLocaleLowerCase().normalize('NFKC');
+  if (/\b(use|speak|reply|answer|talk|write)\b.{0,24}\b(english|ing?reesi|ingrisi)\b|\benglish\s*(language|please|pls)\b/.test(text)) return 'en';
+  if (/\b(use|speak|reply|answer|talk|write)\b.{0,24}\b(sinhala|sinhalese)\b/.test(text)) return 'si';
+  if (/\b(use|speak|reply|answer|talk|write)\b.{0,24}\b(tamil)\b/.test(text)) return 'ta';
+  if (/\b(english|sinhala|tamil)\s*(language|bhashawa|mozhi)\b/.test(text)) {
+    if (/\benglish\b/.test(text)) return 'en';
+    if (/\bsinhala\b/.test(text)) return 'si';
+    return 'ta';
+  }
+  return null;
 }
