@@ -29,6 +29,7 @@ import { AssistantProfileService } from '../assistant/assistant-profile.service.
 import { z } from 'zod';
 import { AgentService } from './agent.service.js';
 
+export const publicTenantRouter = Router();
 export const tenantRouter = Router();
 
 function auditContext(req: AuthenticatedRequest) {
@@ -47,7 +48,7 @@ function sendError(res: Response, error: unknown, fallback: string) {
   res.status(validation ? 400 : status).json({ error: validation ? 'Validation Error' : ((error as Error).message || fallback) });
 }
 
-tenantRouter.post('/invitations/accept', publicAuthRateLimiter, async (req: Request, res: Response) => {
+publicTenantRouter.post('/invitations/accept', publicAuthRateLimiter, async (req: Request, res: Response) => {
   try { res.status(201).json({ user: await TenantService.acceptInvitation(acceptInvitationSchema.parse(req.body)) }); }
   catch (error) { sendError(res, error, 'Invitation acceptance failed.'); }
 });
