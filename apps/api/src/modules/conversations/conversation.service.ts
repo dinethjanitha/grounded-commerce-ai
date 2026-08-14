@@ -234,8 +234,8 @@ export class ConversationService {
         const [row]=await sql`SELECT active_operation_id,generation_status,retention_expires_at FROM conversations WHERE id=${conversationId} FOR UPDATE`;
         if(row?.active_operation_id===input.operation_id){
           await sql`UPDATE conversations SET active_operation_id=NULL,active_generation_started_at=NULL,generation_status='failed',updated_at=CURRENT_TIMESTAMP WHERE id=${conversationId}`;
-          await sql`UPDATE messages SET message_status='failed' WHERE id=${accepted.customerMessageId}`;
-          await addEvent(sql,tenantId,conversationId,'generation_failed',actor,input.operation_id,row.generation_status,'failed',new Date(row.retention_expires_at),{ code:'TURN_PROCESSING_FAILED' });
+          await sql`UPDATE messages SET message_status='failed',safe_diagnostics=${sql.json({ status:'failed', code:'TURN_PROCESSING_FAILED', retryable:true })} WHERE id=${accepted.customerMessageId}`;
+          await addEvent(sql,tenantId,conversationId,'message_failed',actor,input.operation_id,row.generation_status,'failed',new Date(row.retention_expires_at),{ code:'TURN_PROCESSING_FAILED', retryable:true });
         }
       }).catch(()=>undefined);
       await ConversationCache.invalidate(tenantId,conversationId);

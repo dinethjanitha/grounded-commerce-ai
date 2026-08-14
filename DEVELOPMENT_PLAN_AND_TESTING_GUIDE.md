@@ -413,6 +413,14 @@ Required local configuration: backend-only `CONVERSATION_ENCRYPTION_KEY` plus th
 
 Required configuration remains the existing backend-only `CONVERSATION_ENCRYPTION_KEY`; no new secret or provider key was introduced. `OPENROUTER_API_KEY` is optional and only affects ambiguous classification/provider generation. Production still requires KMS-backed per-tenant envelope encryption.
 
+### Conversational Understanding and Generation Hardening
+
+The existing Module 4.7 orchestrator now uses provider-backed semantic classification for broken English, typos, Sinhala/Singlish, Tamil/Tanglish, introductions, product references, follow-ups, request scope, and canonical retrieval queries. Each message mirrors its detected script/style, including concise Romanized signals, while high-confidence styles are persisted for later ambiguous turns. PostgreSQL-encrypted bounded state stores only customer context needed to resolve references. Code keeps deterministic social fast paths, policy precedence, tenant authorization, fresh published retrieval, strict citations/cards, and safety validation; it does not hard-code a phrase list as the conversational brain.
+
+After an OpenRouter response fails semantic grounded-output validation, the generation service makes at most one repair request with the same evidence and strict JSON schema. Repair attempts are included in usage and attempt telemetry. Deterministic providers do not repair, and an unsuccessful repair still returns the existing safe fallback. Unexpected conversation-turn failures clear the active operation, mark the customer message `failed` with retry-safe diagnostics, and emit a tenant-scoped failure event.
+
+Focused verification: `npm.cmd run agent-conversation:verify --workspace=apps/api`, `npm.cmd run multilingual-chat:verify --workspace=apps/api`, and `npm.cmd run module4:generation-live --workspace=apps/api` (the last command's real OpenRouter section requires network access and configured credentials). Native-speaker review, production multilingual evaluation, and broad broken-language corpora remain required before an SLA claim.
+
 ### 4.7.3 Explicit deferrals
 
 The Module 4.7 slice originally deferred live employee operations. Modules 5.1-5.5 now implement presence, queues, handoff policy, routing, assignment, takeover, and return-to-AI. The inbox, human reply delivery, realtime coordination, supervisor controls, analytics, anonymous widget sessions, WhatsApp delivery, arbitrary connectors, payments, and multi-agent execution remain in Modules 5.6-7 or later privacy/product work.

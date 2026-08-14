@@ -35,7 +35,7 @@ export class RetrievalService {
     } finally { clearTimeout(timer); }
   }
 
-  static async prepare(tenantId: string, input: { query: string; retrievalQuery?: string; answerType?: import('@ai-saas/shared').GroundedGenerationRequest['answer_type']; channel: 'playground' | 'web' | 'whatsapp'; locale: string; brandName?: string; conversationContext?: import('@ai-saas/shared').GroundedGenerationRequest['conversation_context'] }, requestId: string) {
+  static async prepare(tenantId: string, input: { query: string; retrievalQuery?: string; answerType?: import('@ai-saas/shared').GroundedGenerationRequest['answer_type']; requestScope?: import('@ai-saas/shared').GroundedGenerationRequest['request_scope']; responseStyle?: import('@ai-saas/shared').GroundedGenerationRequest['response_style']; channel: 'playground' | 'web' | 'whatsapp'; locale: string; brandName?: string; conversationContext?: import('@ai-saas/shared').GroundedGenerationRequest['conversation_context'] }, requestId: string) {
     const language=localeLanguage(input.locale);const query=input.retrievalQuery || input.query;
     // `prepare` is passed into conversation handlers as a callback. Keep the
     // lookup explicitly bound to the class so that callback invocation cannot
@@ -44,7 +44,7 @@ export class RetrievalService {
     let result = await RetrievalService.search(tenantId, { query, limit: 3, filters:{language}, exact_match: true, strategy: 'reranked' }, requestId) as { results?: unknown[] };
     if(!(result.results||[]).length&&language!=='en')result=await RetrievalService.search(tenantId,{query,limit:3,exact_match:true,strategy:'reranked'},requestId) as {results?:unknown[]};
     const { buildGroundedContract } = await import('@ai-saas/shared');
-    return buildGroundedContract({ query: input.query, answerType: input.answerType, channel: input.channel, locale: input.locale, brandName: input.brandName,
+    return buildGroundedContract({ query: input.query, answerType: input.answerType, requestScope: input.requestScope, responseStyle: input.responseStyle, channel: input.channel, locale: input.locale, brandName: input.brandName,
       conversationContext: input.conversationContext, tenantId, evidence: result.results || [] });
   }
 }

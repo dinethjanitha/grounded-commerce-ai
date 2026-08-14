@@ -18,6 +18,8 @@ async function main(){
     ['Can you show the product details?','en','english'],
   ];
   for(const [message,locale,style] of cases){const detected=detectCustomerLocale(message,'en');assert.equal(detected.locale,locale);assert.equal(detected.style,style);}
+  assert.equal(detectCustomerLocale('meka price','en').locale,'si-Latn');
+  assert.equal(detectCustomerLocale('intha price','en').locale,'ta-Latn');
   const providerDecisions={
     'Vanakkam':{intent:'greeting',answer_type:'general'},
     'bohoma istuti':{intent:'thanks',answer_type:'general'},
@@ -55,8 +57,9 @@ async function main(){
   assert.equal(repaired.citations.length,1);
   assert.equal(repaired.fallback.message,'Danata current details check karanna bari una. Tikakin aye try karanna.');
   assert.doesNotMatch(orchestratorSource,/OyÄ|Oyā/);
-  assert.match(orchestratorSource,/planRetrievalQuery\(input\.message,routed\.decision\.intent,customerContext,routed\.decision\.answer_type,routed\.decision\.product_mentions\)/);
+  assert.match(orchestratorSource,/planRetrievalQuery\(input\.message,routed\.decision\.intent,customerContext,routed\.decision\.answer_type,routed\.decision\.product_mentions,routed\.decision\.scope,routed\.decision\.canonical_query\)/);
   assert.match(orchestratorSource,/if\(operationalOutcome==='generation_failure'\)\{kind='clarification';grounded=null;references=\[\];message=localized\[style\]\.unavailable;\}/);
+  assert.match(orchestratorSource,/detected\.confidence>=0\.7/);
   assert.doesNotMatch(widgetWorkspaceSource,/public_config:\{\.\.\.item\.public_config/);
   assert.match(widgetWorkspaceSource,/public_config:\{assistant_name:item\.public_config\.assistant_name,default_locale:defaultLocale,supported_locales:locales,theme:item\.public_config\.theme\}/);
   assert.match(localeMigration,/\[A-Za-z\]\{4\}/);

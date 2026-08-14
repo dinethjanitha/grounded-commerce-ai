@@ -919,7 +919,7 @@ Migration `0055_conversation_locale_script_tags.sql` is required and immutable. 
 
 Migration `0056_conversation_customer_locale_script_tags.sql` completes that correction for `conversation_customers.locale`. The orchestrator updates conversation and customer locale in one transaction, so both constraints must stay aligned.
 
-Language detection is deliberately conservative. Native Sinhala/Tamil scripts are detected deterministically; Romanized messages require multiple vocabulary signals. A detected locale is persisted to the conversation and customer only when the tenant enabled it and confidence is at least `0.7`; otherwise the configured locale remains authoritative. The model never controls tenant selection or language authorization.
+Language detection is deliberately conservative. Native Sinhala/Tamil scripts are detected deterministically; Romanized messages use multiple vocabulary signals or one distinctive signal such as `meka`/`intha`. Every message uses its detected style for the reply; a detected locale is persisted to the conversation and customer only when the tenant enabled it and confidence is at least `0.7`, so ambiguous short turns inherit the last confirmed style. The model never controls tenant selection or language authorization.
 
 OpenRouter grounded generation receives a locale-specific output instruction and must preserve product names, SKUs, prices, currencies, URLs, and citations. Retrieval tries base-language evidence first, then removes the filter when no evidence exists so multilingual Voyage embeddings can bridge English knowledge and Sinhala/Tamil questions. Human queues and agents match by base language, allowing Sinhala agents to handle Romanized Sinhala and Tamil agents to handle Romanized Tamil.
 
@@ -927,7 +927,17 @@ The existing playground, assistant profile, widget installation editor, and widg
 
 Contact Capture management is also hardened: the dashboard uses the dedicated installation lead-capture BFF/API route and removes the response-only `version` field before sending a strict write payload. Authenticated widget-management failures now preserve actionable messages, while public widget failures remain opaque by design. Module 6.5 live acceptance covers the encrypted save, idempotent retry, correction, withdrawal, deletion, and purge lifecycle.
 
-## 40. Exact Module 6.4 Prompt
+## 40. Conversational Understanding and Generation Hardening (2026-08-14)
+
+The existing Module 4.7 conversation path now combines provider-backed semantic intent routing with deterministic safety boundaries. The classifier understands broken English, typos, Sinhala/Singlish, Tamil/Tanglish, introductions, names, product references, follow-ups, request scope, and canonical retrieval rewrites. It receives bounded recent turns and encrypted customer context, but that context is never authoritative for prices, availability, policy, URLs, or other business facts. Published tenant retrieval remains mandatory for factual answers.
+
+Customer context stores only bounded name, active-product, request-focus, and clarification state through the existing encrypted sales-state boundary. Social fast paths and policy precedence remain deterministic for predictable greetings, thanks, goodbye, explicit language changes, handoff, authorization, and safety. No phrase-by-phrase list is used as the conversational brain.
+
+Grounded OpenRouter output still passes the existing strict schema, citation, URL, numeric, product-code, availability, state, and prompt-disclosure checks. A single bounded OpenRouter repair attempt may follow a semantic rejection using the same evidence and deterministic fields. Repair usage and attempts are metered; deterministic providers never retry semantic output, and failed repair returns the verified safe fallback. Unexpected turn failures clear active generation ownership, mark the customer message visibly failed with retry-safe diagnostics, and append a tenant-scoped `message_failed` event.
+
+Focused checks: `npm.cmd run agent-conversation:verify --workspace=apps/api`, `npm.cmd run multilingual-chat:verify --workspace=apps/api`, API/shared/dashboard/widget typechecks, and the local deterministic portion of `verify-module4-generation.cjs`. The real OpenRouter acceptance remains dependent on network access and configured credentials; native-speaker evaluation and broader broken-language corpora remain open quality risks.
+
+## 41. Exact Module 6.4 Prompt
 
 ```text
 You are continuing development of D:\01 TrpleWLabs\chatbot.

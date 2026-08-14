@@ -4,7 +4,7 @@ import { RetrievalService } from '../retrieval/retrieval.service.js';
 import { createGenerationProvider } from './generation.provider.js';
 import { finalizeGeneratedResponse, safeGenerationFallback } from './generation.validation.js';
 import { routeGenerationRequest } from './model-router.js';
-import { GenerationProviderError, type GenerationProvider, type GenerationServiceResponse, type GenerationStatus, type ProviderAttempt } from './generation.types.js';
+import { GenerationProviderError, type GenerationProvider, type GenerationResult, type GenerationServiceResponse, type GenerationStatus, type ProviderAttempt } from './generation.types.js';
 import { UsageService } from '../usage/usage.service.js';
 
 const skipStates = new Set(['no_evidence', 'conflicting_evidence', 'human_handoff', 'unsafe_product_data']);
@@ -49,23 +49,64 @@ export async function executePreparedResponse(
     let response: GroundedResponse;
     let status: GenerationStatus = generated.fallbackModelUsed ? 'fallback' : 'completed';
     let reason: string | null = generated.fallbackModelUsed ? 'FALLBACK_MODEL_USED' : null;
+    let repairAttempts: ProviderAttempt[] = [];
+    let repairResult: GenerationResult | null = null;
+    let validationRejectionReason: string | null = null;
     try {
       response = finalizeGeneratedResponse(generated.output, prepared.request, prepared.preview);
     } catch (error) {
+      const initialReason = rejectionCode(error);
+      validationRejectionReason = initialReason;
+      const initialAttempts = (generated.attemptRecords || []).map((attempt) => ({ ...attempt }));
+      if (generated.provider === 'openrouter') {
+        try {
+          repairResult = await provider.generate(prepared.request, routing.route, { repairInstruction: 'The previous answer failed a safety validation. Repair it now: return only the required JSON schema, answer the user directly and naturally, cite only allowed evidence, preserve all deterministic fields, and remove every unsupported URL, number, product code, availability claim, or invented fact. Do not explain the repair.' });
+          repairAttempts = (repairResult.attemptRecords || []).map((attempt) => ({ ...attempt }));
+          response = finalizeGeneratedResponse(repairResult.output, prepared.request, prepared.preview);
+          status = repairResult.fallbackModelUsed ? 'fallback' : 'completed';
+          reason = 'OUTPUT_REPAIRED';
+          const attempts = [...initialAttempts, ...repairAttempts];
+          if (initialAttempts.length) attempts[initialAttempts.length - 1] = { ...attempts[initialAttempts.length - 1], status: 'invalid_output', failureCode: initialReason };
+          if (attempts.length) attempts[attempts.length - 1] = { ...attempts[attempts.length - 1], status, failureCode: reason };
+          return { result: {
+            response,
+            generation: {
+              status, provider: repairResult.provider, model: repairResult.model, route: repairResult.requestedRoute,
+              routing_reason: routing.reason, provider_request_id: repairResult.providerRequestId,
+              prompt_tokens: generated.promptTokens + repairResult.promptTokens, completion_tokens: generated.completionTokens + repairResult.completionTokens,
+              total_tokens: generated.totalTokens + repairResult.totalTokens, generation_latency_ms: generated.latencyMs + repairResult.latencyMs,
+              end_to_end_latency_ms: Math.round(performance.now() - started), attempts: attempts.length,
+              fallback_model_used: generated.fallbackModelUsed || repairResult.fallbackModelUsed, reason,
+            },
+          }, attempts };
+        } catch (repairError) {
+          repairAttempts = repairResult?.attemptRecords?.map((attempt) => ({ ...attempt })) || (repairError instanceof GenerationProviderError ? repairError.attemptRecords : []);
+          // Preserve the verified fallback if repair itself is unavailable or invalid.
+        }
+      }
       response = safeGenerationFallback(prepared.preview, 'INVALID_GENERATED_OUTPUT');
       status = 'invalid_output';
-      reason = rejectionCode(error);
+      reason = initialReason;
     }
-    const attempts = generated.attemptRecords || [];
+    const attempts = [...(generated.attemptRecords || []).map((attempt) => ({ ...attempt }))];
+    if (repairAttempts?.length) attempts.push(...repairAttempts);
+    if (repairAttempts.length && generated.attemptRecords?.length) {
+      const firstIndex = generated.attemptRecords.length - 1;
+      attempts[firstIndex] = { ...attempts[firstIndex], status: 'invalid_output', failureCode: validationRejectionReason };
+    }
     if (attempts.length) attempts[attempts.length - 1] = { ...attempts[attempts.length - 1], status, failureCode: reason };
+    const repairPromptTokens = repairResult?.promptTokens || repairAttempts.reduce((sum, attempt) => sum + (attempt.promptTokens || 0), 0);
+    const repairCompletionTokens = repairResult?.completionTokens || repairAttempts.reduce((sum, attempt) => sum + (attempt.completionTokens || 0), 0);
+    const repairTotalTokens = repairResult?.totalTokens || repairAttempts.reduce((sum, attempt) => sum + (attempt.totalTokens || 0), 0);
+    const repairLatency = repairResult?.latencyMs || repairAttempts.reduce((sum, attempt) => sum + attempt.latencyMs, 0);
     return { result: {
       response,
       generation: {
         status, provider: generated.provider, model: generated.model, route: generated.requestedRoute,
         routing_reason: routing.reason, provider_request_id: generated.providerRequestId,
-        prompt_tokens: generated.promptTokens, completion_tokens: generated.completionTokens, total_tokens: generated.totalTokens,
-        generation_latency_ms: generated.latencyMs, end_to_end_latency_ms: Math.round(performance.now() - started),
-        attempts: generated.attempts, fallback_model_used: generated.fallbackModelUsed, reason,
+        prompt_tokens: generated.promptTokens + repairPromptTokens, completion_tokens: generated.completionTokens + repairCompletionTokens, total_tokens: generated.totalTokens + repairTotalTokens,
+        generation_latency_ms: generated.latencyMs + repairLatency, end_to_end_latency_ms: Math.round(performance.now() - started),
+        attempts: attempts.length, fallback_model_used: generated.fallbackModelUsed || Boolean(repairResult?.fallbackModelUsed), reason,
       },
     }, attempts };
   } catch (error) {

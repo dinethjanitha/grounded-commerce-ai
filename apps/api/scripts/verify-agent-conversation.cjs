@@ -1,0 +1,131 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { AgentPolicy } = require('../dist/modules/assistant/agent-policy.js');
+const { resolveConversationDecision, socialMessage } = require('../dist/modules/assistant/agent-orchestrator.js');
+const { IntentRouter } = require('../dist/modules/assistant/intent-router.js');
+const { planRetrievalQuery } = require('../dist/modules/assistant/retrieval-query-planner.js');
+const { buildOpenRouterRequest } = require('../dist/modules/generation/generation.provider.js');
+const { buildGroundedContract } = require('@ai-saas/shared');
+
+const product = {
+  knowledge_item_id: '10000000-0000-4000-8000-000000000001',
+  name: 'AeroBuds Pro',
+  sku: 'NS-AUDIO-100',
+};
+const context = {
+  authority: 'customer_context_only',
+  active_product: product,
+  request_focus: {
+    answer_type: 'product_details',
+    scope: 'summary',
+    product,
+    clarification_count: 0,
+    last_clarification: null,
+  },
+};
+const providerDecision = (overrides = {}) => ({
+  intent: 'sales_discovery',
+  confidence: 0.82,
+  route: 'provider',
+  reason_code: 'PROVIDER_CLASSIFICATION',
+  speech_act: 'question',
+  answer_type: 'general',
+  scope: 'summary',
+  customer_name: null,
+  canonical_query: null,
+  product_mentions: [],
+  requested_locale: null,
+  ...overrides,
+});
+
+for (const message of [
+  'just all',
+  'all details',
+  'tell me everything',
+  'give me the complete information',
+  'oya dannawa okkoma kiyanna',
+  'full details please',
+]) {
+  const resolved = resolveConversationDecision(message, providerDecision({ scope: 'all' }), context);
+  assert.equal(resolved.intent, 'product_search', `${message} did not resolve to product search`);
+  assert.equal(resolved.answer_type, 'product_details', `${message} lost the pending answer type`);
+  assert.equal(resolved.scope, 'all', `${message} did not resolve the requested scope`);
+  assert.deepEqual(resolved.product_mentions, ['AeroBuds Pro', 'NS-AUDIO-100']);
+}
+
+const directDetails = resolveConversationDecision(
+  'can you give me product details?',
+  providerDecision({ answer_type: 'product_details', scope: 'summary' }),
+  { authority: 'customer_context_only', active_product: product },
+);
+assert.equal(directDetails.intent, 'product_search');
+assert.equal(AgentPolicy.decide(directDetails, 'consideration').kind, 'grounded');
+assert.equal(AgentPolicy.decide(providerDecision(), 'new').nextAction, 'ask_discovery_question');
+const warrantyPrecedence = resolveConversationDecision(
+  'does it have a warranty?',
+  providerDecision({ answer_type: 'warranty', scope: 'specific' }),
+  context,
+);
+assert.equal(warrantyPrecedence.intent, 'support');
+assert.equal(AgentPolicy.decide(warrantyPrecedence, 'consideration').stage, 'support');
+
+const introduction = providerDecision({ intent: 'greeting', speech_act: 'introduction', customer_name: 'Dineth', canonical_query: null });
+assert.equal(introduction.speech_act, 'introduction');
+assert.equal(introduction.customer_name, 'Dineth');
+const profile = { welcome_enabled: true, welcome_message: 'Hello! How can I help today?', goodbye_enabled: true, goodbye_message: 'Goodbye.' };
+assert.match(socialMessage('greeting', profile, 'english', 'Dineth', 'introduction'), /Hello Dineth, nice to meet you/);
+assert.equal(socialMessage('greeting', profile, 'english', 'dineth', 'greeting'), 'Hello Dineth! How can I help today?');
+
+const warranty = resolveConversationDecision(
+  'what about the warranty?',
+  providerDecision({ intent: 'support', answer_type: 'warranty', scope: 'specific' }),
+  context,
+);
+assert.equal(warranty.intent, 'support');
+assert.equal(warranty.answer_type, 'warranty');
+
+const query = planRetrievalQuery('is this prodcut have warrenty?', 'support', context, 'warranty', [], 'specific', 'Does the AeroBuds Pro have a warranty?');
+assert.match(query, /^AeroBuds Pro NS-AUDIO-100 warranty guarantee repair returns support policy Does the AeroBuds Pro have a warranty\?$/);
+const allQuery = planRetrievalQuery('tell me everything', 'product_search', context, 'product_details', [], 'all');
+assert.match(allQuery, /^AeroBuds Pro NS-AUDIO-100 product details specifications features/);
+assert.match(allQuery, /warranty materials dimensions compatibility included items full information/);
+
+const prepared = buildGroundedContract({
+  query: 'tell me everything',
+  answerType: 'product_details',
+  requestScope: 'all',
+  responseStyle: { tone: 'warm', length: 'detailed', objective: 'assist' },
+  locale: 'en',
+  channel: 'web',
+  evidence: [],
+});
+assert.equal(prepared.request.request_scope, 'all');
+assert.deepEqual(prepared.request.response_style, { tone: 'warm', length: 'detailed', objective: 'assist' });
+const generationRequest = buildOpenRouterRequest(prepared.request, 'test/model', 500);
+const generationInput = JSON.parse(generationRequest.messages[1].content);
+assert.equal(generationInput.request_scope, 'all');
+assert.deepEqual(generationInput.response_style, { tone: 'warm', length: 'detailed', objective: 'assist' });
+assert.match(generationInput.task, /include every relevant fact supported by the supplied evidence/i);
+
+const routerSource = fs.readFileSync(path.join(__dirname, '../src/modules/assistant/intent-router.ts'), 'utf8');
+const orchestratorSource = fs.readFileSync(path.join(__dirname, '../src/modules/assistant/agent-orchestrator.ts'), 'utf8');
+assert.match(routerSource, /product_details for specifications\/features\/all details/);
+assert.match(orchestratorSource, /verified_active_product:customerContext\.active_product/);
+assert.match(orchestratorSource, /previousAssistant===localized\[style\]\.discovery/);
+assert.doesNotMatch(orchestratorSource, /just all|all details|tell me everything|full details please/i);
+assert.match(routerSource, /canonical_query/);
+assert.match(orchestratorSource, /customer_name:customerContext\.customer_name/);
+assert.match(orchestratorSource, /HandoffService\.cancel\(input\.tenantId,input\.conversationId,input\.operationId,null\)/);
+
+async function verifyConversationRouting(){
+  const provider={classify:async(message)=>({decision:providerDecision({intent:'human_request',answer_type:message.includes('order')?'support':'general',speech_act:'question',casual_reply:message.includes('help me')||message.includes('how are you')?'Of course. What can I help you with?':null}),attempts:[]})};
+  const router=new IntentRouter(provider);
+  const help=await router.route('you can help me?','en',{});assert.equal(help.decision.intent,'social');assert.equal(help.decision.casual_reply,'Of course. What can I help you with?');
+  const wellbeing=await router.route('how are you?','en',{});assert.equal(wellbeing.decision.intent,'social');
+  const explicit=await router.route('connect me to a human agent','en',{});assert.equal(explicit.decision.intent,'human_request');
+  const cancelled=await router.route('i not need human help','en',{});assert.equal(cancelled.decision.intent,'cancel_handoff');assert.equal(AgentPolicy.decide(cancelled.decision,'handoff').kind,'action');
+  const rejected=await router.route('please help with my order','en',{});assert.equal(rejected.decision.intent,'support');
+}
+
+verifyConversationRouting().then(()=>console.log('Agent conversation regression passed: natural casual routing, semantic follow-ups, safe handoff decisions, active-product resolution, and repetition protection.')).catch(error=>{console.error(error);process.exit(1);});

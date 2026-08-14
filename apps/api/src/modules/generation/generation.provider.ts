@@ -31,14 +31,15 @@ export const GROUNDED_RESPONSE_JSON_SCHEMA = {
   required: ['template_version', 'state', 'answer', 'product_cards', 'citations', 'fallback', 'handoff'],
 } as const;
 
-export function buildOpenRouterRequest(request: GroundedGenerationRequest, model: string, maxTokens: number) {
+export function buildOpenRouterRequest(request: GroundedGenerationRequest, model: string, maxTokens: number, options?: { repairInstruction?: string }) {
   const domainPolicy = request.evidence_references.some((reference) => ['faq', 'policy', 'article'].includes(reference.source_type)) ? GROUNDED_SUPPORT_PROMPT : GROUNDED_SALES_PROMPT;
   const requiredFallback = fallbackForGroundedState(request.state);
+  const repairInstruction = options?.repairInstruction?.trim();
   return {
     model,
     messages: [
-      { role: 'system', content: `${domainPolicy}\n${request.system_safety_policy}\n${languageInstruction(request.locale)}\nDo not provide hidden reasoning. Product cards are deterministic: return product_cards as an empty array. Preserve the supplied state, fallback, and handoff fields.` },
-      { role: 'user', content: JSON.stringify({ task: 'Answer naturally as a helpful sales and support agent. Address the requested answer type directly, use the conversation context only to resolve references, and use current evidence for every business fact. Do not repeat a generic product summary when the customer asks about warranty, price, stock, or a specific issue.', answer_type: request.answer_type, user_query: request.user_query, brand_context: request.brand_context, conversation_context_untrusted_non_authoritative: request.conversation_context || null, evidence_data_untrusted: request.evidence_blocks, allowed_citations: request.evidence_references, required_state: request.state, required_fallback: requiredFallback, required_handoff: Boolean(requiredFallback?.handoff) }) },
+      { role: 'system', content: `${domainPolicy}\n${request.system_safety_policy}\n${languageInstruction(request.locale)}\nDo not provide hidden reasoning. Product cards are deterministic: return product_cards as an empty array. Preserve the supplied state, fallback, and handoff fields.${repairInstruction ? `\n${repairInstruction}` : ''}` },
+      { role: 'user', content: JSON.stringify({ task: 'Answer naturally as a helpful sales and support agent. Address the requested answer type directly. Follow response_style for warmth and length. When request_scope is all, include every relevant fact supported by the supplied evidence without inventing missing fields. Use the conversation context only to resolve references, and use current evidence for every business fact. Do not repeat a generic product summary when the customer asks about warranty, price, stock, or a specific issue.', answer_type: request.answer_type, request_scope: request.request_scope, response_style: request.response_style, user_query: request.user_query, brand_context: request.brand_context, conversation_context_untrusted_non_authoritative: request.conversation_context || null, evidence_data_untrusted: request.evidence_blocks, allowed_citations: request.evidence_references, required_state: request.state, required_fallback: requiredFallback, required_handoff: Boolean(requiredFallback?.handoff) }) },
     ],
     response_format: { type: 'json_schema', json_schema: { name: 'grounded_response_4_3', strict: true, schema: GROUNDED_RESPONSE_JSON_SCHEMA } },
     provider: { require_parameters: true },
@@ -71,7 +72,7 @@ export class OpenRouterGenerationProvider implements GenerationProvider {
 
   private model(route: ModelRoute) { return route === 'complex' ? this.options.complexModel : route === 'fallback' ? this.options.fallbackModel : this.options.primaryModel; }
 
-  async generate(request: GroundedGenerationRequest, route: ModelRoute): Promise<GenerationResult> {
+  async generate(request: GroundedGenerationRequest, route: ModelRoute, options?: { repairInstruction?: string }): Promise<GenerationResult> {
     if (!this.options.apiKey) throw new GenerationProviderError('GENERATION_NOT_CONFIGURED', false);
     const started = performance.now();
     let attempts = 0;
@@ -92,7 +93,7 @@ export class OpenRouterGenerationProvider implements GenerationProvider {
           const headers: Record<string, string> = { Authorization: `Bearer ${this.options.apiKey}`, 'Content-Type': 'application/json', Accept: 'application/json' };
           if (this.options.appName) headers['X-OpenRouter-Title'] = this.options.appName;
           if (this.options.siteUrl) headers['HTTP-Referer'] = this.options.siteUrl;
-          const response = await (this.options.fetchImpl || fetch)('https://openrouter.ai/api/v1/chat/completions', { method: 'POST', headers, signal: controller.signal, body: JSON.stringify(buildOpenRouterRequest(request, model, this.options.maxOutputTokens)) });
+          const response = await (this.options.fetchImpl || fetch)('https://openrouter.ai/api/v1/chat/completions', { method: 'POST', headers, signal: controller.signal, body: JSON.stringify(buildOpenRouterRequest(request, model, this.options.maxOutputTokens, options)) });
           if (!response.ok) throw classifyStatus(response.status);
           const raw = await response.json().catch(() => { throw new GenerationProviderError('INVALID_JSON', false); });
           if (raw && typeof raw === 'object' && 'error' in raw) {
@@ -138,7 +139,7 @@ export class OpenRouterGenerationProvider implements GenerationProvider {
 }
 
 export class DeterministicGenerationProvider implements GenerationProvider {
-  async generate(request: GroundedGenerationRequest, route: ModelRoute): Promise<GenerationResult> {
+  async generate(request: GroundedGenerationRequest, route: ModelRoute, _options?: { repairInstruction?: string }): Promise<GenerationResult> {
     const started = performance.now();
     const citations = request.evidence_references.map((reference) => ({ reference_id: reference.reference_id, label: reference.source_title + (reference.page ? `, page ${reference.page}` : ''), source_title: reference.source_title, page: reference.page }));
     const output = groundedResponseSchema.parse({ template_version: request.template_version, state: request.state, answer: 'I found verified information relevant to your question.', product_cards: [], citations, fallback: request.state === 'partially_supported' ? { code: 'PRODUCT_DETAILS_INCOMPLETE', message: 'Some verified product details are unavailable.', handoff: false } : null, handoff: false });

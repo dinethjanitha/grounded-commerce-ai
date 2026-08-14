@@ -136,6 +136,7 @@ async function main() {
   const policyGenerated = await new DeterministicGenerationProvider().generate(policy.request, 'complex');
   assert.equal(finalizeGeneratedResponse(policyGenerated.output, policy.request, policy.preview).state, 'supported');
   assert.equal(safeGenerationFallback(prepared.preview).fallback.code, 'INVALID_GENERATED_OUTPUT');
+  assert.match(safeGenerationFallback(prepared.preview).answer, /verified product details/i);
   for (const state of ['no_evidence', 'conflicting_evidence', 'human_handoff', 'unsafe_product_data']) assert.equal(shouldSkipGeneration(state), true);
   assert.equal(shouldSkipGeneration('supported'), false);
   const noEvidence = buildGroundedContract({ query: 'flying cars', locale: 'en', channel: 'web', tenantId: ids.tenant, evidence: [] });
@@ -160,6 +161,18 @@ async function main() {
   assert.equal(invalidGenerated.generation.status, 'invalid_output'); assert.equal(invalidGenerated.response.fallback.code, 'INVALID_GENERATED_OUTPUT');
   assert.equal(invalidGenerated.response.product_cards.length, prepared.preview.product_cards.length);
   assert.equal(invalidGenerated.generation.reason, 'UNSUPPORTED_NUMERIC_CLAIM');
+  let repairCalls = 0;
+  const repair = await generatePreparedResponse(prepared, { generate: async (_request, _route, options) => {
+    repairCalls += 1;
+    if (repairCalls === 1) return { ...success, output: generatedOutput(prepared, { answer: 'It is 75% discounted.' }) };
+    assert.match(options.repairInstruction, /safety validation/i);
+    return success;
+  } });
+  assert.equal(repairCalls, 2);
+  assert.equal(repair.generation.status, 'completed');
+  assert.equal(repair.generation.reason, 'OUTPUT_REPAIRED');
+  assert.equal(repair.generation.attempts, 2);
+  assert.equal(repair.response.answer, generatedOutput(prepared).answer);
 
   assert.throws(() => buildGroundedContract({ query: 'private', locale: 'en', channel: 'web', tenantId: ids.tenant, evidence: [{ tenant_id: ids.otherTenant, knowledge_item_id: ids.item, revision_id: ids.revision, chunk_id: 'x', title: 'Private', content: 'private' }] }), /Cross-tenant/);
   assert.throws(() => buildGroundedContract({ query: 'stale', locale: 'en', channel: 'web', tenantId: ids.tenant, evidence: [{ tenant_id: ids.tenant, lifecycle_status: 'archived', knowledge_item_id: ids.item, revision_id: ids.revision, chunk_id: 'x', title: 'Stale', content: 'stale' }] }), /Inactive evidence/);

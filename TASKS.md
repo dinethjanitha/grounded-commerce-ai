@@ -238,11 +238,20 @@ This file is the **permanent task tracking document** for the project. Tasks are
 
 - [x] Support English, Sinhala script, Romanized Sinhala (`si-Latn`), Tamil script, and Romanized Tamil (`ta-Latn`) through one shared locale/detection contract.
 - [x] Preserve customer language style across deterministic replies and grounded OpenRouter generation while protecting product names, SKUs, prices, currencies, URLs, and citations from translation.
+- [x] Mirror the current message's script/style (including short strong Romanized signals such as `meka price` or `intha price`) and persist only high-confidence detected styles for later ambiguous turns.
 - [x] Persist only high-confidence script/Romanized detections enabled by the tenant; ambiguous messages retain the configured conversation language.
 - [x] Retrieve same-language knowledge first, then safely fall back to cross-language multilingual retrieval when no evidence is found.
 - [x] Route Sinhala/Romanized Sinhala and Tamil/Romanized Tamil to agents and queues by base language while retaining response script style.
 - [x] Add playground language choices, assistant supported-language settings, widget installation language controls, browser-language suggestion, and a customer selector before chat starts.
 - [x] Add `npm.cmd run multilingual-chat:verify --workspace=apps/api` plus widget regression coverage. Production multilingual quality evaluation and broader Romanized corpora remain required before a multilingual SLA is claimed.
+
+### Conversational Understanding and Generation Hardening
+
+- [x] Add provider-backed semantic intent routing for broken English, typos, Sinhala/Singlish, Tamil/Tanglish, introductions, product references, follow-ups, request scope, canonical retrieval queries, and customer-name context. Deterministic code remains limited to safe fast paths and policy precedence; it does not enumerate every customer phrase.
+- [x] Persist bounded customer context (name, active product, request focus, and clarification count) through the existing encrypted conversation state. Use context only for reference resolution; published retrieval remains authoritative for business facts.
+- [x] Add one bounded OpenRouter repair attempt after semantic grounded-output rejection. The repair preserves the strict schema, evidence citations, deterministic cards/state, safety validation, quota accounting, and append-only attempt telemetry; deterministic providers never retry semantic output.
+- [x] Ensure unexpected turn failures clear the active operation and mark the customer message visibly failed with retry-safe diagnostics and a tenant-scoped `message_failed` event.
+- [x] Verify with `npm.cmd run agent-conversation:verify --workspace=apps/api`, `npm.cmd run multilingual-chat:verify --workspace=apps/api`, and the Module 4 generation regression. Real provider quality, native-speaker review, and broader broken-language evaluation remain deployment risks.
 
 ---
 

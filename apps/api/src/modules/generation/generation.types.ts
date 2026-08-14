@@ -35,7 +35,7 @@ export interface GenerationResult {
 }
 
 export interface GenerationProvider {
-  generate(request: GroundedGenerationRequest, route: ModelRoute): Promise<GenerationResult>;
+  generate(request: GroundedGenerationRequest, route: ModelRoute, options?: { repairInstruction?: string }): Promise<GenerationResult>;
 }
 
 export class GenerationProviderError extends Error {

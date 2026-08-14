@@ -12,8 +12,10 @@ export const customerLocaleOptions: ReadonlyArray<{ locale: CustomerLocale; labe
   { locale: 'ta-Latn', label: 'Tamil (English letters)', language: 'ta', style: 'tamil_romanized' },
 ] as const;
 
-const sinhalaRomanized = new Set(['mata','mama','mage','oya','oyata','oyage','api','ape','me','eka','gana','gena','kohomada','koheda','kiyada','kiyanna','puluwanda','one','ona','thiyenawa','tiyenawa','nadda','ne','hari','istuti','bohoma','karanna','denna','balanna','ganna','salli','ganan','mudala']);
+const sinhalaRomanized = new Set(['mata','mama','mage','oya','oyata','oyage','api','ape','me','meka','eka','gana','gena','kohomada','koheda','kiyada','kiyanna','puluwanda','one','ona','thiyenawa','tiyenawa','nadda','ne','hari','istuti','bohoma','karanna','denna','balanna','ganna','salli','ganan','mudala']);
 const tamilRomanized = new Set(['enakku','ennoda','unga','ungal','intha','indha','athu','enna','eppadi','evvalavu','irukka','irukku','venum','vendum','sollunga','kudunga','nandri','romba','vaanga','pannunga','seiya','vilai','thagaval','porul','orderu']);
+const strongSinhalaRomanized = new Set(['mata','mama','mage','oya','oyata','oyage','meka','kohomada','koheda','kiyada','kiyanna','puluwanda','thiyenawa','tiyenawa','karanna','denna','balanna','ganna']);
+const strongTamilRomanized = new Set(['enakku','ennoda','unga','ungal','intha','indha','eppadi','evvalavu','irukka','irukku','venum','vendum','sollunga','kudunga','vilai','thagaval','porul']);
 
 function words(value: string) { return value.toLocaleLowerCase().normalize('NFKC').match(/[a-z]+/g) || []; }
 function score(tokens: string[], vocabulary: Set<string>) { return tokens.reduce((total, token) => total + (vocabulary.has(token) ? 1 : 0), 0); }
@@ -39,9 +41,14 @@ export function detectCustomerLocale(message: string, configuredLocale: string =
     return { locale, language: locale, style: locale === 'si' ? 'sinhala_script' : 'tamil_script', confidence: Math.min(0.99, 0.75 + Math.max(sinhalaCount, tamilCount) / 20), source: 'script' };
   }
   const tokens = words(message); const sinhalaScore = score(tokens, sinhalaRomanized); const tamilScore = score(tokens, tamilRomanized);
-  if (Math.max(sinhalaScore, tamilScore) >= 2 && Math.abs(sinhalaScore - tamilScore) >= 1) {
-    const locale: CustomerLocale = sinhalaScore > tamilScore ? 'si-Latn' : 'ta-Latn';
-    return { locale, language: localeLanguage(locale), style: localeStyle(locale), confidence: Math.min(0.94, 0.58 + Math.max(sinhalaScore, tamilScore) * 0.09), source: 'romanized' };
+  const sinhalaStrong = tokens.some((token) => strongSinhalaRomanized.has(token));
+  const tamilStrong = tokens.some((token) => strongTamilRomanized.has(token));
+  const romanizedSinhala = sinhalaScore >= 2 && sinhalaScore > tamilScore || sinhalaScore === 1 && sinhalaStrong && !tamilStrong;
+  const romanizedTamil = tamilScore >= 2 && tamilScore > sinhalaScore || tamilScore === 1 && tamilStrong && !sinhalaStrong;
+  if (romanizedSinhala || romanizedTamil) {
+    const locale: CustomerLocale = romanizedSinhala ? 'si-Latn' : 'ta-Latn';
+    const signalCount = Math.max(sinhalaScore, tamilScore);
+    return { locale, language: localeLanguage(locale), style: localeStyle(locale), confidence: Math.min(0.94, signalCount === 1 ? 0.72 : 0.58 + signalCount * 0.09), source: 'romanized' };
   }
   const configured = customerLocaleSchema.safeParse(configuredLocale);
   const locale = configured.success ? configured.data : 'en';

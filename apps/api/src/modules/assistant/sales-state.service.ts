@@ -1,4 +1,4 @@
-import { salesStageSchema, withTenantContext, type SalesStage } from '@ai-saas/shared';
+import { assistantAnswerTypeSchema, assistantRequestScopeSchema, salesStageSchema, withTenantContext, type AssistantAnswerType, type AssistantRequestScope, type SalesStage } from '@ai-saas/shared';
 import { decryptConversationValue, encryptConversationValue } from '../conversations/conversation.crypto.js';
 
 export type VerifiedActiveProduct = {
@@ -7,15 +7,26 @@ export type VerifiedActiveProduct = {
   sku: string | null;
 };
 
+export type ConversationRequestFocus = {
+  answer_type: AssistantAnswerType;
+  scope: AssistantRequestScope;
+  product: VerifiedActiveProduct | null;
+  clarification_count: number;
+  last_clarification: string | null;
+};
+
 export type AgentCustomerContext = {
   authority: 'customer_context_only';
+  customer_name?: string;
   preferences?: string[];
   active_product?: VerifiedActiveProduct;
+  request_focus?: ConversationRequestFocus;
 };
 
 function safeContext(value: unknown):AgentCustomerContext {
   if(!value||typeof value!=='object')return {authority:'customer_context_only'};
   const raw=value as Record<string,unknown>;
+  const customerName=typeof raw.customer_name==='string'&&raw.customer_name.trim()?raw.customer_name.trim().slice(0,120):undefined;
   const preferences=Array.isArray(raw.preferences)
     ? raw.preferences.filter((item):item is string=>typeof item==='string').map(item=>item.slice(0,300)).slice(-10)
     : undefined;
@@ -23,7 +34,11 @@ function safeContext(value: unknown):AgentCustomerContext {
   const activeProduct=product&&typeof product.knowledge_item_id==='string'&&typeof product.name==='string'
     ? {knowledge_item_id:product.knowledge_item_id,name:product.name.slice(0,500),sku:typeof product.sku==='string'?product.sku.slice(0,120):null}
     : undefined;
-  return {authority:'customer_context_only',...(preferences?.length?{preferences}:{}),...(activeProduct?{active_product:activeProduct}:{})};
+  const focus=raw.request_focus&&typeof raw.request_focus==='object'?raw.request_focus as Record<string,unknown>:null;
+  const requestFocus=focus&&typeof focus.answer_type==='string'&&typeof focus.scope==='string'
+    ? {answer_type:assistantAnswerTypeSchema.parse(focus.answer_type),scope:assistantRequestScopeSchema.parse(focus.scope),product:focus.product&&typeof focus.product==='object'?safeContext({active_product:focus.product}).active_product||null:null,clarification_count:typeof focus.clarification_count==='number'?Math.max(0,Math.min(5,Math.floor(focus.clarification_count))):0,last_clarification:typeof focus.last_clarification==='string'?focus.last_clarification.slice(0,500):null}
+    : undefined;
+  return {authority:'customer_context_only',...(customerName?{customer_name:customerName}:{}),...(preferences?.length?{preferences}:{}),...(activeProduct?{active_product:activeProduct}:{}),...(requestFocus?{request_focus:requestFocus}:{})};
 }
 
 function decodeContext(ciphertext:unknown,version:unknown):AgentCustomerContext {
@@ -47,7 +62,7 @@ export class SalesStateService {
       const current=decodeContext(row?.customer_context_ciphertext,row?.encryption_version);
       const incoming=safeContext({authority:'customer_context_only',...(input.customerContext||{})});
       const preferences=[...(current.preferences||[]),...(incoming.preferences||[])].filter((value,index,all)=>all.indexOf(value)===index).slice(-10);
-      const merged:AgentCustomerContext={authority:'customer_context_only',...(preferences.length?{preferences}:{}),...(incoming.active_product||current.active_product?{active_product:incoming.active_product||current.active_product}:{})};
+      const merged:AgentCustomerContext={authority:'customer_context_only',...(incoming.customer_name||current.customer_name?{customer_name:incoming.customer_name||current.customer_name}:{}),...(preferences.length?{preferences}:{}),...(incoming.active_product||current.active_product?{active_product:incoming.active_product||current.active_product}:{}),...(incoming.request_focus||current.request_focus?{request_focus:incoming.request_focus||current.request_focus}:{})};
       const encrypted=encryptConversationValue(JSON.stringify(merged));
       await sql`INSERT INTO conversation_agent_states (tenant_id,conversation_id,sales_stage,last_intent,last_confidence,next_action,customer_context_ciphertext,encryption_version,retention_expires_at)
         VALUES (${tenantId},${conversationId},${input.stage},${input.intent},${input.confidence},${input.nextAction},${encrypted},1,${retention})
