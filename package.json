@@ -74,6 +74,7 @@
     "module4:usage-live": "npm run build --workspace=packages/shared && npm run module4:usage-live --workspace=apps/api",
     "module4:conversation-live": "node scripts/run-module4-conversation-live.cjs",
     "module4:agent-live": "node scripts/run-module4-conversation-live.cjs",
+    "response-quality:verify": "npm run response-quality:verify --workspace=apps/api",
     "verify:module4.3": "npm run build --workspace=packages/shared && npm run typecheck --workspace=apps/api && npm run module4:grounded-live",
     "verify:module4.4": "npm run build --workspace=packages/shared && npm run typecheck --workspace=apps/api && npm run dashboard:verify && npm run module4:generation-live",
     "verify:module4.5": "npm run env:verify && npm run db:migrate && npm run db:verify-rls && npm run db:verify-auth-rls && npm run verify:module4.4 && npm run module4:usage-live && git diff --check",

@@ -47,6 +47,7 @@
     "flow-operations:verify": "npm run build && node scripts/verify-flow-operations.cjs && node scripts/verify-flow-operations-live.cjs",
     "multilingual-chat:verify": "npm run build && node scripts/verify-multilingual-chat.cjs",
     "agent-conversation:verify": "npm run build && node scripts/verify-agent-conversation.cjs",
+    "response-quality:verify": "npm run build && node scripts/verify-response-quality.cjs",
     "agent-runtime:verify": "npm run build && node scripts/verify-agent-runtime.cjs",
     "module5.12:acceptance": "npm run build && node scripts/verify-module5-12.cjs && node scripts/verify-module5-12-live.cjs"
   },

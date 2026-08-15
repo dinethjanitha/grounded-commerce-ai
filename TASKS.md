@@ -261,6 +261,13 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] Separate help requests from wellbeing replies, add safe decline/complaint routing, prevent generic wellbeing output for `hello can you help me?`, and avoid repeated clarification for common frustration messages.
 - [x] Add `agent-runtime:verify` and replay coverage for typed retrieval planning, ordinary help, wellbeing, decline, complaint, multilingual routing, grounded-contract safety, and the LangGraph security boundary. `AGENT_RUNTIME=langgraph` also passed the existing Module 4.7 live conversation acceptance; broader provider failure-injection, load, multilingual, and tenant-canary coverage remain before default activation.
 
+### Response Quality Evaluation and Repair
+
+- [x] Add a provider-neutral response-quality gate after grounded generation. It checks goal alignment, evidence reflection, directness, language/script style, clarification necessity, and repetition without enumerating customer-specific phrases.
+- [x] Add one bounded OpenRouter repair attempt for semantic quality failures. The existing strict grounded validator, deterministic product cards/citations, tenant policy, quota accounting, and usage telemetry remain authoritative; deterministic providers fall back safely.
+- [x] Add sanitized `response_quality_evaluated` and `response_quality_repair_evaluated` diagnostics plus `npm.cmd run response-quality:verify` acceptance for direct answers, evidence alignment, multilingual style, and repair idempotence.
+- [ ] Build a production multilingual evaluation set from real conversations, review it with native speakers, and measure answer-goal success, evidence correctness, language style, repair rate, latency, and cost before claiming a quality SLA.
+
 ---
 
 ## 📌 Module 7: Meta WhatsApp Business Cloud API Integration

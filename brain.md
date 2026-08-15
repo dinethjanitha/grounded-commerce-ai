@@ -1,6 +1,6 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
-> Last repository audit: 2026-08-10
+> Last repository audit: 2026-08-15
 > Current delivery point: Modules 1-4.7, Module 5.1-5.12, and Module 6.1-6.5 are complete and release-verified. Module 7.1 is next.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
@@ -701,7 +701,7 @@ Also run `git diff --check` before handoff. Do not claim a live gate passed unle
 - OpenRouter estimates depend on the checked-in versioned pricing snapshot when a validated actual provider cost is absent. Provider price changes require a new pricing version; unknown models remain unavailable. Budget reservations are deliberately conservative and may reject a request whose eventual actual cost would have fit.
 - The durable ledger makes an interrupted post-provider write observable and prevents an unsafe duplicate operation, but exact token/cost recovery still depends on the provider returning retrievable usage for that request ID.
 - OCR remains out of scope; scanned image-only PDFs fail explicitly and require a future approved OCR workflow.
-- Conversation persistence is locally encrypted, but production KMS-backed envelope encryption, key rotation/re-encryption, restore drills, and retention-worker monitoring remain deployment work. Full production observability, consent/follow-up compliance, and automated RAG quality evaluation remain future risks.
+- Conversation persistence is locally encrypted, but production KMS-backed envelope encryption, key rotation/re-encryption, restore drills, and retention-worker monitoring remain deployment work. Full production observability, consent/follow-up compliance, and real-world/native-speaker response-quality evaluation remain future risks; the in-process quality gate and one-repair path are implemented.
 - Module 4.7 intent classification uses conservative deterministic signals and a low-cost structured provider for ambiguity. Production multilingual evaluation, intent drift monitoring, classifier pricing/version tracking, tool latency SLOs, and broader domain conversation fixtures remain necessary.
 - Local development uses MinIO; production S3/R2 permissions, encryption, lifecycle/retention, CORS, and recovery must be deployment-tested.
 
@@ -958,3 +958,11 @@ Extend the existing closed-Shadow-DOM Web Component only. Reuse productCardSchem
 
 Create focused module6.4:verify and module6.4:live commands without nested cumulative reruns, and final verify:module6.4 including verify:module6.3. Test product-card redaction/validation, duplicate cards, missing prices/images/links, unsafe URL rejection, citation linkage, keyboard/mobile/RTL/reduced-motion/forced-colors/CSP/hostile CSS behavior, browser coverage, bundle size, retry/reconnect, and all Module 6.1-6.3 regressions. Update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md; mark only Task 6.4 complete and keep Module 6 incomplete.
 ```
+
+## 43. Response Quality Evaluation and Repair (2026-08-15)
+
+The grounded generation path now includes a provider-neutral response-quality gate in `apps/api/src/modules/generation/response-quality.ts`. After strict schema/citation/safety finalization, it checks whether the answer prose reflects supplied evidence and the current request goal, answers directly when evidence is available, follows the requested language/script, avoids unnecessary clarification, and does not repeat the previous assistant answer. This gate is intentionally conservative and does not authorize tools, alter tenant policy, or treat customer context as business evidence.
+
+An OpenRouter response gets at most one additional repair request for quality failures, shared with the existing schema/safety repair budget. The repair instruction contains only bounded failure codes and asks the provider to use the same evidence and deterministic fields. The repaired response must pass the existing finalizer and quality gate. Deterministic providers and failed repairs return the verified safe fallback with `OUTPUT_QUALITY_REJECTED`; successful repairs report `OUTPUT_QUALITY_REPAIRED`. Attempt usage remains in the existing Module 4.5 ledger, and sanitized `response_quality_evaluated` diagnostics never include customer text, evidence content, prompts, or secrets.
+
+Focused acceptance is `npm.cmd run response-quality:verify`; it covers direct product answers, generic-answer rejection, evidence reflection, Romanized Sinhala style mismatch, and exactly one repair attempt. Production work still required: real-provider quality evaluation, native-speaker review, broader broken-language fixtures, and locale-specific quality/latency/cost monitoring. No migration or secret was added.

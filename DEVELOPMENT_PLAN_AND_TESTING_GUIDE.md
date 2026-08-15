@@ -639,6 +639,20 @@ npm.cmd run build --workspace=apps/dashboard
 
 Production readiness still requires native-speaker fixtures, real Voyage cross-language recall evaluation, OpenRouter response-quality evaluation, Romanized spelling expansion, and cost/latency monitoring by locale. Do not claim a multilingual quality SLA from deterministic fixtures alone.
 
+## Response Quality Evaluation and Repair
+
+The grounded assistant now evaluates a provider response after schema, citation, and safety finalization. The provider-neutral gate checks whether the answer reflects the supplied evidence and the customer's current goal, answers directly when evidence is available, mirrors the requested language/script, avoids unnecessary clarification, and does not repeat the previous assistant answer. It does not authorize tools or facts; tenant policy, retrieval lifecycle checks, grounded citations, deterministic product cards, handoff decisions, usage metering, and the final validator remain authoritative.
+
+When a quality check fails, an OpenRouter response receives one bounded repair request with sanitized failure codes. The repaired output is evaluated again and must pass the existing grounded contract. If the provider is deterministic, unavailable, or the repaired output still fails, the service returns the verified safe fallback and records `OUTPUT_QUALITY_REJECTED`. Successful repairs are recorded as `OUTPUT_QUALITY_REPAIRED`; all attempts remain in the existing usage ledger.
+
+Focused verification:
+
+```powershell
+npm.cmd run response-quality:verify
+```
+
+This deterministic acceptance covers direct product answers, generic-answer rejection, evidence reflection, Romanized Sinhala style mismatch, and exactly one repair attempt. Real-provider quality, native-speaker review, broader broken-language fixtures, and locale-specific latency/cost measurement remain deployment work.
+
 ## 📌 Module 7: Meta WhatsApp Business Cloud API Integration
 
 **Status: NOT STARTED.** Module 7 reuses the channel-neutral conversation and Module 5 human-operation lifecycle.
