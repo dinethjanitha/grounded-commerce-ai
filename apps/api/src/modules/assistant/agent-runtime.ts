@@ -84,6 +84,11 @@ export function buildAgentPlan(routing: IntentRoutingResult, stage: SalesStage):
       ? (decision.canonical_query || null)
       : null,
     product_mentions: decision.product_mentions,
+    conversation_goal: decision.conversation_goal,
+    requested_information: decision.requested_information,
+    missing_information: decision.missing_information,
+    recommended_action: decision.recommended_action,
+    language_style: decision.language_style,
   });
 }
 
@@ -121,14 +126,15 @@ const graph = new StateGraph(RuntimeState)
       customer_name: customerContext.customer_name || null,
       verified_active_product: customerContext.active_product || null,
       last_request: customerContext.request_focus || null,
+      previous_semantic_state: customerContext.semantic_state || null,
     });
-    diagnosticLog('agent_semantic_route',{tenant_id:state.input.tenantId,conversation_id:state.input.conversationId,operation_id:state.input.operationId,request_id:state.input.requestId,intent:routing.decision.intent,speech_act:routing.decision.speech_act,has_casual_reply:Boolean(routing.decision.casual_reply),confidence:routing.decision.confidence,route:routing.decision.route,reason_code:routing.decision.reason_code,answer_type:routing.decision.answer_type,scope:routing.decision.scope,classifier_attempts:routing.attempts.length});
+    diagnosticLog('agent_semantic_route',{tenant_id:state.input.tenantId,conversation_id:state.input.conversationId,operation_id:state.input.operationId,request_id:state.input.requestId,intent:routing.decision.intent,speech_act:routing.decision.speech_act,conversation_goal:routing.decision.conversation_goal,recommended_action:routing.decision.recommended_action,missing_information_count:routing.decision.missing_information.length,has_casual_reply:Boolean(routing.decision.casual_reply),confidence:routing.decision.confidence,route:routing.decision.route,reason_code:routing.decision.reason_code,answer_type:routing.decision.answer_type,scope:routing.decision.scope,classifier_attempts:routing.attempts.length});
     return { routing };
   })
   .addNode('plan_action', async (state: RuntimeState) => {
     if (!state.routing || !state.stage) throw new Error('AGENT_PLAN_CONTEXT_MISSING');
     const plan=buildAgentPlan(state.routing,state.stage);
-    diagnosticLog('agent_action_plan',{tenant_id:state.input.tenantId,conversation_id:state.input.conversationId,operation_id:state.input.operationId,request_id:state.input.requestId,action:plan.action,intent:plan.intent,tool_name:plan.tool_name,reason_code:plan.reason_code,product_mention_count:plan.product_mentions.length});
+    diagnosticLog('agent_action_plan',{tenant_id:state.input.tenantId,conversation_id:state.input.conversationId,operation_id:state.input.operationId,request_id:state.input.requestId,action:plan.action,intent:plan.intent,tool_name:plan.tool_name,reason_code:plan.reason_code,conversation_goal:plan.conversation_goal,recommended_action:plan.recommended_action,missing_information_count:plan.missing_information.length,product_mention_count:plan.product_mentions.length});
     return { plan };
   })
   .addNode('execute_turn', async (state: RuntimeState) => {

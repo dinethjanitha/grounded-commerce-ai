@@ -6,6 +6,7 @@ import { finalizeGeneratedResponse, safeGenerationFallback } from './generation.
 import { routeGenerationRequest } from './model-router.js';
 import { GenerationProviderError, type GenerationProvider, type GenerationResult, type GenerationServiceResponse, type GenerationStatus, type ProviderAttempt } from './generation.types.js';
 import { UsageService } from '../usage/usage.service.js';
+import { diagnosticLog } from '../../utils/diagnostic-log.js';
 
 const skipStates = new Set(['no_evidence', 'conflicting_evidence', 'human_handoff', 'unsafe_product_data']);
 const safeRejectionCodes = new Set(['GENERATION_NOT_ALLOWED', 'DETERMINISTIC_STATE_TAMPERING', 'MODEL_PRODUCT_CARDS_REJECTED',
@@ -111,6 +112,7 @@ export async function executePreparedResponse(
     }, attempts };
   } catch (error) {
     const reason = error instanceof GenerationProviderError ? error.code : 'GENERATION_FAILED';
+    diagnosticLog('generation_provider_failed',{answer_type:prepared.request.answer_type,state:prepared.request.state,route:routing.route,reason,attempts:error instanceof GenerationProviderError?error.attempts:0,evidence_count:prepared.request.evidence_references.length});
     const fallbackReason = ['INVALID_JSON', 'INVALID_STRUCTURED_OUTPUT'].includes(reason) ? 'INVALID_GENERATED_OUTPUT' : 'PROVIDER_UNAVAILABLE';
     return { result: {
       response: safeGenerationFallback(prepared.preview, fallbackReason, prepared.request.answer_type),

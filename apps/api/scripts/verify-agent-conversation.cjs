@@ -118,6 +118,10 @@ assert.doesNotMatch(orchestratorSource, /just all|all details|tell me everything
 assert.doesNotMatch(routerSource, /genericProductMentionWordPattern|explicitProductMention/);
 assert.match(routerSource, /canonical_query/);
 assert.match(orchestratorSource, /customer_name:customerContext\.customer_name/);
+assert.match(orchestratorSource, /previous_semantic_state:customerContext\.semantic_state/);
+assert.match(orchestratorSource, /conversationPlan:\{conversation_goal:routed\.decision\.conversation_goal/);
+assert.match(routerSource, /conversation_goal describes the customer outcome/);
+assert.match(orchestratorSource, /semantic_state:\{intent:routed\.decision\.intent/);
 assert.match(orchestratorSource, /HandoffService\.cancel\(input\.tenantId,input\.conversationId,input\.operationId,null\)/);
 assert.ok((orchestratorSource.match(/else if\(grounded\.state==='no_evidence'\)\{kind='clarification';grounded=null;/g) || []).length >= 2, 'all no-evidence orchestration branches must clear grounded data');
 
@@ -154,6 +158,11 @@ async function verifyConversationRouting(){
   assert.equal((await closureRouter.route('hari hari ok','si-Latn',{})).decision.intent,'social');
   assert.equal((await closureRouter.route('na danata echcharai','si-Latn',{})).decision.intent,'goodbye');
   assert.equal((await closureRouter.route('mata tawath udaw ona nah','si-Latn',{})).decision.intent,'goodbye');
+  const plannedRouter=new IntentRouter({classify:async()=>({decision:providerDecision({intent:'product_search',confidence:.91,speech_act:'question',answer_type:'price',conversation_goal:'get_information',requested_information:['current price'],missing_information:[],recommended_action:'search_knowledge',language_style:'english',product_mentions:['viewstand foldable'],canonical_query:'What is the current price of ViewStand Foldable?'}),attempts:[]})});
+  const planned=(await plannedRouter.route('how much is that?','en',{})).decision;
+  assert.equal(planned.conversation_goal,'get_information');
+  assert.deepEqual(planned.requested_information,['current price']);
+  assert.equal(planned.recommended_action,'search_knowledge');
 }
 
 verifyConversationRouting().then(()=>console.log('Agent conversation regression passed: natural casual routing, semantic follow-ups, safe handoff decisions, active-product resolution, and repetition protection.')).catch(error=>{console.error(error);process.exit(1);});
