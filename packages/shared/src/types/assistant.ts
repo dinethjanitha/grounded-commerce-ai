@@ -9,7 +9,7 @@ export const assistantIntentSchema = z.enum([
 ]);
 export const assistantAnswerTypeSchema = z.enum(['general', 'product_details', 'price', 'availability', 'warranty', 'support', 'comparison', 'language_change', 'handoff']);
 export const assistantRequestScopeSchema = z.enum(['specific', 'summary', 'all']);
-export const assistantSpeechActSchema = z.enum(['greeting', 'introduction', 'question', 'follow_up', 'thanks', 'goodbye', 'complaint', 'request', 'handoff', 'unknown']);
+export const assistantSpeechActSchema = z.enum(['greeting', 'introduction', 'question', 'help_request', 'wellbeing', 'follow_up', 'thanks', 'goodbye', 'decline', 'complaint', 'request', 'handoff', 'unknown']);
 export const assistantConfidenceSchema = z.number().min(0).max(1);
 export const salesStageSchema = z.enum([
   'new', 'discovery', 'qualified', 'recommendation', 'consideration',

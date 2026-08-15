@@ -47,6 +47,7 @@ export const envSchema = z.object({
   VOYAGE_API_KEY: z.string().optional(),
 
   GENERATION_PROVIDER: z.enum(['openrouter', 'deterministic']).default('openrouter'),
+  AGENT_RUNTIME: z.enum(['legacy', 'langgraph']).default('legacy'),
   OPENROUTER_API_KEY: z.string().optional(),
   OPENROUTER_PRIMARY_MODEL: z.string().min(1).default('google/gemini-2.5-flash-lite'),
   OPENROUTER_COMPLEX_MODEL: z.string().min(1).default('google/gemini-2.5-pro'),

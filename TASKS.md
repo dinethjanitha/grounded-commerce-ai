@@ -253,6 +253,13 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] Ensure unexpected turn failures clear the active operation and mark the customer message visibly failed with retry-safe diagnostics and a tenant-scoped `message_failed` event.
 - [x] Verify with `npm.cmd run agent-conversation:verify --workspace=apps/api`, `npm.cmd run multilingual-chat:verify --workspace=apps/api`, and the Module 4 generation regression. Real provider quality, native-speaker review, and broader broken-language evaluation remain deployment risks.
 
+### Agent Runtime Foundation
+
+- [x] Add official LangGraph.js dependencies and a typed, bounded runtime boundary in `apps/api/src/modules/assistant/agent-runtime.ts` behind `AGENT_RUNTIME=legacy|langgraph`; the existing orchestrator remains the reversible execution node during migration.
+- [x] Keep tenant identity, UUID/request validation, retention, tool authorization, RAG grounding, handoff operations, usage metering, and persistence outside model control. Invalid runtime context is rejected with sanitized errors before execution.
+- [x] Separate help requests from wellbeing replies, add safe decline/complaint routing, prevent generic wellbeing output for `hello can you help me?`, and avoid repeated clarification for common frustration messages.
+- [x] Add `agent-runtime:verify` and replay coverage for ordinary help, wellbeing, decline, complaint, multilingual routing, and the LangGraph security boundary. `AGENT_RUNTIME=langgraph` also passed the existing Module 4.7 live conversation acceptance; broader provider failure-injection, load, and tenant-canary coverage remain before default activation.
+
 ---
 
 ## 📌 Module 7: Meta WhatsApp Business Cloud API Integration

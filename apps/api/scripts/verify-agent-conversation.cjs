@@ -76,6 +76,7 @@ assert.equal(introduction.customer_name, 'Dineth');
 const profile = { welcome_enabled: true, welcome_message: 'Hello! How can I help today?', goodbye_enabled: true, goodbye_message: 'Goodbye.' };
 assert.match(socialMessage('greeting', profile, 'english', 'Dineth', 'introduction'), /Hello Dineth, nice to meet you/);
 assert.equal(socialMessage('greeting', profile, 'english', 'dineth', 'greeting'), 'Hello Dineth! How can I help today?');
+assert.equal(socialMessage('social', profile, 'english', null, 'help_request'), 'Of course, I can help. What do you need?');
 
 const warranty = resolveConversationDecision(
   'what about the warranty?',
@@ -122,10 +123,25 @@ async function verifyConversationRouting(){
   const provider={classify:async(message)=>({decision:providerDecision({intent:'human_request',answer_type:message.includes('order')?'support':'general',speech_act:'question',casual_reply:message.includes('help me')||message.includes('how are you')?'Of course. What can I help you with?':null}),attempts:[]})};
   const router=new IntentRouter(provider);
   const help=await router.route('you can help me?','en',{});assert.equal(help.decision.intent,'social');assert.equal(help.decision.casual_reply,'Of course. What can I help you with?');
+  const greetingHelp=await router.route('hello can you help me?','en',{});assert.equal(greetingHelp.decision.intent,'social');assert.equal(greetingHelp.decision.speech_act,'help_request');
+  const wantedHelp=await router.route('i want help','en',{});assert.equal(wantedHelp.decision.intent,'social');assert.equal(wantedHelp.decision.speech_act,'help_request');
   const wellbeing=await router.route('how are you?','en',{});assert.equal(wellbeing.decision.intent,'social');
+  assert.equal(wellbeing.decision.speech_act,'wellbeing');
+  const greetingWellbeing=await router.route('hii how are you?','en',{});assert.equal(greetingWellbeing.decision.intent,'social');
+  assert.equal(greetingWellbeing.decision.speech_act,'wellbeing');
+  const brokenWellbeing=await router.route('hello how r u?','en',{});assert.equal(brokenWellbeing.decision.intent,'social');
+  assert.equal(brokenWellbeing.decision.speech_act,'wellbeing');
+  const declined=await router.route('no need any','en',{});assert.equal(declined.decision.intent,'goodbye');assert.equal(declined.decision.speech_act,'decline');
+  const frustrated=await router.route('fuck this still not working','en',{});assert.equal(frustrated.decision.intent,'complaint');
+  const discovery=await router.route('My budget is 1000 and I prefer something lightweight.','en',{});assert.equal(discovery.decision.intent,'sales_discovery');
+  const recommendation=await router.route('Recommend a laptop for travel.','en',{});assert.equal(recommendation.decision.intent,'product_search');
+  const support=await router.route('How long is standard shipping?','en',{});assert.equal(support.decision.intent,'support');
   const explicit=await router.route('connect me to a human agent','en',{});assert.equal(explicit.decision.intent,'human_request');
   const cancelled=await router.route('i not need human help','en',{});assert.equal(cancelled.decision.intent,'cancel_handoff');assert.equal(AgentPolicy.decide(cancelled.decision,'handoff').kind,'action');
   const rejected=await router.route('please help with my order','en',{});assert.equal(rejected.decision.intent,'support');
+  const correction=await router.route('this not iphone 12','en',{});assert.equal(correction.decision.intent,'product_search');
+  assert.deepEqual(correction.decision.product_mentions,['iphone 12']);
+  assert.equal(correction.decision.reason_code,'CUSTOMER_PRODUCT_CORRECTION');
 }
 
 verifyConversationRouting().then(()=>console.log('Agent conversation regression passed: natural casual routing, semantic follow-ups, safe handoff decisions, active-product resolution, and repetition protection.')).catch(error=>{console.error(error);process.exit(1);});

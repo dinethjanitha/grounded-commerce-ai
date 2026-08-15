@@ -421,6 +421,14 @@ After an OpenRouter response fails semantic grounded-output validation, the gene
 
 Focused verification: `npm.cmd run agent-conversation:verify --workspace=apps/api`, `npm.cmd run multilingual-chat:verify --workspace=apps/api`, and `npm.cmd run module4:generation-live --workspace=apps/api` (the last command's real OpenRouter section requires network access and configured credentials). Native-speaker review, production multilingual evaluation, and broad broken-language corpora remain required before an SLA claim.
 
+### Agent Runtime Foundation
+
+The first agentic-runtime slice adds LangGraph.js inside the existing Node API without replacing the current contracts or moving the RAG service. `AGENT_RUNTIME=legacy` remains the default; `AGENT_RUNTIME=langgraph` enters a bounded graph that validates context, performs semantic understanding, and passes the typed routing decision into the existing orchestrator. Policy, tool, memory, and response nodes remain protected migration boundaries.
+
+The graph validates tenant/conversation/operation UUIDs, request bounds, and retention before execution and returns only sanitized boundary errors. It cannot access PostgreSQL, Redis, Qdrant, secrets, or external connectors directly; existing services remain the only authorized tool boundaries. No applied migration was changed and no customer content is logged by the runtime.
+
+The conversational fallback now distinguishes ordinary help requests from wellbeing questions, recognizes polite declines, routes common frustration to complaint empathy rather than repeating clarification, and preserves useful discovery/support routing when the classifier provider is unavailable. `npm.cmd run agent-runtime:verify --workspace=apps/api` verifies the graph boundary; `npm.cmd run agent-conversation:verify --workspace=apps/api` verifies replay cases; and `AGENT_RUNTIME=langgraph npm.cmd run module4:conversation-live` passed the configured live acceptance on 2026-08-14. The LangGraph flag remains opt-in until provider failure-injection, load, multilingual, and tenant-canary acceptance pass.
+
 ### 4.7.3 Explicit deferrals
 
 The Module 4.7 slice originally deferred live employee operations. Modules 5.1-5.5 now implement presence, queues, handoff policy, routing, assignment, takeover, and return-to-AI. The inbox, human reply delivery, realtime coordination, supervisor controls, analytics, anonymous widget sessions, WhatsApp delivery, arbitrary connectors, payments, and multi-agent execution remain in Modules 5.6-7 or later privacy/product work.

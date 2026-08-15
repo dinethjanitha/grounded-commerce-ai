@@ -937,7 +937,15 @@ Grounded OpenRouter output still passes the existing strict schema, citation, UR
 
 Focused checks: `npm.cmd run agent-conversation:verify --workspace=apps/api`, `npm.cmd run multilingual-chat:verify --workspace=apps/api`, API/shared/dashboard/widget typechecks, and the local deterministic portion of `verify-module4-generation.cjs`. The real OpenRouter acceptance remains dependent on network access and configured credentials; native-speaker evaluation and broader broken-language corpora remain open quality risks.
 
-## 41. Exact Module 6.4 Prompt
+## 41. Agent Runtime Foundation (2026-08-14)
+
+LangGraph.js is now installed in the API workspace as the future policy-governed agent runtime. `AGENT_RUNTIME=legacy` is the default. `AGENT_RUNTIME=langgraph` runs a bounded graph with input validation and semantic understanding, then passes the typed routing decision into the existing orchestrator; this deliberately preserves all current RAG, tenant isolation, handoff, usage, retention, and response contracts while policy, tool, memory, and response nodes are expanded node by node.
+
+The runtime rejects malformed tenant/conversation/operation context before execution, never receives direct database or connector access, and emits no customer content. Existing service boundaries remain authoritative. A future graph node may propose a tool call, but the existing policy and typed tool registry must authorize and execute it.
+
+The conversation fallback now separates `help_request` from `wellbeing`, handles polite assistance declines, recognizes common frustration as complaint/support instead of repeating a generic clarification, and preserves discovery/support routing during classifier outages. Focused checks are `npm.cmd run agent-runtime:verify --workspace=apps/api` and `npm.cmd run agent-conversation:verify --workspace=apps/api`. `AGENT_RUNTIME=langgraph` passed the existing Module 4.7 live conversation acceptance with configured OpenRouter on 2026-08-14; the opt-in runtime remains out of default production traffic until provider failure-injection, load, multilingual, and tenant-canary gates pass.
+
+## 42. Exact Module 6.4 Prompt
 
 ```text
 You are continuing development of D:\01 TrpleWLabs\chatbot.

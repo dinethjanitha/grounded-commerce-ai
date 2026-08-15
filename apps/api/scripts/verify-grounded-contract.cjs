@@ -26,6 +26,9 @@ const directProduct = shared.buildGroundedContract({ query: 'Give me product det
   { ...evidence[0], chunk_id: 'product:aerolite', title: 'AeroBuds Lite', product: { name: 'AeroBuds Lite', sku: 'NS-AUDIO-110', price: '59.99', currency: 'USD' } },
 ] });
 assert.deepEqual(directProduct.preview.product_cards.map((card) => card.name), ['AeroBuds Pro']);
+const explicitProductMismatch = shared.buildGroundedContract({ query: 'this is not iPhone 12', productMentions: ['iPhone 12'], locale: 'en', channel: 'web', evidence: [evidence[0]] });
+assert.equal(explicitProductMismatch.preview.state, 'no_evidence');
+assert.equal(explicitProductMismatch.preview.product_cards.length, 0);
 const invalidCurrency = shared.buildGroundedContract({ query: 'keyboard', locale: 'en', channel: 'web', evidence: [{ ...evidence[0], product: { ...evidence[0].product, currency: 'dollars' } }] });
 assert.equal(invalidCurrency.preview.product_cards[0].currency, null);
 assert.ok(invalidCurrency.preview.product_cards[0].warnings.includes('CURRENCY_INVALID'));
