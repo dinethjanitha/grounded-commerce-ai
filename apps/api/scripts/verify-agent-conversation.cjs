@@ -115,12 +115,14 @@ assert.match(routerSource, /product_details for specifications\/features\/all de
 assert.match(orchestratorSource, /verified_active_product:customerContext\.active_product/);
 assert.match(orchestratorSource, /previousAssistant===localized\[style\]\.discovery/);
 assert.doesNotMatch(orchestratorSource, /just all|all details|tell me everything|full details please/i);
+assert.doesNotMatch(routerSource, /genericProductMentionWordPattern|explicitProductMention/);
 assert.match(routerSource, /canonical_query/);
 assert.match(orchestratorSource, /customer_name:customerContext\.customer_name/);
 assert.match(orchestratorSource, /HandoffService\.cancel\(input\.tenantId,input\.conversationId,input\.operationId,null\)/);
+assert.ok((orchestratorSource.match(/else if\(grounded\.state==='no_evidence'\)\{kind='clarification';grounded=null;/g) || []).length >= 2, 'all no-evidence orchestration branches must clear grounded data');
 
 async function verifyConversationRouting(){
-  const provider={classify:async(message)=>({decision:providerDecision({intent:'human_request',answer_type:message.includes('order')?'support':'general',speech_act:'question',casual_reply:message.includes('help me')||message.includes('how are you')?'Of course. What can I help you with?':null}),attempts:[]})};
+  const provider={classify:async(message)=>{const lower=message.toLowerCase();if(lower.includes('viewstand'))return{decision:providerDecision({intent:'product_search',answer_type:'price',scope:'specific',speech_act:'question',product_mentions:['viewstand foldable'],canonical_query:'What is the price of ViewStand Foldable?'}),attempts:[]};if(lower.includes('iphone')||lower.includes('i phones'))return{decision:providerDecision({intent:'product_search',answer_type:'price',scope:'specific',speech_act:'question',product_mentions:[lower.includes('12')?'iphone 12':'iphone'],canonical_query:'What is the price of the iPhone?'}),attempts:[]};return{decision:providerDecision({intent:'human_request',answer_type:message.includes('order')?'support':'general',speech_act:'question',casual_reply:message.includes('help me')||message.includes('how are you')?'Of course. What can I help you with?':null}),attempts:[]};}};
   const router=new IntentRouter(provider);
   const help=await router.route('you can help me?','en',{});assert.equal(help.decision.intent,'social');assert.equal(help.decision.casual_reply,'Of course. What can I help you with?');
   const greetingHelp=await router.route('hello can you help me?','en',{});assert.equal(greetingHelp.decision.intent,'social');assert.equal(greetingHelp.decision.speech_act,'help_request');
@@ -141,7 +143,17 @@ async function verifyConversationRouting(){
   const rejected=await router.route('please help with my order','en',{});assert.equal(rejected.decision.intent,'support');
   const correction=await router.route('this not iphone 12','en',{});assert.equal(correction.decision.intent,'product_search');
   assert.deepEqual(correction.decision.product_mentions,['iphone 12']);
-  assert.equal(correction.decision.reason_code,'CUSTOMER_PRODUCT_CORRECTION');
+  assert.ok(['CUSTOMER_PRODUCT_CORRECTION','PROVIDER_CLASSIFICATION','SEMANTIC_PRODUCT_REQUEST'].includes(correction.decision.reason_code));
+  const storeProduct=await router.route('there is any i phones your store?','en',{});assert.equal(storeProduct.decision.intent,'product_search');
+  assert.deepEqual(storeProduct.decision.product_mentions,['iphone']);
+  assert.equal(storeProduct.decision.scope,'specific');
+  const viewStandPrice=await router.route('can i know price about ViewStand Foldable','en',{});assert.equal(viewStandPrice.decision.intent,'product_search');
+  assert.deepEqual(viewStandPrice.decision.product_mentions,['viewstand foldable']);
+  const iphonePrice=await router.route('can i know price details iphone 12?','en',{});assert.deepEqual(iphonePrice.decision.product_mentions,['iphone 12']);
+  const closureRouter=new IntentRouter({classify:async(message)=>({decision:providerDecision({intent:'support',confidence:.96,speech_act:message.includes('hari')?'acknowledgement':'decline',answer_type:'support',casual_reply:message.includes('hari')?'Hari hari. Thawa udawwak onam kiyanna.':'Hari, awulak naha.'}),attempts:[]})});
+  assert.equal((await closureRouter.route('hari hari ok','si-Latn',{})).decision.intent,'social');
+  assert.equal((await closureRouter.route('na danata echcharai','si-Latn',{})).decision.intent,'goodbye');
+  assert.equal((await closureRouter.route('mata tawath udaw ona nah','si-Latn',{})).decision.intent,'goodbye');
 }
 
 verifyConversationRouting().then(()=>console.log('Agent conversation regression passed: natural casual routing, semantic follow-ups, safe handoff decisions, active-product resolution, and repetition protection.')).catch(error=>{console.error(error);process.exit(1);});

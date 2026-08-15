@@ -21,11 +21,11 @@ function availabilityState(value: string) {
   return null;
 }
 
-export function safeGenerationFallback(preview: GroundedResponse, reason: 'PROVIDER_UNAVAILABLE' | 'INVALID_GENERATED_OUTPUT' = 'INVALID_GENERATED_OUTPUT'): GroundedResponse {
+export function safeGenerationFallback(preview: GroundedResponse, reason: 'PROVIDER_UNAVAILABLE' | 'INVALID_GENERATED_OUTPUT' = 'INVALID_GENERATED_OUTPUT', answerType: GroundedGenerationRequest['answer_type'] = 'product_details'): GroundedResponse {
   if (['no_evidence', 'conflicting_evidence', 'human_handoff'].includes(preview.state)) return preview;
   const message = reason === 'PROVIDER_UNAVAILABLE'
     ? PROVIDER_UNAVAILABLE_MESSAGE
-    : preview.product_cards.length
+    : answerType === 'product_details' && preview.product_cards.length
       ? 'Here are the verified product details I found. Tell me which product you would like to explore.'
       : INVALID_GENERATED_OUTPUT_MESSAGE;
   return groundedResponseSchema.parse({

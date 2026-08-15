@@ -1,5 +1,6 @@
 import { localeLanguage } from '@ai-saas/shared';
 import { env } from '../../config/env.js';
+import { diagnosticError, diagnosticLog } from '../../utils/diagnostic-log.js';
 
 export type RetrievalSearchInput = {
   query: string;
@@ -26,10 +27,13 @@ export class RetrievalService {
         body: JSON.stringify(input),
       });
       const body = await response.json().catch(() => null) as { error?: string; code?: string } | Record<string, unknown> | null;
+      const results = body && typeof body === 'object' && Array.isArray((body as Record<string, unknown>).results) ? (body as Record<string, unknown>).results as Array<Record<string, unknown>> : [];
+      diagnosticLog('retrieval_response',{tenant_id:tenantId,request_id:requestId,status_code:response.status,result_count:results.length,malformed_hierarchy_count:results.filter((item)=>!Array.isArray(item.hierarchy)).length,malformed_source_location_count:results.filter((item)=>!item.source_location||typeof item.source_location!=='object'||Array.isArray(item.source_location)).length});
       if (!response.ok) throw new RetrievalServiceError(response.status === 429 ? 429 : 503,
         response.status === 429 ? 'Retrieval rate limit exceeded.' : 'Retrieval service is unavailable.');
       return body;
     } catch (error) {
+      diagnosticLog('retrieval_failed',{tenant_id:tenantId,request_id:requestId,...diagnosticError(error)} as any);
       if (error instanceof RetrievalServiceError) throw error;
       throw new RetrievalServiceError(503, 'Retrieval service is unavailable.');
     } finally { clearTimeout(timer); }

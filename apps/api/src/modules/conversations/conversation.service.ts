@@ -16,6 +16,7 @@ import { decryptConversationValue, encryptConversationValue } from './conversati
 import { AgentOrchestrator } from '../assistant/agent-orchestrator.js';
 import { ConversionEventService } from '../assistant/conversion-event.service.js';
 import type { IntentClassificationProvider } from '../assistant/intent-router.js';
+import { diagnosticError, diagnosticLog } from '../../utils/diagnostic-log.js';
 
 export class ConversationError extends Error {
   constructor(public readonly code: string, public readonly statusCode: number) { super(code); }
@@ -209,6 +210,7 @@ export class ConversationService {
 
   static async send(tenantId: string, conversationId: string, actor: Actor, input: { operation_id: string; content: string }, options?: ConversationSendOptions) {
     const accepted = await this.accept(tenantId, conversationId, actor, input.operation_id, input.content);
+    diagnosticLog('conversation_turn_accepted',{tenant_id:tenantId,conversation_id:conversationId,operation_id:input.operation_id,request_id:actor.requestId,duplicate:accepted.duplicate,status:accepted.status});
     if (accepted.duplicate || accepted.status === 'completed') return { duplicate: accepted.duplicate, conversation: await this.get(tenantId, conversationId), ...(await this.messages(tenantId,conversationId,{limit:10})) };
     await ConversationCache.invalidate(tenantId, conversationId);
     await ConversationCache.assistLock(tenantId, conversationId, input.operation_id);
@@ -223,12 +225,14 @@ export class ConversationService {
       const conversation=await this.get(tenantId,conversationId);
       const orchestrated=await AgentOrchestrator.run({tenantId,conversationId,operationId:input.operation_id,message:input.content,locale:conversation.locale,channel:conversation.channel,role:actor.role,
         requestId:actor.requestId,brandName:tenant.name,conversationContext:modelContext,retention:accepted.retentionExpiresAt},{generationProvider:options?.provider,prepare:options?.prepare,classifier:options?.classifier});
+      diagnosticLog('conversation_orchestration_completed',{tenant_id:tenantId,conversation_id:conversationId,operation_id:input.operation_id,request_id:actor.requestId,turn_kind:orchestrated.turn.kind,intent:orchestrated.turn.intent,confidence:orchestrated.turn.confidence,generation_status:orchestrated.generation.status,generation_provider:orchestrated.generation.provider,generation_reason:orchestrated.generation.reason||null,attempts:orchestrated.attempts.length,evidence_references:orchestrated.references.length});
       await this.finalize(tenantId,conversationId,actor,input.operation_id,accepted.customerMessageId,accepted.retentionExpiresAt,orchestrated,reservation.ledgerId,cacheStatus);
       await UsageService.complete(tenantId,reservation,orchestrated.generation,orchestrated.attempts);
       await ConversationContextService.rollup(tenantId,conversationId,accepted.retentionExpiresAt);
       await ConversationCache.invalidate(tenantId,conversationId);
       return { duplicate:false,conversation:await this.get(tenantId,conversationId),...(await this.messages(tenantId,conversationId,{limit:10})) };
     } catch (error) {
+      diagnosticLog('conversation_turn_failed',{tenant_id:tenantId,conversation_id:conversationId,operation_id:input.operation_id,request_id:actor.requestId,...diagnosticError(error) } as any);
       if (reservation) await UsageService.fail(tenantId,reservation,'CONVERSATION_TURN_FAILED').catch(()=>undefined);
       await withTenantContext(tenantId,async(sql:any)=>{
         const [row]=await sql`SELECT active_operation_id,generation_status,retention_expires_at FROM conversations WHERE id=${conversationId} FOR UPDATE`;

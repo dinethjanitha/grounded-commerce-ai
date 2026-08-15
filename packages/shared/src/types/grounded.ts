@@ -49,9 +49,24 @@ export const SAFE_FALLBACK_MESSAGE = "I don't have enough verified information t
 export const PROVIDER_UNAVAILABLE_MESSAGE = 'I found verified information, but the answer service is temporarily unavailable. The verified details are shown below.';
 export const INVALID_GENERATED_OUTPUT_MESSAGE = 'I found verified information, but could not safely generate a complete answer. The verified details are shown below.';
 
-export function fallbackForGroundedState(state: z.infer<typeof groundedStateSchema>): FallbackResponse | null {
+function safeProductMention(value: string) {
+  return value.replace(/[<>\"'`\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+
+export function noEvidenceMessage(locale: string, productMentions: string[] = []) {
+  const mention = safeProductMention(productMentions.find((value) => value.trim()) || '');
+  if (!mention) return SAFE_FALLBACK_MESSAGE;
+  const normalizedLocale = locale.toLocaleLowerCase();
+  if (normalizedLocale.startsWith('si-latn')) return `Mata danata catalog eke \"${mention}\" kiyala published product match ekak hambune naha. Product name eka nathnam code eka check karala aye try karanna.`;
+  if (normalizedLocale.startsWith('si')) return `දැනට catalog එකේ \"${mention}\" ලෙස ප්‍රකාශිත නිෂ්පාදන ගැළපීමක් හමු නොවීය. නම හෝ code එක පරීක්ෂා කර නැවත උත්සාහ කරන්න.`;
+  if (normalizedLocale.startsWith('ta-latn')) return `Current catalog-la \"${mention}\"-ku published product match kidaikkala. Product name illa code-a check panni marubadiyum try pannunga.`;
+  if (normalizedLocale.startsWith('ta')) return `தற்போதைய பட்டியலில் \"${mention}\" என்ற வெளியிடப்பட்ட தயாரிப்பு பொருத்தம் கிடைக்கவில்லை. பெயர் அல்லது code-ஐ சரிபார்த்து மீண்டும் முயற்சிக்கவும்.`;
+  return `I couldn't find a published product matching \"${mention}\" in the current catalog. Could you check the product name or code?`;
+}
+
+export function fallbackForGroundedState(state: z.infer<typeof groundedStateSchema>, message?: string): FallbackResponse | null {
   if (state === 'human_handoff') return { code: 'HUMAN_HANDOFF', message: 'Let me connect you with our team.', handoff: true };
-  if (state === 'no_evidence') return { code: 'NO_EVIDENCE', message: SAFE_FALLBACK_MESSAGE, handoff: true };
+  if (state === 'no_evidence') return { code: 'NO_EVIDENCE', message: message || SAFE_FALLBACK_MESSAGE, handoff: true };
   if (state === 'conflicting_evidence') return { code: 'CONFLICTING_EVIDENCE', message: SAFE_FALLBACK_MESSAGE, handoff: true };
   if (state === 'partially_supported') return { code: 'PRODUCT_DETAILS_INCOMPLETE', message: 'Some verified product details are unavailable.', handoff: false };
   return null;
@@ -87,6 +102,20 @@ export function validateGroundedResponse(output: unknown, suppliedReferences: Gr
   return response;
 }
 
+function normalizedHierarchy(value: unknown): string[] {
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean).slice(0, 20);
+  if (typeof value === 'string') {
+    try { return normalizedHierarchy(JSON.parse(value)); } catch { return value.trim() ? [value.trim().slice(0, 200)] : []; }
+  }
+  if (value && typeof value === 'object' && Array.isArray((value as Record<string, unknown>).path)) return normalizedHierarchy((value as Record<string, unknown>).path);
+  return [];
+}
+
+function normalizedSourceLocation(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).slice(0, 30));
+}
+
 export function buildGroundedContract(input: { query: string; answerType?: 'general'|'product_details'|'price'|'availability'|'warranty'|'support'|'comparison'|'language_change'|'handoff'; requestScope?: 'specific'|'summary'|'all'; responseStyle?: z.infer<typeof groundedResponseStyleSchema>; locale: string; channel: 'playground' | 'web' | 'whatsapp'; tenantId?: string; brandName?: string; evidence: unknown[]; productMentions?: string[]; conversationContext?: z.infer<typeof conversationContextSchema> }): { request: GroundedGenerationRequest; preview: GroundedResponse } {
   const safeEvidence = input.evidence.map((raw, index) => {
     const e = raw as Record<string, any>;
@@ -94,7 +123,7 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
     if (e.lifecycle_status && e.lifecycle_status !== 'published') throw new Error('Inactive evidence rejected.');
     if (e.status && e.status !== 'published') throw new Error('Inactive evidence rejected.');
     const sourceType = e.chunk_type === 'product' ? 'product' : e.chunk_type === 'faq' ? 'faq' : e.chunk_type === 'policy' ? 'policy' : 'article';
-    const ref = groundedEvidenceReferenceSchema.parse({ reference_id: `e${index + 1}`, knowledge_item_id: e.knowledge_item_id, revision_id: e.revision_id, chunk_id: e.chunk_id, source_title: e.title || 'Knowledge source', source_type: sourceType, page: e.page ?? null, heading: e.heading ?? null, hierarchy: e.hierarchy ?? [], source_location: e.source_location ?? {} });
+    const ref = groundedEvidenceReferenceSchema.parse({ reference_id: `e${index + 1}`, knowledge_item_id: e.knowledge_item_id, revision_id: e.revision_id, chunk_id: e.chunk_id, source_title: e.title || 'Knowledge source', source_type: sourceType, page: e.page ?? null, heading: e.heading ?? null, hierarchy: normalizedHierarchy(e.hierarchy), source_location: normalizedSourceLocation(e.source_location) });
     return { raw: e, ref, sourceType };
   });
   const productCards: ProductCard[] = [];
@@ -153,7 +182,7 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
   const invalidProduct = deduplicatedProductCards.some((card) => card.warnings.length > 0);
   const humanRequested = /\b(human|person|agent|representative|team member)\b/i.test(input.query);
   const state = humanRequested ? 'human_handoff' : selectedEvidence.length === 0 || explicitProductMismatch ? 'no_evidence' : conflict ? 'conflicting_evidence' : invalidProduct ? 'partially_supported' : 'supported';
-  const fallback = fallbackForGroundedState(state);
+  const fallback = fallbackForGroundedState(state, state === 'no_evidence' ? noEvidenceMessage(input.locale, input.productMentions) : undefined);
   const citations = responseEvidence.map((x) => ({ reference_id: x.ref.reference_id, label: `${x.ref.source_title}${x.ref.page ? `, page ${x.ref.page}` : ''}`, source_title: x.ref.source_title, page: x.ref.page }));
   const preview = groundedResponseSchema.parse({ template_version: '4.3.0', state, answer: fallback ? fallback.message : '', product_cards: conflict || state === 'human_handoff' || state === 'no_evidence' ? [] : deduplicatedProductCards, citations, fallback, handoff: Boolean(fallback?.handoff) });
   const brandName = String(input.brandName || '').replace(/[<>\u0000-\u001f]/g, '').slice(0, 255);

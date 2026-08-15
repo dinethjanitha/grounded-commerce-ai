@@ -84,7 +84,7 @@ export async function executePreparedResponse(
           // Preserve the verified fallback if repair itself is unavailable or invalid.
         }
       }
-      response = safeGenerationFallback(prepared.preview, 'INVALID_GENERATED_OUTPUT');
+      response = safeGenerationFallback(prepared.preview, 'INVALID_GENERATED_OUTPUT', prepared.request.answer_type);
       status = 'invalid_output';
       reason = initialReason;
     }
@@ -113,7 +113,7 @@ export async function executePreparedResponse(
     const reason = error instanceof GenerationProviderError ? error.code : 'GENERATION_FAILED';
     const fallbackReason = ['INVALID_JSON', 'INVALID_STRUCTURED_OUTPUT'].includes(reason) ? 'INVALID_GENERATED_OUTPUT' : 'PROVIDER_UNAVAILABLE';
     return { result: {
-      response: safeGenerationFallback(prepared.preview, fallbackReason),
+      response: safeGenerationFallback(prepared.preview, fallbackReason, prepared.request.answer_type),
       generation: {
         status: 'provider_error', provider: env.GENERATION_PROVIDER, model: null, route: routing.route,
         routing_reason: routing.reason, provider_request_id: null, prompt_tokens: 0, completion_tokens: 0, total_tokens: 0,
