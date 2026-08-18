@@ -1,4 +1,4 @@
-import { assistantAnswerTypeSchema, assistantRequestScopeSchema, salesStageSchema, withTenantContext, type AssistantAnswerType, type AssistantRequestScope, type SalesStage } from '@ai-saas/shared';
+import { assistantAnswerTypeSchema, assistantConversationGoalSchema, assistantIntentSchema, assistantLanguageStyleSchema, assistantNextActionSchema, assistantRequestScopeSchema, assistantSpeechActSchema, conversationLocaleSchema, salesStageSchema, withTenantContext, type AssistantAnswerType, type AssistantConversationGoal, type AssistantIntentDecision, type AssistantLanguageStyle, type AssistantRequestScope, type AssistantSpeechAct, type SalesStage } from '@ai-saas/shared';
 import { decryptConversationValue, encryptConversationValue } from '../conversations/conversation.crypto.js';
 
 export type VerifiedActiveProduct = {
@@ -15,12 +15,27 @@ export type ConversationRequestFocus = {
   last_clarification: string | null;
 };
 
+export type ConversationSemanticState = {
+  intent: AssistantIntentDecision['intent'];
+  speech_act: AssistantSpeechAct;
+  answer_type: AssistantAnswerType;
+  scope: AssistantRequestScope;
+  canonical_query: string | null;
+  locale: string;
+  conversation_goal: AssistantConversationGoal;
+  requested_information: string[];
+  missing_information: string[];
+  recommended_action: AssistantIntentDecision['recommended_action'];
+  language_style: AssistantLanguageStyle;
+};
+
 export type AgentCustomerContext = {
   authority: 'customer_context_only';
   customer_name?: string;
   preferences?: string[];
   active_product?: VerifiedActiveProduct;
   request_focus?: ConversationRequestFocus;
+  semantic_state?: ConversationSemanticState;
 };
 
 function safeContext(value: unknown):AgentCustomerContext {
@@ -38,7 +53,22 @@ function safeContext(value: unknown):AgentCustomerContext {
   const requestFocus=focus&&typeof focus.answer_type==='string'&&typeof focus.scope==='string'
     ? {answer_type:assistantAnswerTypeSchema.parse(focus.answer_type),scope:assistantRequestScopeSchema.parse(focus.scope),product:focus.product&&typeof focus.product==='object'?safeContext({active_product:focus.product}).active_product||null:null,clarification_count:typeof focus.clarification_count==='number'?Math.max(0,Math.min(5,Math.floor(focus.clarification_count))):0,last_clarification:typeof focus.last_clarification==='string'?focus.last_clarification.slice(0,500):null}
     : undefined;
-  return {authority:'customer_context_only',...(customerName?{customer_name:customerName}:{}),...(preferences?.length?{preferences}:{}),...(activeProduct?{active_product:activeProduct}:{}),...(requestFocus?{request_focus:requestFocus}:{})};
+  const semantic=raw.semantic_state&&typeof raw.semantic_state==='object'?raw.semantic_state as Record<string,unknown>:null;
+  let semanticState:ConversationSemanticState|undefined;
+  if(semantic){
+    const intent=assistantIntentSchema.safeParse(semantic.intent);
+    const speechAct=assistantSpeechActSchema.safeParse(semantic.speech_act);
+    const answerType=assistantAnswerTypeSchema.safeParse(semantic.answer_type);
+    const scope=assistantRequestScopeSchema.safeParse(semantic.scope);
+    const locale=conversationLocaleSchema.safeParse(semantic.locale);
+    const goal=assistantConversationGoalSchema.safeParse(semantic.conversation_goal);
+    const languageStyle=assistantLanguageStyleSchema.safeParse(semantic.language_style);
+    const recommendedAction=assistantNextActionSchema.safeParse(semantic.recommended_action);
+    if(intent.success&&speechAct.success&&answerType.success&&scope.success&&locale.success&&goal.success&&languageStyle.success&&recommendedAction.success){
+      semanticState={intent:intent.data,speech_act:speechAct.data,answer_type:answerType.data,scope:scope.data,canonical_query:typeof semantic.canonical_query==='string'?semantic.canonical_query.slice(0,2_000):null,locale:locale.data,conversation_goal:goal.data,requested_information:Array.isArray(semantic.requested_information)?semantic.requested_information.filter((value):value is string=>typeof value==='string').map((value)=>value.slice(0,120)).slice(0,8):[],missing_information:Array.isArray(semantic.missing_information)?semantic.missing_information.filter((value):value is string=>typeof value==='string').map((value)=>value.slice(0,120)).slice(0,8):[],recommended_action:recommendedAction.data,language_style:languageStyle.data};
+    }
+  }
+  return {authority:'customer_context_only',...(customerName?{customer_name:customerName}:{}),...(preferences?.length?{preferences}:{}),...(activeProduct?{active_product:activeProduct}:{}),...(requestFocus?{request_focus:requestFocus}:{}),...(semanticState?{semantic_state:semanticState}:{})};
 }
 
 function decodeContext(ciphertext:unknown,version:unknown):AgentCustomerContext {
@@ -62,7 +92,7 @@ export class SalesStateService {
       const current=decodeContext(row?.customer_context_ciphertext,row?.encryption_version);
       const incoming=safeContext({authority:'customer_context_only',...(input.customerContext||{})});
       const preferences=[...(current.preferences||[]),...(incoming.preferences||[])].filter((value,index,all)=>all.indexOf(value)===index).slice(-10);
-      const merged:AgentCustomerContext={authority:'customer_context_only',...(incoming.customer_name||current.customer_name?{customer_name:incoming.customer_name||current.customer_name}:{}),...(preferences.length?{preferences}:{}),...(incoming.active_product||current.active_product?{active_product:incoming.active_product||current.active_product}:{}),...(incoming.request_focus||current.request_focus?{request_focus:incoming.request_focus||current.request_focus}:{})};
+      const merged:AgentCustomerContext={authority:'customer_context_only',...(incoming.customer_name||current.customer_name?{customer_name:incoming.customer_name||current.customer_name}:{}),...(preferences.length?{preferences}:{}),...(incoming.active_product||current.active_product?{active_product:incoming.active_product||current.active_product}:{}),...(incoming.request_focus||current.request_focus?{request_focus:incoming.request_focus||current.request_focus}:{}),...(incoming.semantic_state||current.semantic_state?{semantic_state:incoming.semantic_state||current.semantic_state}:{})};
       const encrypted=encryptConversationValue(JSON.stringify(merged));
       await sql`INSERT INTO conversation_agent_states (tenant_id,conversation_id,sales_stage,last_intent,last_confidence,next_action,customer_context_ciphertext,encryption_version,retention_expires_at)
         VALUES (${tenantId},${conversationId},${input.stage},${input.intent},${input.confidence},${input.nextAction},${encrypted},1,${retention})

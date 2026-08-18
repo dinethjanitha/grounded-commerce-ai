@@ -30,8 +30,18 @@ function cors(req: Request, res: Response) {
   return origin;
 }
 function fail(res: Response, error: unknown) { const status = (error as { name?: string }).name === 'ZodError' ? 400 : 404; res.status(status).json(unavailable); }
-function conversationFail(res: Response, error: unknown) {
+function conversationFail(req: WidgetSessionRequest, res: Response, error: unknown) {
   const value = error as { name?: string; message?: string; statusCode?: number; code?: string };
+  const reasonCode = String(value.code || value.message || value.name || 'UNKNOWN')
+    .toUpperCase().replace(/[^A-Z0-9:_-]+/g, '_').slice(0, 80);
+  console.error(JSON.stringify({
+    component: 'public_widget_conversation',
+    event: 'message_processing_failed',
+    request_id: req.header('X-Request-ID') || 'unknown',
+    tenant_id: req.widgetSession?.tenantId || 'unknown',
+    conversation_id: req.params.conversationId || 'unknown',
+    reason_code: reasonCode || 'UNKNOWN',
+  }));
   if (value.name === 'ZodError') { res.status(400).json({ error: 'Validation Error' }); return; }
   const status = typeof value.statusCode === 'number' && [402, 409, 429, 503].includes(value.statusCode) ? value.statusCode : 503;
   const message = status === 409 ? String(value.message || 'Conversation is busy. Retry safely.') : status === 429 ? 'Message limit reached. Try again later.' : 'Assistant is temporarily unavailable. Retry safely.';
@@ -89,7 +99,7 @@ publicWidgetConversationRouter.post('/:conversationId/messages', async (req: Wid
   const body=widgetSendSchema.parse(req.body); const result=await ConversationService.send(session.tenantId,id,{userId:'',role:'customer',requestId:String(req.header('X-Request-ID')||'')},body,{prepare:RetrievalService.prepare});
   const conversation=await ConversationService.get(session.tenantId,id);const history=await ConversationService.customerMessages(session.tenantId,id,{limit:10});const customerStatus=await WidgetService.customerStatus(session,id);
   res.status(result.duplicate?200:201).json({contract_version:'widget-message-v1',duplicate:result.duplicate,conversation:publicConversation(conversation),...history,customer_status:customerStatus});
- } catch(e){ conversationFail(res,e); } });
+ } catch(e){ conversationFail(req,res,e); } });
 publicWidgetConversationRouter.post('/:conversationId/realtime-ticket', async (req: WidgetSessionRequest,res) => { try {
   const session=sessionOf(req); const id=z.string().uuid().parse(req.params.conversationId); await WidgetService.authorizeConversation(session,id); res.status(201).json(await WidgetService.createRealtimeTicket({tenantId:session.tenantId,installationId:session.installationId,sessionId:session.sessionId,origin:session.origin},id));
 } catch(e){ fail(res,e); } });

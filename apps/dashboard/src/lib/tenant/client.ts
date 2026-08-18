@@ -1,5 +1,6 @@
 import { dashboardApi } from '@/lib/api/axios-client';
 import type { ApiKeyFormValues, CompanySettingsFormValues, InvitationAcceptanceValues, InvitationFormValues, KnowledgeCreateValues, KnowledgeUpdateValues } from './schemas';
+import type { HandoffPolicy } from '@ai-saas/shared';
 
 export type TenantRole = 'owner' | 'admin' | 'agent' | 'viewer';
 export type ApiKeyPermission = 'chat:read' | 'chat:write' | 'config:read';
@@ -90,6 +91,8 @@ export interface QueueEligibility { id:string;agent_profile_id:string;is_active:
 export interface ConversationQueueDetail extends ConversationQueue { agents: QueueEligibility[] }
 export interface ConversationTag { id:string;name:string;normalized_name:string;color:string|null;created_at:string }
 export async function getConversationQueues(){return (await dashboardApi.get<{queues:ConversationQueue[]}>('/tenant/conversation-queues')).data.queues;}
+export async function getHandoffPolicy(){return (await dashboardApi.get<{policy:HandoffPolicy}>('/tenant/handoff-policy')).data.policy;}
+export async function updateHandoffPolicy(policy:HandoffPolicy){return (await dashboardApi.patch<{policy:HandoffPolicy}>('/tenant/handoff-policy',policy)).data.policy;}
 export async function getConversationQueue(queueId:string){return (await dashboardApi.get<{queue:ConversationQueueDetail}>(`/tenant/conversation-queues/${encodeURIComponent(queueId)}`)).data.queue;}
 export async function createConversationQueue(values:Record<string,unknown>){return (await dashboardApi.post<{queue:ConversationQueue}>('/tenant/conversation-queues',values)).data.queue;}
 export async function updateConversationQueue(queueId:string,values:Record<string,unknown>){return (await dashboardApi.patch<{queue:ConversationQueue}>(`/tenant/conversation-queues/${encodeURIComponent(queueId)}`,values)).data.queue;}

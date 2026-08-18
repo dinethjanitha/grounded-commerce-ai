@@ -6,6 +6,8 @@ import { finalizeGeneratedResponse, safeGenerationFallback } from './generation.
 import { routeGenerationRequest } from './model-router.js';
 import { GenerationProviderError, type GenerationProvider, type GenerationResult, type GenerationServiceResponse, type GenerationStatus, type ProviderAttempt } from './generation.types.js';
 import { UsageService } from '../usage/usage.service.js';
+import { diagnosticLog } from '../../utils/diagnostic-log.js';
+import { evaluateResponseQuality, qualityRepairInstruction } from './response-quality.js';
 
 const skipStates = new Set(['no_evidence', 'conflicting_evidence', 'human_handoff', 'unsafe_product_data']);
 const safeRejectionCodes = new Set(['GENERATION_NOT_ALLOWED', 'DETERMINISTIC_STATE_TAMPERING', 'MODEL_PRODUCT_CARDS_REJECTED',
@@ -46,64 +48,93 @@ export async function executePreparedResponse(
   const routing = routeGenerationRequest(prepared.request);
   try {
     const generated = await provider.generate(prepared.request, routing.route);
-    let response: GroundedResponse;
+    let response: GroundedResponse = prepared.preview;
     let status: GenerationStatus = generated.fallbackModelUsed ? 'fallback' : 'completed';
     let reason: string | null = generated.fallbackModelUsed ? 'FALLBACK_MODEL_USED' : null;
     let repairAttempts: ProviderAttempt[] = [];
     let repairResult: GenerationResult | null = null;
     let validationRejectionReason: string | null = null;
+    let qualityRejectionReason: string | null = null;
+    let responseWasGenerated = false;
     try {
       response = finalizeGeneratedResponse(generated.output, prepared.request, prepared.preview);
+      responseWasGenerated = true;
     } catch (error) {
       const initialReason = rejectionCode(error);
       validationRejectionReason = initialReason;
-      const initialAttempts = (generated.attemptRecords || []).map((attempt) => ({ ...attempt }));
       if (generated.provider === 'openrouter') {
         try {
           repairResult = await provider.generate(prepared.request, routing.route, { repairInstruction: 'The previous answer failed a safety validation. Repair it now: return only the required JSON schema, answer the user directly and naturally, cite only allowed evidence, preserve all deterministic fields, and remove every unsupported URL, number, product code, availability claim, or invented fact. Do not explain the repair.' });
           repairAttempts = (repairResult.attemptRecords || []).map((attempt) => ({ ...attempt }));
           response = finalizeGeneratedResponse(repairResult.output, prepared.request, prepared.preview);
+          responseWasGenerated = true;
           status = repairResult.fallbackModelUsed ? 'fallback' : 'completed';
           reason = 'OUTPUT_REPAIRED';
-          const attempts = [...initialAttempts, ...repairAttempts];
-          if (initialAttempts.length) attempts[initialAttempts.length - 1] = { ...attempts[initialAttempts.length - 1], status: 'invalid_output', failureCode: initialReason };
-          if (attempts.length) attempts[attempts.length - 1] = { ...attempts[attempts.length - 1], status, failureCode: reason };
-          return { result: {
-            response,
-            generation: {
-              status, provider: repairResult.provider, model: repairResult.model, route: repairResult.requestedRoute,
-              routing_reason: routing.reason, provider_request_id: repairResult.providerRequestId,
-              prompt_tokens: generated.promptTokens + repairResult.promptTokens, completion_tokens: generated.completionTokens + repairResult.completionTokens,
-              total_tokens: generated.totalTokens + repairResult.totalTokens, generation_latency_ms: generated.latencyMs + repairResult.latencyMs,
-              end_to_end_latency_ms: Math.round(performance.now() - started), attempts: attempts.length,
-              fallback_model_used: generated.fallbackModelUsed || repairResult.fallbackModelUsed, reason,
-            },
-          }, attempts };
         } catch (repairError) {
           repairAttempts = repairResult?.attemptRecords?.map((attempt) => ({ ...attempt })) || (repairError instanceof GenerationProviderError ? repairError.attemptRecords : []);
           // Preserve the verified fallback if repair itself is unavailable or invalid.
         }
       }
-      response = safeGenerationFallback(prepared.preview, 'INVALID_GENERATED_OUTPUT');
-      status = 'invalid_output';
-      reason = initialReason;
+      if (!responseWasGenerated) {
+        response = safeGenerationFallback(prepared.preview, 'INVALID_GENERATED_OUTPUT', prepared.request.answer_type);
+        status = 'invalid_output';
+        reason = initialReason;
+      }
+    }
+    if (responseWasGenerated || !validationRejectionReason) {
+      const quality = evaluateResponseQuality(prepared.request, response);
+      diagnosticLog('response_quality_evaluated', { answer_type: prepared.request.answer_type, state: prepared.request.state, decision: quality.decision, score: quality.score, failure_codes: quality.failure_codes, checks: JSON.stringify(quality.checks) });
+      if (quality.decision === 'repair') {
+        qualityRejectionReason = quality.failure_codes.join('|') || 'OUTPUT_QUALITY_REJECTED';
+        // A single provider repair is shared by schema/safety and semantic
+        // quality failures. Deterministic providers fall back safely.
+        if (generated.provider === 'openrouter' && !repairResult && repairAttempts.length === 0) {
+          try {
+            repairResult = await provider.generate(prepared.request, routing.route, { repairInstruction: qualityRepairInstruction(quality) });
+            repairAttempts = (repairResult.attemptRecords || []).map((attempt) => ({ ...attempt }));
+            response = finalizeGeneratedResponse(repairResult.output, prepared.request, prepared.preview);
+            const repairedQuality = evaluateResponseQuality(prepared.request, response);
+            diagnosticLog('response_quality_repair_evaluated', { answer_type: prepared.request.answer_type, state: prepared.request.state, decision: repairedQuality.decision, score: repairedQuality.score, failure_codes: repairedQuality.failure_codes, checks: JSON.stringify(repairedQuality.checks) });
+            if (repairedQuality.decision === 'pass') {
+              responseWasGenerated = true;
+              status = repairResult.fallbackModelUsed ? 'fallback' : 'completed';
+              reason = 'OUTPUT_QUALITY_REPAIRED';
+            } else {
+              response = safeGenerationFallback(prepared.preview, 'INVALID_GENERATED_OUTPUT', prepared.request.answer_type);
+              status = 'invalid_output';
+              reason = 'OUTPUT_QUALITY_REJECTED';
+              qualityRejectionReason = repairedQuality.failure_codes.join('|') || qualityRejectionReason;
+            }
+          } catch (repairError) {
+            repairAttempts = repairResult?.attemptRecords?.map((attempt) => ({ ...attempt })) || (repairError instanceof GenerationProviderError ? repairError.attemptRecords : []);
+            response = safeGenerationFallback(prepared.preview, 'INVALID_GENERATED_OUTPUT', prepared.request.answer_type);
+            status = 'invalid_output';
+            reason = 'OUTPUT_QUALITY_REJECTED';
+          }
+        } else {
+          response = safeGenerationFallback(prepared.preview, 'INVALID_GENERATED_OUTPUT', prepared.request.answer_type);
+          status = 'invalid_output';
+          reason = 'OUTPUT_QUALITY_REJECTED';
+        }
+      }
     }
     const attempts = [...(generated.attemptRecords || []).map((attempt) => ({ ...attempt }))];
     if (repairAttempts?.length) attempts.push(...repairAttempts);
     if (repairAttempts.length && generated.attemptRecords?.length) {
       const firstIndex = generated.attemptRecords.length - 1;
-      attempts[firstIndex] = { ...attempts[firstIndex], status: 'invalid_output', failureCode: validationRejectionReason };
+      attempts[firstIndex] = { ...attempts[firstIndex], status: 'invalid_output', failureCode: validationRejectionReason || qualityRejectionReason };
     }
     if (attempts.length) attempts[attempts.length - 1] = { ...attempts[attempts.length - 1], status, failureCode: reason };
     const repairPromptTokens = repairResult?.promptTokens || repairAttempts.reduce((sum, attempt) => sum + (attempt.promptTokens || 0), 0);
     const repairCompletionTokens = repairResult?.completionTokens || repairAttempts.reduce((sum, attempt) => sum + (attempt.completionTokens || 0), 0);
     const repairTotalTokens = repairResult?.totalTokens || repairAttempts.reduce((sum, attempt) => sum + (attempt.totalTokens || 0), 0);
     const repairLatency = repairResult?.latencyMs || repairAttempts.reduce((sum, attempt) => sum + attempt.latencyMs, 0);
+    const effective = repairResult || generated;
     return { result: {
       response,
       generation: {
-        status, provider: generated.provider, model: generated.model, route: generated.requestedRoute,
-        routing_reason: routing.reason, provider_request_id: generated.providerRequestId,
+        status, provider: effective.provider, model: effective.model, route: effective.requestedRoute,
+        routing_reason: routing.reason, provider_request_id: effective.providerRequestId,
         prompt_tokens: generated.promptTokens + repairPromptTokens, completion_tokens: generated.completionTokens + repairCompletionTokens, total_tokens: generated.totalTokens + repairTotalTokens,
         generation_latency_ms: generated.latencyMs + repairLatency, end_to_end_latency_ms: Math.round(performance.now() - started),
         attempts: attempts.length, fallback_model_used: generated.fallbackModelUsed || Boolean(repairResult?.fallbackModelUsed), reason,
@@ -111,9 +142,10 @@ export async function executePreparedResponse(
     }, attempts };
   } catch (error) {
     const reason = error instanceof GenerationProviderError ? error.code : 'GENERATION_FAILED';
+    diagnosticLog('generation_provider_failed',{answer_type:prepared.request.answer_type,state:prepared.request.state,route:routing.route,reason,attempts:error instanceof GenerationProviderError?error.attempts:0,evidence_count:prepared.request.evidence_references.length});
     const fallbackReason = ['INVALID_JSON', 'INVALID_STRUCTURED_OUTPUT'].includes(reason) ? 'INVALID_GENERATED_OUTPUT' : 'PROVIDER_UNAVAILABLE';
     return { result: {
-      response: safeGenerationFallback(prepared.preview, fallbackReason),
+      response: safeGenerationFallback(prepared.preview, fallbackReason, prepared.request.answer_type),
       generation: {
         status: 'provider_error', provider: env.GENERATION_PROVIDER, model: null, route: routing.route,
         routing_reason: routing.reason, provider_request_id: null, prompt_tokens: 0, completion_tokens: 0, total_tokens: 0,

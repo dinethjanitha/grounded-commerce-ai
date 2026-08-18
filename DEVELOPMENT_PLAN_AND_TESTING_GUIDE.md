@@ -415,11 +415,19 @@ Required configuration remains the existing backend-only `CONVERSATION_ENCRYPTIO
 
 ### Conversational Understanding and Generation Hardening
 
-The existing Module 4.7 orchestrator now uses provider-backed semantic classification for broken English, typos, Sinhala/Singlish, Tamil/Tanglish, introductions, product references, follow-ups, request scope, and canonical retrieval queries. Each message mirrors its detected script/style, including concise Romanized signals, while high-confidence styles are persisted for later ambiguous turns. PostgreSQL-encrypted bounded state stores only customer context needed to resolve references. Code keeps deterministic social fast paths, policy precedence, tenant authorization, fresh published retrieval, strict citations/cards, and safety validation; it does not hard-code a phrase list as the conversational brain.
+The existing Module 4.7 orchestrator now uses provider-backed semantic classification for broken English, typos, Sinhala/Singlish, Tamil/Tanglish, introductions, product references, follow-ups, request scope, and canonical retrieval queries. Each message mirrors its detected script/style, including concise Romanized signals, while high-confidence styles are persisted for later ambiguous turns. PostgreSQL-encrypted bounded state stores only customer context needed to resolve references. Code keeps deterministic social fast paths, policy precedence, tenant authorization, fresh published retrieval, strict citations/cards, and safety validation; it does not hard-code a phrase list as the conversational brain. The grounding boundary also normalizes legacy metadata shapes and suppresses unrelated cards when an explicit product mention cannot be matched to published evidence.
 
 After an OpenRouter response fails semantic grounded-output validation, the generation service makes at most one repair request with the same evidence and strict JSON schema. Repair attempts are included in usage and attempt telemetry. Deterministic providers do not repair, and an unsuccessful repair still returns the existing safe fallback. Unexpected conversation-turn failures clear the active operation, mark the customer message `failed` with retry-safe diagnostics, and emit a tenant-scoped failure event.
 
 Focused verification: `npm.cmd run agent-conversation:verify --workspace=apps/api`, `npm.cmd run multilingual-chat:verify --workspace=apps/api`, and `npm.cmd run module4:generation-live --workspace=apps/api` (the last command's real OpenRouter section requires network access and configured credentials). Native-speaker review, production multilingual evaluation, and broad broken-language corpora remain required before an SLA claim.
+
+### Agent Runtime Foundation
+
+The first agentic-runtime slice adds LangGraph.js inside the existing Node API without replacing the current contracts or moving the RAG service. `AGENT_RUNTIME=legacy` remains the default; `AGENT_RUNTIME=langgraph` enters a bounded graph that validates context, loads encrypted customer context and sales stage, performs semantic understanding, creates a typed policy-constrained action plan, executes through the existing orchestrator, and verifies grounded citations before completion. Policy, tool, memory, and response nodes remain protected migration boundaries.
+
+The graph validates tenant/conversation/operation UUIDs, request bounds, and retention before execution and returns only sanitized boundary errors. It cannot access PostgreSQL, Redis, Qdrant, secrets, or external connectors directly; existing services remain the only authorized tool boundaries. Grounded turns must retain at least one allowed evidence reference and citation, while social/action/boundary turns are explicitly marked not applicable. No applied migration was changed and no customer content is logged by the runtime.
+
+The conversational fallback now distinguishes ordinary help requests from wellbeing questions, recognizes polite declines, routes common frustration to complaint empathy rather than repeating clarification, and preserves useful discovery/support routing when the classifier provider is unavailable. `npm.cmd run agent-runtime:verify --workspace=apps/api` verifies the graph boundary; `npm.cmd run agent-conversation:verify --workspace=apps/api` verifies replay cases; and `AGENT_RUNTIME=langgraph npm.cmd run module4:conversation-live` passed the configured live acceptance on 2026-08-14. The LangGraph flag remains opt-in until provider failure-injection, load, multilingual, and tenant-canary acceptance pass.
 
 ### 4.7.3 Explicit deferrals
 
@@ -630,6 +638,20 @@ npm.cmd run build --workspace=apps/dashboard
 ```
 
 Production readiness still requires native-speaker fixtures, real Voyage cross-language recall evaluation, OpenRouter response-quality evaluation, Romanized spelling expansion, and cost/latency monitoring by locale. Do not claim a multilingual quality SLA from deterministic fixtures alone.
+
+## Response Quality Evaluation and Repair
+
+The grounded assistant now evaluates a provider response after schema, citation, and safety finalization. The provider-neutral gate checks whether the answer reflects the supplied evidence and the customer's current goal, answers directly when evidence is available, mirrors the requested language/script, avoids unnecessary clarification, and does not repeat the previous assistant answer. It does not authorize tools or facts; tenant policy, retrieval lifecycle checks, grounded citations, deterministic product cards, handoff decisions, usage metering, and the final validator remain authoritative.
+
+When a quality check fails, an OpenRouter response receives one bounded repair request with sanitized failure codes. The repaired output is evaluated again and must pass the existing grounded contract. If the provider is deterministic, unavailable, or the repaired output still fails, the service returns the verified safe fallback and records `OUTPUT_QUALITY_REJECTED`. Successful repairs are recorded as `OUTPUT_QUALITY_REPAIRED`; all attempts remain in the existing usage ledger.
+
+Focused verification:
+
+```powershell
+npm.cmd run response-quality:verify
+```
+
+This deterministic acceptance covers direct product answers, generic-answer rejection, evidence reflection, Romanized Sinhala style mismatch, and exactly one repair attempt. Real-provider quality, native-speaker review, broader broken-language fixtures, and locale-specific latency/cost measurement remain deployment work.
 
 ## 📌 Module 7: Meta WhatsApp Business Cloud API Integration
 

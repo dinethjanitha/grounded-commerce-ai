@@ -1,6 +1,6 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
-> Last repository audit: 2026-08-10
+> Last repository audit: 2026-08-15
 > Current delivery point: Modules 1-4.7, Module 5.1-5.12, and Module 6.1-6.5 are complete and release-verified. Module 7.1 is next.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
@@ -701,7 +701,7 @@ Also run `git diff --check` before handoff. Do not claim a live gate passed unle
 - OpenRouter estimates depend on the checked-in versioned pricing snapshot when a validated actual provider cost is absent. Provider price changes require a new pricing version; unknown models remain unavailable. Budget reservations are deliberately conservative and may reject a request whose eventual actual cost would have fit.
 - The durable ledger makes an interrupted post-provider write observable and prevents an unsafe duplicate operation, but exact token/cost recovery still depends on the provider returning retrievable usage for that request ID.
 - OCR remains out of scope; scanned image-only PDFs fail explicitly and require a future approved OCR workflow.
-- Conversation persistence is locally encrypted, but production KMS-backed envelope encryption, key rotation/re-encryption, restore drills, and retention-worker monitoring remain deployment work. Full production observability, consent/follow-up compliance, and automated RAG quality evaluation remain future risks.
+- Conversation persistence is locally encrypted, but production KMS-backed envelope encryption, key rotation/re-encryption, restore drills, and retention-worker monitoring remain deployment work. Full production observability, consent/follow-up compliance, and real-world/native-speaker response-quality evaluation remain future risks; the in-process quality gate and one-repair path are implemented.
 - Module 4.7 intent classification uses conservative deterministic signals and a low-cost structured provider for ambiguity. Production multilingual evaluation, intent drift monitoring, classifier pricing/version tracking, tool latency SLOs, and broader domain conversation fixtures remain necessary.
 - Local development uses MinIO; production S3/R2 permissions, encryption, lifecycle/retention, CORS, and recovery must be deployment-tested.
 
@@ -933,11 +933,21 @@ The existing Module 4.7 conversation path now combines provider-backed semantic 
 
 Customer context stores only bounded name, active-product, request-focus, and clarification state through the existing encrypted sales-state boundary. Social fast paths and policy precedence remain deterministic for predictable greetings, thanks, goodbye, explicit language changes, handoff, authorization, and safety. No phrase-by-phrase list is used as the conversational brain.
 
+The grounded contract boundary normalizes legacy retrieval metadata such as object/string hierarchy values into safe typed structures. Explicit product requests are resolved conservatively; if the requested product is not present in published evidence, the response is `no_evidence` with no unrelated product cards or citations.
+
 Grounded OpenRouter output still passes the existing strict schema, citation, URL, numeric, product-code, availability, state, and prompt-disclosure checks. A single bounded OpenRouter repair attempt may follow a semantic rejection using the same evidence and deterministic fields. Repair usage and attempts are metered; deterministic providers never retry semantic output, and failed repair returns the verified safe fallback. Unexpected turn failures clear active generation ownership, mark the customer message visibly failed with retry-safe diagnostics, and append a tenant-scoped `message_failed` event.
 
 Focused checks: `npm.cmd run agent-conversation:verify --workspace=apps/api`, `npm.cmd run multilingual-chat:verify --workspace=apps/api`, API/shared/dashboard/widget typechecks, and the local deterministic portion of `verify-module4-generation.cjs`. The real OpenRouter acceptance remains dependent on network access and configured credentials; native-speaker evaluation and broader broken-language corpora remain open quality risks.
 
-## 41. Exact Module 6.4 Prompt
+## 41. Agent Runtime Foundation (2026-08-14)
+
+LangGraph.js is now installed in the API workspace as the opt-in policy-governed agent runtime. `AGENT_RUNTIME=legacy` is the default. `AGENT_RUNTIME=langgraph` runs a bounded graph with input validation, encrypted customer-context and sales-stage loading, semantic understanding, typed policy-constrained planning, legacy-orchestrator execution, and grounded citation verification; this preserves all current RAG, tenant isolation, handoff, usage, retention, and response contracts while the runtime is expanded node by node.
+
+The runtime rejects malformed tenant/conversation/operation context before execution, never receives direct database or connector access, and emits no customer content. Existing service boundaries remain authoritative. A graph plan may propose only an allowlisted knowledge, comparison, or handoff operation; the existing policy and typed tool registry authorize and execute it. Grounded completion is rejected when its response does not retain citations linked to returned evidence.
+
+The conversation fallback now separates `help_request` from `wellbeing`, handles polite assistance declines, recognizes common frustration as complaint/support instead of repeating a generic clarification, and preserves discovery/support routing during classifier outages. Focused checks are `npm.cmd run agent-runtime:verify --workspace=apps/api`, `npm.cmd run agent-conversation:verify --workspace=apps/api`, and `node apps/api/scripts/verify-grounded-contract.cjs`. `AGENT_RUNTIME=langgraph` passed the existing Module 4.7 live conversation acceptance with configured OpenRouter on 2026-08-14; the opt-in runtime remains out of default production traffic until provider failure-injection, load, multilingual, and tenant-canary gates pass.
+
+## 42. Exact Module 6.4 Prompt
 
 ```text
 You are continuing development of D:\01 TrpleWLabs\chatbot.
@@ -948,3 +958,11 @@ Extend the existing closed-Shadow-DOM Web Component only. Reuse productCardSchem
 
 Create focused module6.4:verify and module6.4:live commands without nested cumulative reruns, and final verify:module6.4 including verify:module6.3. Test product-card redaction/validation, duplicate cards, missing prices/images/links, unsafe URL rejection, citation linkage, keyboard/mobile/RTL/reduced-motion/forced-colors/CSP/hostile CSS behavior, browser coverage, bundle size, retry/reconnect, and all Module 6.1-6.3 regressions. Update TASKS.md, DEVELOPMENT_PLAN_AND_TESTING_GUIDE.md, and brain.md; mark only Task 6.4 complete and keep Module 6 incomplete.
 ```
+
+## 43. Response Quality Evaluation and Repair (2026-08-15)
+
+The grounded generation path now includes a provider-neutral response-quality gate in `apps/api/src/modules/generation/response-quality.ts`. After strict schema/citation/safety finalization, it checks whether the answer prose reflects supplied evidence and the current request goal, answers directly when evidence is available, follows the requested language/script, avoids unnecessary clarification, and does not repeat the previous assistant answer. This gate is intentionally conservative and does not authorize tools, alter tenant policy, or treat customer context as business evidence.
+
+An OpenRouter response gets at most one additional repair request for quality failures, shared with the existing schema/safety repair budget. The repair instruction contains only bounded failure codes and asks the provider to use the same evidence and deterministic fields. The repaired response must pass the existing finalizer and quality gate. Deterministic providers and failed repairs return the verified safe fallback with `OUTPUT_QUALITY_REJECTED`; successful repairs report `OUTPUT_QUALITY_REPAIRED`. Attempt usage remains in the existing Module 4.5 ledger, and sanitized `response_quality_evaluated` diagnostics never include customer text, evidence content, prompts, or secrets.
+
+Focused acceptance is `npm.cmd run response-quality:verify`; it covers direct product answers, generic-answer rejection, evidence reflection, Romanized Sinhala style mismatch, and exactly one repair attempt. Production work still required: real-provider quality evaluation, native-speaker review, broader broken-language fixtures, and locale-specific quality/latency/cost monitoring. No migration or secret was added.

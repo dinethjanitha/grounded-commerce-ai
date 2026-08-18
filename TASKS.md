@@ -180,7 +180,7 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Task 4.7.7 - Playground**: Added profile controls, intent/stage/next-action diagnostics, CTA and handoff-requested presentation, collapsible usage diagnostics, duplicate fallback suppression, accessible states, and XSS-safe rendering.
 - [x] **Task 4.7.8 - Operational health**: API health now surfaces safe orchestration stage readiness; deterministic Docker verification restores the normal environment-resolved RAG service after tests.
 - [x] **Task 4.7.9 - Verification**: RAG tests pass with lexical fallback coverage; dashboard lint, 71 tests, typecheck, and production build pass; database migration, forced-RLS, auth-RLS, and Module 4.7 live acceptance pass with configured OpenRouter.
-- [x] **Task 4.7.10 - Scope guard**: No agent framework, arbitrary URL tool, credential exposure, raw transcript evidence, live presence/assignment, public widget, WhatsApp delivery, payments, or destructive business action was added.
+- [x] **Task 4.7.10 - Scope guard**: No arbitrary URL tool, credential exposure, raw transcript evidence, live presence/assignment, public widget, WhatsApp delivery, payments, or destructive business action was added; the later LangGraph runtime foundation remains bounded and opt-in.
 - [x] *Verification*: Final `npm.cmd run verify:module4.7` passed on 2026-08-08 in 8m24s. It covered Module 3 ingestion/indexing, real Voyage embedding/retrieval, reranking/fallback, grounded and real OpenRouter generation, usage, 29 migrations, forced/auth RLS, Qdrant isolation, 74 RAG tests, 71 dashboard tests/build, and the expanded orchestration scenarios plus `git diff --check`.
 
 ---
@@ -251,7 +251,22 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] Persist bounded customer context (name, active product, request focus, and clarification count) through the existing encrypted conversation state. Use context only for reference resolution; published retrieval remains authoritative for business facts.
 - [x] Add one bounded OpenRouter repair attempt after semantic grounded-output rejection. The repair preserves the strict schema, evidence citations, deterministic cards/state, safety validation, quota accounting, and append-only attempt telemetry; deterministic providers never retry semantic output.
 - [x] Ensure unexpected turn failures clear the active operation and mark the customer message visibly failed with retry-safe diagnostics and a tenant-scoped `message_failed` event.
+- [x] Normalize legacy retrieval metadata at the grounded-contract boundary (`hierarchy` and `source_location`) so malformed JSON shapes cannot become a generic 400. Explicit product requests such as `there is any i phones your store?` resolve a bounded product mention; unmatched published evidence returns `no_evidence` with no unrelated product cards or citations.
 - [x] Verify with `npm.cmd run agent-conversation:verify --workspace=apps/api`, `npm.cmd run multilingual-chat:verify --workspace=apps/api`, and the Module 4 generation regression. Real provider quality, native-speaker review, and broader broken-language evaluation remain deployment risks.
+
+### Agent Runtime Foundation
+
+- [x] Add official LangGraph.js dependencies and a typed, bounded runtime boundary in `apps/api/src/modules/assistant/agent-runtime.ts` behind `AGENT_RUNTIME=legacy|langgraph`; the graph validates context, loads encrypted customer context and sales stage, creates a policy-constrained plan, verifies grounded citations, and keeps the existing orchestrator as the reversible execution node.
+- [x] Keep tenant identity, UUID/request validation, retention, tool authorization, RAG grounding, handoff operations, usage metering, and persistence outside model control. Invalid runtime context and missing grounded citations are rejected with sanitized errors before completion.
+- [x] Separate help requests from wellbeing replies, add safe decline/complaint routing, prevent generic wellbeing output for `hello can you help me?`, and avoid repeated clarification for common frustration messages.
+- [x] Add `agent-runtime:verify` and replay coverage for typed retrieval planning, ordinary help, wellbeing, decline, complaint, multilingual routing, grounded-contract safety, and the LangGraph security boundary. `AGENT_RUNTIME=langgraph` also passed the existing Module 4.7 live conversation acceptance; broader provider failure-injection, load, multilingual, and tenant-canary coverage remain before default activation.
+
+### Response Quality Evaluation and Repair
+
+- [x] Add a provider-neutral response-quality gate after grounded generation. It checks goal alignment, evidence reflection, directness, language/script style, clarification necessity, and repetition without enumerating customer-specific phrases.
+- [x] Add one bounded OpenRouter repair attempt for semantic quality failures. The existing strict grounded validator, deterministic product cards/citations, tenant policy, quota accounting, and usage telemetry remain authoritative; deterministic providers fall back safely.
+- [x] Add sanitized `response_quality_evaluated` and `response_quality_repair_evaluated` diagnostics plus `npm.cmd run response-quality:verify` acceptance for direct answers, evidence alignment, multilingual style, and repair idempotence.
+- [ ] Build a production multilingual evaluation set from real conversations, review it with native speakers, and measure answer-goal success, evidence correctness, language style, repair rate, latency, and cost before claiming a quality SLA.
 
 ---
 

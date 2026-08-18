@@ -47,6 +47,9 @@ async function main() {
   assert.equal(routeGenerationRequest(productContract('Compare KEY-100 versus another keyboard').request).route, 'complex');
   const policy = buildGroundedContract({ query: 'Explain the return policy', locale: 'en', channel: 'web', tenantId: ids.tenant, evidence: [{ tenant_id: ids.tenant, lifecycle_status: 'published', status: 'published', knowledge_item_id: ids.item, revision_id: ids.revision, chunk_id: 'policy:1', chunk_type: 'policy', title: 'Returns', content: 'Returns are accepted within 30 days.', hierarchy: [], source_location: {} }] });
   assert.deepEqual(routeGenerationRequest(policy.request), { route: 'complex', reason: 'policy_or_article_evidence' });
+  const supportBody = buildOpenRouterRequest(policy.request, 'model-id', 1200);
+  assert.match(supportBody.messages[0].content, /answer the customer's requested support topic directly/i);
+  assert.equal(supportBody.response_format.json_schema.schema.properties.citations.minItems, 1);
   const faq = buildGroundedContract({ query: 'Do you deliver?', locale: 'en', channel: 'web', tenantId: ids.tenant, evidence: [{ tenant_id: ids.tenant, lifecycle_status: 'published', status: 'published', knowledge_item_id: ids.item, revision_id: ids.revision, chunk_id: 'faq:1', chunk_type: 'faq', title: 'Delivery FAQ', content: 'Delivery is available in supported areas.', hierarchy: [], source_location: {} }] });
   assert.equal(routeGenerationRequest(faq.request).route, 'primary');
 

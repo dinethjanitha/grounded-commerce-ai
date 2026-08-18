@@ -22,6 +22,15 @@ export const app = express();
 
 app.disable('x-powered-by');
 app.use(helmet());
+app.use((req: Request, res: Response, next: NextFunction) => {
+  const incomingRequestId = req.header('X-Request-ID')?.trim();
+  const requestId = incomingRequestId && incomingRequestId.length <= 200
+    ? incomingRequestId
+    : crypto.randomUUID();
+  req.headers['x-request-id'] = requestId;
+  res.setHeader('X-Request-ID', requestId);
+  next();
+});
 app.use('/api/v1/public/widget', express.json({ limit: '8kb' }), publicWidgetRouter);
 app.use('/api/v1/public/widget/conversations', express.json({ limit: '8kb' }), publicWidgetConversationRouter);
 app.use(cors({
@@ -35,11 +44,6 @@ app.use(cors({
   credentials: true,
 }));
 app.use(express.json({ limit: '100kb' }));
-app.use((req: Request, res: Response, next: NextFunction) => {
-  const requestId = req.header('X-Request-ID') || crypto.randomUUID();
-  res.setHeader('X-Request-ID', requestId);
-  next();
-});
 
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/auth', accountRouter);

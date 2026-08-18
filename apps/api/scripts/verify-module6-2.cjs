@@ -4,6 +4,12 @@ const migration=read('packages/shared/src/db/migrations/0052_widget_conversation
 for(const token of ['widget_realtime_tickets','FORCE ROW LEVEL SECURITY','widget_rt_conversation_fk','expires_at'])must(migration.includes(token),`Missing ${token}`);
 const controller=read('apps/api/src/modules/widget/widget.controller.ts');
 for(const token of ['/start','/messages','realtime-ticket','authenticateWidgetSession',"req.method === 'OPTIONS'",'Access-Control-Allow-Methods',"'Content-Type, Authorization, X-Request-ID'"])must(controller.includes(token),`Missing widget route or preflight boundary ${token}`);
+const app=read('apps/api/src/app.ts');
+const correlationMiddleware=app.indexOf("req.headers['x-request-id'] = requestId");
+const publicWidgetMount=app.indexOf("app.use('/api/v1/public/widget'");
+must(correlationMiddleware>=0&&publicWidgetMount>=0&&correlationMiddleware<publicWidgetMount,'Request correlation must run before public widget routes.');
+must(app.includes('incomingRequestId.length <= 200'),'Request IDs are not bounded before agent runtime validation.');
+must(controller.includes("event: 'message_processing_failed'")&&controller.includes('reason_code: reasonCode'),'Public widget failures lack sanitized server-side diagnostics.');
 const service=read('apps/api/src/modules/conversations/conversation.service.ts');must(service.includes("channel !== 'playground'")===false,'Web channel is not accepted by conversation boundary.');must(service.includes('customerMessages'),'Customer-safe history contract missing.');
 const tools=read('apps/api/src/modules/assistant/tool-registry.ts');must(tools.includes("customerAssistantRoles=['owner','admin','agent','customer']"),'Customer-facing assistant tools do not authorize the server-assigned customer role.');
 const orchestrator=read('apps/api/src/modules/assistant/agent-orchestrator.ts');

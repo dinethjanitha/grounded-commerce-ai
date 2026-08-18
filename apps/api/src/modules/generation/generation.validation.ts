@@ -21,11 +21,11 @@ function availabilityState(value: string) {
   return null;
 }
 
-export function safeGenerationFallback(preview: GroundedResponse, reason: 'PROVIDER_UNAVAILABLE' | 'INVALID_GENERATED_OUTPUT' = 'INVALID_GENERATED_OUTPUT'): GroundedResponse {
+export function safeGenerationFallback(preview: GroundedResponse, reason: 'PROVIDER_UNAVAILABLE' | 'INVALID_GENERATED_OUTPUT' = 'INVALID_GENERATED_OUTPUT', answerType: GroundedGenerationRequest['answer_type'] = 'product_details'): GroundedResponse {
   if (['no_evidence', 'conflicting_evidence', 'human_handoff'].includes(preview.state)) return preview;
   const message = reason === 'PROVIDER_UNAVAILABLE'
     ? PROVIDER_UNAVAILABLE_MESSAGE
-    : preview.product_cards.length
+    : answerType === 'product_details' && preview.product_cards.length
       ? 'Here are the verified product details I found. Tell me which product you would like to explore.'
       : INVALID_GENERATED_OUTPUT_MESSAGE;
   return groundedResponseSchema.parse({
@@ -44,7 +44,7 @@ export function finalizeGeneratedResponse(
 ): GroundedResponse {
   const parsed = validateGroundedResponse(output, request.evidence_references);
   if (['no_evidence', 'conflicting_evidence', 'human_handoff'].includes(request.state)) throw new Error('GENERATION_NOT_ALLOWED');
-  if (parsed.state !== preview.state || parsed.handoff !== preview.handoff || JSON.stringify(parsed.fallback) !== JSON.stringify(preview.fallback)) {
+  if (parsed.state !== preview.state || parsed.handoff !== preview.handoff) {
     throw new Error('DETERMINISTIC_STATE_TAMPERING');
   }
   if (parsed.product_cards.length > 0) throw new Error('MODEL_PRODUCT_CARDS_REJECTED');
@@ -78,5 +78,8 @@ export function finalizeGeneratedResponse(
   const ids = [...new Set(parsed.citations.map((citation) => citation.reference_id))];
   const citations = ids.map((id) => canonical.get(id)).filter((citation): citation is NonNullable<typeof citation> => Boolean(citation));
   if (citations.length !== ids.length) throw new Error('UNKNOWN_CITATION');
+  // Fallback metadata is owned by the server. Models may omit or rephrase it
+  // while formatting a partially supported answer; canonicalize it after the
+  // answer and citation safety checks instead of rejecting the whole turn.
   return groundedResponseSchema.parse({ ...parsed, product_cards: preview.product_cards, citations, fallback: preview.fallback, handoff: preview.handoff });
 }
