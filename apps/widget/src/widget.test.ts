@@ -35,5 +35,9 @@ describe('widget host', () => {
     expect(source).toContain("'si-Latn':'Sinhala (English letters)'");
     expect(source).toContain("'ta-Latn':'Tamil (English letters)'");
     expect(source).toContain("aria-label','Chat language'");
+    expect(source).toContain('#stopMessage');
+    expect(source).toContain('/cancel');
+    expect(source).toContain('Assistant is thinking');
+    expect(source).toContain('Response stopped.');
   });
 });

@@ -247,6 +247,20 @@ export class ConversationService {
     }
   }
 
+  static async cancel(tenantId: string, conversationId: string, actor: Actor, operationId: string) {
+    const result = await withTenantContext(tenantId, async (sql: any) => {
+      const [conversation] = await sql`SELECT id,active_operation_id,generation_status,retention_expires_at FROM conversations WHERE id=${conversationId} AND deletion_requested_at IS NULL FOR UPDATE`;
+      if (!conversation) throw new ConversationError('CONVERSATION_NOT_FOUND', 404);
+      if (conversation.active_operation_id !== operationId) return { cancelled: false, operation_id: operationId };
+      await sql`UPDATE messages SET message_status='failed',safe_diagnostics=${sql.json({ status:'cancelled', code:'GENERATION_CANCELLED', retryable:true })} WHERE conversation_id=${conversationId} AND operation_id=${operationId} AND role='customer' AND message_status='accepted'`;
+      await sql`UPDATE conversations SET active_operation_id=NULL,active_generation_started_at=NULL,generation_status='failed',updated_at=CURRENT_TIMESTAMP WHERE id=${conversationId} AND active_operation_id=${operationId}`;
+      await addEvent(sql,tenantId,conversationId,'generation_cancelled',actor,operationId,conversation.generation_status,'failed',new Date(conversation.retention_expires_at),{ reason:'CUSTOMER_STOPPED_GENERATION' });
+      return { cancelled: true, operation_id: operationId };
+    });
+    await ConversationCache.invalidate(tenantId, conversationId);
+    return result;
+  }
+
   private static async finalize(tenantId:string,conversationId:string,actor:Actor,operationId:string,customerMessageId:string,retention:Date,
     orchestrated:Awaited<ReturnType<typeof AgentOrchestrator.run>>,ledgerId:string,cacheStatus:string){
     await withTenantContext(tenantId,async(sql:any)=>{
