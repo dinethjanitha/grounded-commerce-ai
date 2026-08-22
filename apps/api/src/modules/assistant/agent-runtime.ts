@@ -58,6 +58,8 @@ export function buildAgentPlan(routing: IntentRoutingResult, stage: SalesStage):
     ? 'respond_socially'
     : policy.kind === 'grounded' && decision.intent === 'product_comparison'
       ? 'compare_products'
+      : policy.kind === 'grounded' && decision.lookup_mode === 'collection'
+        ? 'search_catalog'
       : policy.kind === 'grounded'
         ? 'retrieve_knowledge'
         : policy.kind === 'handoff'
@@ -67,7 +69,9 @@ export function buildAgentPlan(routing: IntentRoutingResult, stage: SalesStage):
             : policy.kind === 'boundary'
               ? 'set_boundary'
               : 'clarify';
-  const toolName: AgentPlan['tool_name'] = action === 'retrieve_knowledge'
+  const toolName: AgentPlan['tool_name'] = action === 'search_catalog'
+    ? 'catalog.search'
+    : action === 'retrieve_knowledge'
     ? 'knowledge.search'
     : action === 'compare_products'
       ? 'products.compare'
@@ -84,6 +88,8 @@ export function buildAgentPlan(routing: IntentRoutingResult, stage: SalesStage):
       ? (decision.canonical_query || null)
       : null,
     product_mentions: decision.product_mentions,
+    entity_type: decision.entity_type,
+    lookup_mode: decision.lookup_mode,
     conversation_goal: decision.conversation_goal,
     requested_information: decision.requested_information,
     missing_information: decision.missing_information,

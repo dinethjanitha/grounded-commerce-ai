@@ -5,50 +5,88 @@ import { diagnosticError, diagnosticLog } from '../../utils/diagnostic-log.js';
 export type RetrievalSearchInput = {
   query: string;
   limit?: number;
-  filters?: { knowledge_kind?: string; category?: string; source?: string; language?: string; availability?: string };
+  filters?: { knowledge_kind?: string; category?: string; brand?: string; source?: string; language?: string; availability?: string };
   exact_match?: boolean;
   strategy?: 'hybrid' | 'reranked';
 };
 
 export class RetrievalServiceError extends Error {
-  constructor(public readonly statusCode: number, message: string) { super(message); }
+  constructor(public readonly statusCode: number, message: string, public readonly code = 'RETRIEVAL_UNAVAILABLE', public readonly retryable = false) { super(message); }
 }
 
 export class RetrievalService {
   static async search(tenantId: string, input: RetrievalSearchInput, requestId: string) {
-    if (!env.RAG_INTERNAL_API_KEY) throw new RetrievalServiceError(503, 'Retrieval service is unavailable.');
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15_000);
-    try {
-      const response = await fetch(`${env.RAG_URL}/v1/retrieval/search`, {
-        method: 'POST', signal: controller.signal,
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json',
-          'X-Internal-API-Key': env.RAG_INTERNAL_API_KEY, 'X-Tenant-ID': tenantId, 'X-Request-ID': requestId },
-        body: JSON.stringify(input),
-      });
-      const body = await response.json().catch(() => null) as { error?: string; code?: string } | Record<string, unknown> | null;
-      const results = body && typeof body === 'object' && Array.isArray((body as Record<string, unknown>).results) ? (body as Record<string, unknown>).results as Array<Record<string, unknown>> : [];
-      diagnosticLog('retrieval_response',{tenant_id:tenantId,request_id:requestId,status_code:response.status,result_count:results.length,malformed_hierarchy_count:results.filter((item)=>!Array.isArray(item.hierarchy)).length,malformed_source_location_count:results.filter((item)=>!item.source_location||typeof item.source_location!=='object'||Array.isArray(item.source_location)).length});
-      if (!response.ok) throw new RetrievalServiceError(response.status === 429 ? 429 : 503,
-        response.status === 429 ? 'Retrieval rate limit exceeded.' : 'Retrieval service is unavailable.');
-      return body;
-    } catch (error) {
-      diagnosticLog('retrieval_failed',{tenant_id:tenantId,request_id:requestId,...diagnosticError(error)} as any);
-      if (error instanceof RetrievalServiceError) throw error;
-      throw new RetrievalServiceError(503, 'Retrieval service is unavailable.');
-    } finally { clearTimeout(timer); }
+    if (!env.RAG_INTERNAL_API_KEY) throw new RetrievalServiceError(503, 'Retrieval service is unavailable.', 'RAG_NOT_CONFIGURED');
+    const maxAttempts = 2;
+    let lastError: RetrievalServiceError | null = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const started = performance.now();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7_000);
+      try {
+        const response = await fetch(`${env.RAG_URL}/v1/retrieval/search`, {
+          method: 'POST', signal: controller.signal,
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json',
+            'X-Internal-API-Key': env.RAG_INTERNAL_API_KEY, 'X-Tenant-ID': tenantId, 'X-Request-ID': requestId },
+          body: JSON.stringify(input),
+        });
+        const body = await response.json().catch(() => null) as { error?: string; code?: string } | Record<string, unknown> | null;
+        const results = body && typeof body === 'object' && Array.isArray((body as Record<string, unknown>).results) ? (body as Record<string, unknown>).results as Array<Record<string, unknown>> : [];
+        diagnosticLog('retrieval_response',{tenant_id:tenantId,request_id:requestId,attempt,status_code:response.status,result_count:results.length,latency_ms:Math.round(performance.now()-started),malformed_hierarchy_count:results.filter((item)=>!Array.isArray(item.hierarchy)).length,malformed_source_location_count:results.filter((item)=>!item.source_location||typeof item.source_location!=='object'||Array.isArray(item.source_location)).length});
+        if (!response.ok) {
+          const rateLimited = response.status === 429;
+          const retryable = rateLimited || response.status === 408 || response.status >= 500;
+          throw new RetrievalServiceError(rateLimited ? 429 : 503,
+            rateLimited ? 'Retrieval rate limit exceeded.' : 'Retrieval service is unavailable.',
+            typeof body?.code === 'string' ? body.code : rateLimited ? 'RAG_RATE_LIMITED' : 'RAG_UPSTREAM_ERROR', retryable);
+        }
+        if (!body || typeof body !== 'object' || !Array.isArray((body as Record<string, unknown>).results)) {
+          throw new RetrievalServiceError(503, 'Retrieval returned an invalid response.', 'RAG_MALFORMED_RESPONSE', true);
+        }
+        return body;
+      } catch (error) {
+        const normalized = error instanceof RetrievalServiceError
+          ? error
+          : new RetrievalServiceError(503, 'Retrieval service is unavailable.', 'RAG_REQUEST_FAILED', true);
+        lastError = normalized;
+        diagnosticLog('retrieval_failed',{tenant_id:tenantId,request_id:requestId,attempt,latency_ms:Math.round(performance.now()-started),...diagnosticError(normalized),retrieval_code:normalized.code,retryable:normalized.retryable} as any);
+        if (!normalized.retryable || attempt === maxAttempts) throw normalized;
+        await new Promise((resolve) => setTimeout(resolve, 100 * attempt));
+      } finally { clearTimeout(timer); }
+    }
+    throw lastError || new RetrievalServiceError(503, 'Retrieval service is unavailable.', 'RAG_REQUEST_FAILED', true);
   }
 
-  static async prepare(tenantId: string, input: { query: string; retrievalQuery?: string; answerType?: import('@ai-saas/shared').GroundedGenerationRequest['answer_type']; requestScope?: import('@ai-saas/shared').GroundedGenerationRequest['request_scope']; productMentions?: string[]; responseStyle?: import('@ai-saas/shared').GroundedGenerationRequest['response_style']; channel: 'playground' | 'web' | 'whatsapp'; locale: string; brandName?: string; conversationContext?: import('@ai-saas/shared').GroundedGenerationRequest['conversation_context']; conversationPlan?: import('@ai-saas/shared').GroundedGenerationRequest['conversation_plan'] }, requestId: string) {
-    const language=localeLanguage(input.locale);const query=input.retrievalQuery || input.query;
+  static async prepare(tenantId: string, input: { query: string; retrievalQuery?: string; answerType?: import('@ai-saas/shared').GroundedGenerationRequest['answer_type']; requestScope?: import('@ai-saas/shared').GroundedGenerationRequest['request_scope']; productMentions?: string[]; lookupMode?: import('@ai-saas/shared').AssistantIntentDecision['lookup_mode']; entityType?: import('@ai-saas/shared').AssistantIntentDecision['entity_type']; responseStyle?: import('@ai-saas/shared').GroundedGenerationRequest['response_style']; channel: 'playground' | 'web' | 'whatsapp'; locale: string; brandName?: string; conversationContext?: import('@ai-saas/shared').GroundedGenerationRequest['conversation_context']; conversationPlan?: import('@ai-saas/shared').GroundedGenerationRequest['conversation_plan'] }, requestId: string) {
+    const language=localeLanguage(input.locale);const query=input.retrievalQuery || input.query;const lookupMode=input.lookupMode || (query.includes('catalog available options') ? 'collection' : 'specific');const entityType=input.entityType || (lookupMode==='collection' ? 'brand' : 'unknown');
     // `prepare` is passed into conversation handlers as a callback. Keep the
     // lookup explicitly bound to the class so that callback invocation cannot
     // lose the static method receiver and turn a valid retrieval into a
     // generic availability failure.
-    let result = await RetrievalService.search(tenantId, { query, limit: 3, filters:{language}, exact_match: true, strategy: 'reranked' }, requestId) as { results?: unknown[] };
-    if(!(result.results||[]).length&&language!=='en')result=await RetrievalService.search(tenantId,{query,limit:3,exact_match:true,strategy:'reranked'},requestId) as {results?:unknown[]};
+    let result: { results?: unknown[] };
+    let filteredFailure: RetrievalServiceError | null = null;
+    try {
+      const collectionFilter = lookupMode === 'collection' && entityType === 'brand' && input.productMentions?.[0] ? { brand: input.productMentions[0] } : lookupMode === 'collection' && entityType === 'category' && input.productMentions?.[0] ? { category: input.productMentions[0] } : {};
+      result = await RetrievalService.search(tenantId, { query, limit: lookupMode === 'collection' ? 10 : 5, filters:{language, ...collectionFilter}, exact_match: false, strategy: 'reranked' }, requestId) as { results?: unknown[] };
+    } catch (error) {
+      filteredFailure = error instanceof RetrievalServiceError ? error : new RetrievalServiceError(503, 'Retrieval service is unavailable.', 'RAG_FILTERED_REQUEST_FAILED', true);
+      result = { results: [] };
+      diagnosticLog('retrieval_language_filter_fallback', { tenant_id: tenantId, request_id: requestId, language, code: filteredFailure.code });
+    }
+    // Knowledge is often authored in English while the customer speaks
+    // Sinhala/Tamil/Singlish. A language miss must not become an outage, and a
+    // transient filtered request failure must not prevent the broader,
+    // tenant-scoped search from running.
+    if(!(result.results||[]).length) {
+      try {
+        result=await RetrievalService.search(tenantId,{query,limit:lookupMode === 'collection' ? 10 : 5,exact_match:false,strategy:'reranked'},requestId) as {results?:unknown[]};
+      } catch (error) {
+        if (filteredFailure) throw error;
+        throw error;
+      }
+    }
     const { buildGroundedContract } = await import('@ai-saas/shared');
-    return buildGroundedContract({ query: input.query, answerType: input.answerType, requestScope: input.requestScope, productMentions: input.productMentions, responseStyle: input.responseStyle, channel: input.channel, locale: input.locale, brandName: input.brandName,
+    return buildGroundedContract({ query: input.query, answerType: input.answerType, requestScope: input.requestScope, productMentions: input.productMentions, lookupMode, entityType, responseStyle: input.responseStyle, channel: input.channel, locale: input.locale, brandName: input.brandName,
       conversationContext: input.conversationContext, conversationPlan: input.conversationPlan, tenantId, evidence: result.results || [] });
   }
 }

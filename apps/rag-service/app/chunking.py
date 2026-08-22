@@ -151,6 +151,7 @@ def _product_content(request: ProductChunkRequest, index: int) -> tuple[str, dic
     fields = [
         ("Product", item.name),
         ("SKU", item.sku),
+        ("Brand", item.brand),
         ("Category", item.category),
         ("Description", item.description),
         ("Price", " ".join(value for value in (item.currency, item.price) if value)),
@@ -162,6 +163,7 @@ def _product_content(request: ProductChunkRequest, index: int) -> tuple[str, dic
     metadata: dict[str, object] = {
         "name": item.name,
         "sku": item.sku or "",
+        "brand": item.brand or "",
         "category": item.category or "",
         "price": item.price or "",
         "currency": item.currency or "",

@@ -1,4 +1,4 @@
-import type { GroundedGenerationRequest, GroundedResponse } from '@ai-saas/shared';
+import { groundedResponseSchema, noEvidenceMessage, type GroundedGenerationRequest, type GroundedResponse } from '@ai-saas/shared';
 import { env } from '../../config/env.js';
 import { RetrievalService } from '../retrieval/retrieval.service.js';
 import { createGenerationProvider } from './generation.provider.js';
@@ -44,7 +44,13 @@ export async function executePreparedResponse(
   provider: GenerationProvider,
   started = performance.now(),
 ): Promise<{ result: GenerationServiceResponse; attempts: ProviderAttempt[] }> {
-  if (shouldSkipGeneration(prepared.request.state)) return { result: skippedResponse(prepared.preview, started), attempts: [] };
+  const request = prepared?.request;
+  if (!request) throw new Error('GROUNDED_REQUEST_MISSING');
+  const preview = prepared?.preview || groundedResponseSchema.parse({
+    template_version: '4.3.0', state: 'no_evidence', answer: noEvidenceMessage(request.locale), product_cards: [], citations: [],
+    fallback: { code: 'NO_EVIDENCE', message: noEvidenceMessage(request.locale), handoff: true }, handoff: true,
+  });
+  if (shouldSkipGeneration(request.state)) return { result: skippedResponse(preview, started), attempts: [] };
   const routing = routeGenerationRequest(prepared.request);
   try {
     const generated = await provider.generate(prepared.request, routing.route);

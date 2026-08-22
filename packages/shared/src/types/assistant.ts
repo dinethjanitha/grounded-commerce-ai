@@ -9,6 +9,8 @@ export const assistantIntentSchema = z.enum([
 ]);
 export const assistantAnswerTypeSchema = z.enum(['general', 'product_details', 'price', 'availability', 'warranty', 'support', 'comparison', 'language_change', 'handoff']);
 export const assistantRequestScopeSchema = z.enum(['specific', 'summary', 'all']);
+export const assistantEntityTypeSchema = z.enum(['product', 'brand', 'category', 'unknown']);
+export const assistantLookupModeSchema = z.enum(['specific', 'collection', 'recommendation']);
 export const assistantSpeechActSchema = z.enum(['greeting', 'introduction', 'question', 'help_request', 'wellbeing', 'follow_up', 'thanks', 'acknowledgement', 'goodbye', 'decline', 'complaint', 'request', 'handoff', 'unknown']);
 export const assistantConversationGoalSchema = z.enum(['get_information', 'choose_product', 'resolve_issue', 'complete_purchase', 'casual_conversation', 'speak_to_human', 'end_conversation', 'change_language', 'unknown']);
 export const assistantLanguageStyleSchema = z.enum(['english', 'sinhala_script', 'sinhala_romanized', 'tamil_script', 'tamil_romanized', 'mixed', 'unknown']);
@@ -38,9 +40,9 @@ export const assistantHandoffDecisionSchema = z.object({
 }).strict();
 
 export const assistantToolNameSchema = z.enum([
-  'knowledge.search', 'products.compare', 'handoff.check_availability', 'handoff.request',
+  'knowledge.search', 'catalog.search', 'products.compare', 'handoff.check_availability', 'handoff.request',
 ]);
-export const agentActionSchema = z.enum(['respond_socially', 'retrieve_knowledge', 'compare_products', 'request_handoff', 'cancel_handoff', 'clarify', 'set_boundary']);
+export const agentActionSchema = z.enum(['respond_socially', 'retrieve_knowledge', 'search_catalog', 'compare_products', 'request_handoff', 'cancel_handoff', 'clarify', 'set_boundary']);
 export const agentPlanSchema = z.object({
   action: agentActionSchema,
   intent: assistantIntentSchema,
@@ -49,6 +51,8 @@ export const agentPlanSchema = z.object({
   tool_name: assistantToolNameSchema.nullable(),
   query: z.string().trim().max(2_000).nullable(),
   product_mentions: z.array(z.string().trim().min(1).max(200)).max(5),
+  entity_type: assistantEntityTypeSchema.default('unknown'),
+  lookup_mode: assistantLookupModeSchema.default('specific'),
   conversation_goal: assistantConversationGoalSchema.default('unknown'),
   requested_information: z.array(z.string().trim().min(1).max(120)).max(8).default([]),
   missing_information: z.array(z.string().trim().min(1).max(120)).max(8).default([]),
@@ -116,6 +120,8 @@ export const assistantIntentDecisionSchema = z.object({
   casual_reply: z.string().trim().min(1).max(1_000).nullable().default(null),
   canonical_query: z.string().trim().min(1).max(2_000).nullable().default(null),
   product_mentions: z.array(z.string().trim().min(1).max(200)).max(5).default([]),
+  entity_type: assistantEntityTypeSchema.default('unknown'),
+  lookup_mode: assistantLookupModeSchema.default('specific'),
   requested_locale: conversationLocaleSchema.nullable().default(null),
   conversation_goal: assistantConversationGoalSchema.default('unknown'),
   requested_information: z.array(z.string().trim().min(1).max(120)).max(8).default([]),
@@ -128,6 +134,8 @@ export type AssistantTurnResult = z.infer<typeof assistantTurnResultSchema>;
 export type AssistantIntentDecision = z.infer<typeof assistantIntentDecisionSchema>;
 export type AssistantAnswerType = z.infer<typeof assistantAnswerTypeSchema>;
 export type AssistantRequestScope = z.infer<typeof assistantRequestScopeSchema>;
+export type AssistantEntityType = z.infer<typeof assistantEntityTypeSchema>;
+export type AssistantLookupMode = z.infer<typeof assistantLookupModeSchema>;
 export type AssistantSpeechAct = z.infer<typeof assistantSpeechActSchema>;
 export type AssistantConversationGoal = z.infer<typeof assistantConversationGoalSchema>;
 export type AssistantLanguageStyle = z.infer<typeof assistantLanguageStyleSchema>;

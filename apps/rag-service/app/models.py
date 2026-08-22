@@ -47,6 +47,7 @@ class FaqChunkRequest(StrictModel):
 class ProductItem(StrictModel):
     sku: str | None = Field(default=None, max_length=120)
     name: str = Field(min_length=1, max_length=500)
+    brand: str | None = Field(default=None, max_length=200)
     description: str | None = Field(default=None, max_length=20_000)
     price: str | None = Field(default=None, max_length=100)
     currency: str | None = Field(default=None, max_length=10)
@@ -90,6 +91,7 @@ class ChunkPreviewResponse(StrictModel):
 class RetrievalFilters(StrictModel):
     knowledge_kind: Literal["product", "faq", "policy", "article"] | None = None
     category: str | None = Field(default=None, min_length=1, max_length=200)
+    brand: str | None = Field(default=None, min_length=1, max_length=200)
     source: str | None = Field(default=None, min_length=1, max_length=500)
     language: LanguageCode | None = None
     availability: str | None = Field(default=None, min_length=1, max_length=100)

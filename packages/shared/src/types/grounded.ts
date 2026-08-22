@@ -22,7 +22,7 @@ export const groundedEvidenceReferenceSchema = z.object({
 }).strict();
 
 export const productCardSchema = z.object({
-  name: z.string().min(1).max(500), sku: z.string().max(120).nullable(), price: z.string().max(100).nullable(), sale_price: z.string().max(100).nullable(),
+  name: z.string().min(1).max(500), sku: z.string().max(120).nullable(), brand: z.string().max(200).nullable().default(null), price: z.string().max(100).nullable(), sale_price: z.string().max(100).nullable(),
   currency: z.string().regex(/^[A-Z]{3}$/).nullable(), availability: z.string().max(100).nullable(), image_url: z.string().url().nullable(), product_url: z.string().url().nullable(),
   category: z.string().max(200).nullable(), source_reference: z.string().regex(/^e\d+$/), buy_enabled: z.boolean(), warnings: z.array(z.string()).max(10),
 }).strict();
@@ -63,10 +63,11 @@ function safeProductMention(value: string) {
   return value.replace(/[<>\"'`\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
 }
 
-export function noEvidenceMessage(locale: string, productMentions: string[] = []) {
+export function noEvidenceMessage(locale: string, productMentions: string[] = [], lookupMode: 'specific' | 'collection' | 'recommendation' = 'specific') {
   const mention = safeProductMention(productMentions.find((value) => value.trim()) || '');
   if (!mention) return SAFE_FALLBACK_MESSAGE;
   const normalizedLocale = locale.toLocaleLowerCase();
+  if (lookupMode === 'collection') return `I couldn't find any published products matching "${mention}" in the current catalog.`;
   if (normalizedLocale.startsWith('si-latn')) return `Mata danata catalog eke \"${mention}\" kiyala published product match ekak hambune naha. Product name eka nathnam code eka check karala aye try karanna.`;
   if (normalizedLocale.startsWith('si')) return `දැනට catalog එකේ \"${mention}\" ලෙස ප්‍රකාශිත නිෂ්පාදන ගැළපීමක් හමු නොවීය. නම හෝ code එක පරීක්ෂා කර නැවත උත්සාහ කරන්න.`;
   if (normalizedLocale.startsWith('ta-latn')) return `Current catalog-la \"${mention}\"-ku published product match kidaikkala. Product name illa code-a check panni marubadiyum try pannunga.`;
@@ -91,6 +92,7 @@ function canonicalProductEvidence(content: unknown, card: ProductCard | undefine
   const lines = [
     `Product: ${clean(card.name)}`,
     card.sku ? `SKU: ${clean(card.sku)}` : null,
+    card.brand ? `Brand: ${clean(card.brand)}` : null,
     card.price ? `Price: ${clean(card.price)}` : null,
     card.sale_price ? `Sale price: ${clean(card.sale_price)}` : null,
     card.currency ? `Currency: ${card.currency}` : null,
@@ -126,7 +128,8 @@ function normalizedSourceLocation(value: unknown): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value as Record<string, unknown>).slice(0, 30));
 }
 
-export function buildGroundedContract(input: { query: string; answerType?: 'general'|'product_details'|'price'|'availability'|'warranty'|'support'|'comparison'|'language_change'|'handoff'; requestScope?: 'specific'|'summary'|'all'; responseStyle?: z.infer<typeof groundedResponseStyleSchema>; locale: string; channel: 'playground' | 'web' | 'whatsapp'; tenantId?: string; brandName?: string; evidence: unknown[]; productMentions?: string[]; conversationContext?: z.infer<typeof conversationContextSchema>; conversationPlan?: z.infer<typeof conversationPlanContextSchema> }): { request: GroundedGenerationRequest; preview: GroundedResponse } {
+export function buildGroundedContract(input: { query: string; answerType?: 'general'|'product_details'|'price'|'availability'|'warranty'|'support'|'comparison'|'language_change'|'handoff'; requestScope?: 'specific'|'summary'|'all'; responseStyle?: z.infer<typeof groundedResponseStyleSchema>; locale: string; channel: 'playground' | 'web' | 'whatsapp'; tenantId?: string; brandName?: string; evidence: unknown[]; productMentions?: string[]; lookupMode?: 'specific'|'collection'|'recommendation'; entityType?: 'product'|'brand'|'category'|'unknown'; conversationContext?: z.infer<typeof conversationContextSchema>; conversationPlan?: z.infer<typeof conversationPlanContextSchema> }): { request: GroundedGenerationRequest; preview: GroundedResponse } {
+  const effectiveLookupMode = input.lookupMode || (/\b(?:any|which|what|list|show|do you have|available)\b.{0,80}\b(?:products?|items?|models?|options?|brands?|categories?)\b/i.test(input.query) ? 'collection' : 'specific');
   const safeEvidence = input.evidence.map((raw, index) => {
     const e = raw as Record<string, any>;
     if (input.tenantId && e.tenant_id && e.tenant_id !== input.tenantId) throw new Error('Cross-tenant evidence rejected.');
@@ -154,7 +157,7 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
     const salePrice = p.sale_price == null || p.sale_price === '' ? null : String(p.sale_price);
     const currency = p.currency && /^[A-Za-z]{3}$/.test(String(p.currency).trim()) ? String(p.currency).trim().toUpperCase() : null;
     const cardWarnings = [...(price ? [] : ['PRICE_MISSING']), ...(price && !currency ? ['CURRENCY_MISSING'] : []), ...(productUrl ? [] : ['PRODUCT_URL_MISSING']), ...(image || !p.image_url ? [] : ['IMAGE_URL_INVALID']), ...(p.currency && !currency ? ['CURRENCY_INVALID'] : []), ...(p.availability ? [] : ['AVAILABILITY_UNKNOWN'])];
-    const card = productCardSchema.parse({ name, sku: p.sku || p.product_code || null, price, sale_price: salePrice, currency, availability: p.availability ?? null, image_url: image, product_url: productUrl, category: p.category ?? null, source_reference: item.ref.reference_id, buy_enabled: Boolean(productUrl), warnings: cardWarnings });
+    const card = productCardSchema.parse({ name, sku: p.sku || p.product_code || null, brand: p.brand ?? null, price, sale_price: salePrice, currency, availability: p.availability ?? null, image_url: image, product_url: productUrl, category: p.category ?? null, source_reference: item.ref.reference_id, buy_enabled: Boolean(productUrl), warnings: cardWarnings });
     productCards.push(card);
   }
   const normalizeQuery = (value: string) => value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
@@ -169,7 +172,10 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
       return normalizedMentions.some((mention) => normalizedValue.includes(mention) || mention.includes(normalizedValue));
     }))
     : [];
-  const selectedProductCards = normalizedMentions.length ? mentionedProducts : exactProducts.length ? exactProducts : productCards;
+  const collectionMatches = effectiveLookupMode === 'collection' && normalizedMentions.length
+    ? productCards.filter((card) => [card.brand, card.category].filter((value): value is string => Boolean(value)).some((value) => normalizedMentions.some((mention) => normalizeQuery(value) === mention || normalizeQuery(value).includes(mention))))
+    : [];
+  const selectedProductCards = effectiveLookupMode === 'collection' ? collectionMatches : normalizedMentions.length ? mentionedProducts : exactProducts.length ? exactProducts : productCards;
   const productKeys = new Map<string, string>(); let conflict = false;
   for (const card of selectedProductCards) { const key = card.sku?.toLowerCase(); if (!key) continue; const value = JSON.stringify([card.price, card.sale_price, card.currency, card.availability]); if (productKeys.has(key) && productKeys.get(key) !== value) conflict = true; productKeys.set(key, value); }
   const orderedCards = [...selectedProductCards].sort((a, b) => {
@@ -186,13 +192,13 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
   }
   const selectedProductReferences = new Set(deduplicatedProductCards.map((card) => card.source_reference));
   const selectedEvidence = safeEvidence.filter((item) => item.sourceType !== 'product' || selectedProductReferences.has(item.ref.reference_id));
-  const normalizedEvidence = normalizeQuery(safeEvidence.map((item) => [item.ref.source_title, item.raw.content, item.raw.title, item.raw.product?.name, item.raw.product?.product_name, item.raw.product?.sku, item.raw.product?.product_code].filter((value) => typeof value === 'string').join(' ')).join(' '));
+  const normalizedEvidence = normalizeQuery(safeEvidence.map((item) => [item.ref.source_title, item.raw.content, item.raw.title, item.raw.product?.name, item.raw.product?.product_name, item.raw.product?.sku, item.raw.product?.product_code, item.raw.product?.brand, item.raw.product?.category].filter((value) => typeof value === 'string').join(' ')).join(' '));
   const explicitProductMismatch = normalizedMentions.length > 0 && !normalizedMentions.some((mention) => normalizedEvidence.includes(mention));
   const responseEvidence = explicitProductMismatch ? [] : selectedEvidence;
   const invalidProduct = deduplicatedProductCards.some((card) => card.warnings.length > 0);
   const humanRequested = /\b(human|person|agent|representative|team member)\b/i.test(input.query);
   const state = humanRequested ? 'human_handoff' : selectedEvidence.length === 0 || explicitProductMismatch ? 'no_evidence' : conflict ? 'conflicting_evidence' : invalidProduct ? 'partially_supported' : 'supported';
-  const fallback = fallbackForGroundedState(state, state === 'no_evidence' ? noEvidenceMessage(input.locale, input.productMentions) : undefined);
+  const fallback = fallbackForGroundedState(state, state === 'no_evidence' ? noEvidenceMessage(input.locale, input.productMentions, effectiveLookupMode) : undefined);
   const citations = responseEvidence.map((x) => ({ reference_id: x.ref.reference_id, label: `${x.ref.source_title}${x.ref.page ? `, page ${x.ref.page}` : ''}`, source_title: x.ref.source_title, page: x.ref.page }));
   const preview = groundedResponseSchema.parse({ template_version: '4.3.0', state, answer: fallback ? fallback.message : '', product_cards: conflict || state === 'human_handoff' || state === 'no_evidence' ? [] : deduplicatedProductCards, citations, fallback, handoff: Boolean(fallback?.handoff) });
   const brandName = String(input.brandName || '').replace(/[<>\u0000-\u001f]/g, '').slice(0, 255);

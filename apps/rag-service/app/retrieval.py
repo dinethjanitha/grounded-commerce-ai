@@ -154,7 +154,7 @@ class HybridRetriever:
     async def _semantic(self, tenant_id, generation, vector, request, limit):
         filters = request.filters
         conditions = [models.FieldCondition(key="index_generation", match=models.MatchValue(value=generation["generation"]))]
-        for key, value in (("knowledge_kind", filters.knowledge_kind), ("category", filters.category),
+        for key, value in (("knowledge_kind", filters.knowledge_kind), ("category", filters.category), ("brand", filters.brand),
                            ("source", filters.source), ("language", filters.language),
                            ("availability", filters.availability)):
             if value is not None:
@@ -181,6 +181,7 @@ class HybridRetriever:
             AND ($4::text IS NULL OR i.kind=$4) AND ($5::text IS NULL OR l.category=$5)
             AND ($6::text IS NULL OR l.source=$6) AND ($7::text IS NULL OR l.language=$7)
             AND ($8::text IS NULL OR l.availability=$8)
+            AND ($11::text IS NULL OR lower(coalesce(l.metadata->>'brand',''))=lower($11))
             AND (l.search_vector @@ plainto_tsquery('simple',$3) OR ($10 AND
               (lower(coalesce(l.sku,''))=lower($3) OR lower(coalesce(l.product_code,''))=lower($3)
                OR lower(coalesce(l.product_name,''))=lower($3))))
@@ -188,7 +189,7 @@ class HybridRetriever:
           JOIN knowledge_item_versions v ON v.tenant_id=ranked.tenant_id AND v.id=ranked.version_id
           ORDER BY exact_match DESC, text_score DESC, version_id, chunk_id LIMIT $9""",
           UUID(tenant_id), generation_id, query, filters.knowledge_kind, filters.category, filters.source,
-          filters.language, filters.availability, limit, request.exact_match)
+          filters.language, filters.availability, limit, request.exact_match, filters.brand)
         candidates = []
         for rank, row in enumerate(rows, 1):
             raw_metadata = row["metadata"] or {}

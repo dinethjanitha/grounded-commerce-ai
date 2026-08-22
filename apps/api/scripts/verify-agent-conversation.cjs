@@ -6,6 +6,7 @@ const { resolveConversationDecision, socialMessage } = require('../dist/modules/
 const { IntentRouter } = require('../dist/modules/assistant/intent-router.js');
 const { planRetrievalQuery } = require('../dist/modules/assistant/retrieval-query-planner.js');
 const { buildOpenRouterRequest } = require('../dist/modules/generation/generation.provider.js');
+const { executePreparedResponse } = require('../dist/modules/generation/generation.service.js');
 const { buildGroundedContract } = require('@ai-saas/shared');
 
 const product = {
@@ -109,8 +110,56 @@ assert.equal(generationInput.request_scope, 'all');
 assert.deepEqual(generationInput.response_style, { tone: 'warm', length: 'detailed', objective: 'assist' });
 assert.match(generationInput.task, /include every relevant fact supported by the supplied evidence/i);
 
+const appleCollection = buildGroundedContract({
+  query: 'there is any apple products?',
+  answerType: 'product_details',
+  requestScope: 'summary',
+  productMentions: ['apple'],
+  lookupMode: 'collection',
+  entityType: 'brand',
+  locale: 'en',
+  channel: 'web',
+  evidence: [
+    { knowledge_item_id: '10000000-0000-4000-8000-000000000003', revision_id: '20000000-0000-4000-8000-000000000003', chunk_id: 'apple-airpods', chunk_type: 'product', title: 'AirPods Pro', content: 'Apple AirPods Pro', product: { name: 'AirPods Pro', brand: 'Apple', sku: 'APPLE-AIRPODS', price: '249.00', currency: 'USD', availability: 'in_stock', product_url: 'https://example.com/airpods' } },
+    { knowledge_item_id: '10000000-0000-4000-8000-000000000004', revision_id: '20000000-0000-4000-8000-000000000004', chunk_id: 'apple-watch', chunk_type: 'product', title: 'Apple Watch', content: 'Apple Watch Series 9', product: { name: 'Apple Watch Series 9', brand: 'Apple', sku: 'APPLE-WATCH-9', price: '399.00', currency: 'USD', availability: 'in_stock', product_url: 'https://example.com/watch' } },
+  ],
+});
+assert.equal(appleCollection.preview.state, 'supported');
+assert.equal(appleCollection.preview.product_cards.length, 2);
+assert.equal(appleCollection.preview.product_cards[0].brand, 'Apple');
+const noApple = buildGroundedContract({ query: 'there is any apple products?', answerType: 'product_details', productMentions: ['apple'], lookupMode: 'collection', entityType: 'brand', locale: 'en', channel: 'web', evidence: [{ knowledge_item_id: '10000000-0000-4000-8000-000000000005', revision_id: '20000000-0000-4000-8000-000000000005', chunk_id: 'trailcharge', chunk_type: 'product', title: 'TrailCharge 20000', content: 'Northstar power bank', product: { name: 'TrailCharge 20000', brand: 'Northstar', sku: 'NS-PWR-200' } }] });
+assert.equal(noApple.preview.state, 'no_evidence');
+assert.match(noApple.preview.fallback.message, /published products matching "apple"/i);
+
+async function verifyNullPreviewSafety() {
+  const noEvidencePrepared = { ...prepared, preview: null };
+  const execution = await executePreparedResponse(noEvidencePrepared, { generate: async () => { throw new Error('provider must not be called for no evidence'); } });
+  assert.equal(execution.result.generation.status, 'skipped');
+  assert.equal(execution.result.response.state, 'no_evidence');
+  assert.match(execution.result.response.answer, /verified information/i);
+}
+const unrelatedProduct = buildGroundedContract({
+  query: 'can i know details about i phone 14?',
+  answerType: 'product_details',
+  requestScope: 'specific',
+  productMentions: ['iphone 14'],
+  locale: 'en',
+  channel: 'web',
+  evidence: [{
+    knowledge_item_id: '10000000-0000-4000-8000-000000000002',
+    revision_id: '20000000-0000-4000-8000-000000000002',
+    chunk_id: '30000000-0000-4000-8000-000000000002',
+    chunk_type: 'product',
+    title: 'AeroBuds Pro',
+    content: 'AeroBuds Pro wireless headphones.',
+    product: { name: 'AeroBuds Pro', sku: 'NS-AUDIO-100', price: '49.99', currency: 'USD', availability: 'in_stock' },
+  }],
+});
+assert.equal(unrelatedProduct.preview.state, 'no_evidence', 'Unrelated product evidence was accepted for a specific product request.');
+
 const routerSource = fs.readFileSync(path.join(__dirname, '../src/modules/assistant/intent-router.ts'), 'utf8');
 const orchestratorSource = fs.readFileSync(path.join(__dirname, '../src/modules/assistant/agent-orchestrator.ts'), 'utf8');
+const retrievalSource = fs.readFileSync(path.join(__dirname, '../src/modules/retrieval/retrieval.service.ts'), 'utf8');
 assert.match(routerSource, /product_details for specifications\/features\/all details/);
 assert.match(orchestratorSource, /verified_active_product:customerContext\.active_product/);
 assert.match(orchestratorSource, /previousAssistant===localized\[style\]\.discovery/);
@@ -121,9 +170,18 @@ assert.match(orchestratorSource, /customer_name:customerContext\.customer_name/)
 assert.match(orchestratorSource, /previous_semantic_state:customerContext\.semantic_state/);
 assert.match(orchestratorSource, /conversationPlan:\{conversation_goal:routed\.decision\.conversation_goal/);
 assert.match(routerSource, /conversation_goal describes the customer outcome/);
+assert.match(routerSource, /FACTUAL_REQUEST_OVERRIDES_SOCIAL/);
+assert.match(routerSource, /inferModelMention/);
+assert.match(retrievalSource, /const maxAttempts = 2/);
+assert.match(retrievalSource, /exact_match: false/);
+assert.match(retrievalSource, /RAG_MALFORMED_RESPONSE/);
+assert.match(retrievalSource, /retrieval_language_filter_fallback/);
+assert.match(orchestratorSource, /repairMojibake/);
+assert.match(orchestratorSource, /const safeResponse=executed\.result\.response\|\|prepared\.preview/);
+assert.match(orchestratorSource, /const fallbackMessage=grounded\.fallback\?\.message/);
 assert.match(orchestratorSource, /semantic_state:\{intent:routed\.decision\.intent/);
 assert.match(orchestratorSource, /HandoffService\.cancel\(input\.tenantId,input\.conversationId,input\.operationId,null\)/);
-assert.ok((orchestratorSource.match(/else if\(grounded\.state==='no_evidence'\)\{kind='clarification';grounded=null;/g) || []).length >= 2, 'all no-evidence orchestration branches must clear grounded data');
+assert.ok((orchestratorSource.match(/grounded=null;references=\[\];/g) || []).length >= 2, 'all no-evidence orchestration branches must clear grounded data');
 
 async function verifyConversationRouting(){
   const provider={classify:async(message)=>{const lower=message.toLowerCase();if(lower.includes('viewstand'))return{decision:providerDecision({intent:'product_search',answer_type:'price',scope:'specific',speech_act:'question',product_mentions:['viewstand foldable'],canonical_query:'What is the price of ViewStand Foldable?'}),attempts:[]};if(lower.includes('iphone')||lower.includes('i phones'))return{decision:providerDecision({intent:'product_search',answer_type:'price',scope:'specific',speech_act:'question',product_mentions:[lower.includes('12')?'iphone 12':'iphone'],canonical_query:'What is the price of the iPhone?'}),attempts:[]};return{decision:providerDecision({intent:'human_request',answer_type:message.includes('order')?'support':'general',speech_act:'question',casual_reply:message.includes('help me')||message.includes('how are you')?'Of course. What can I help you with?':null}),attempts:[]};}};
@@ -154,6 +212,14 @@ async function verifyConversationRouting(){
   const viewStandPrice=await router.route('can i know price about ViewStand Foldable','en',{});assert.equal(viewStandPrice.decision.intent,'product_search');
   assert.deepEqual(viewStandPrice.decision.product_mentions,['viewstand foldable']);
   const iphonePrice=await router.route('can i know price details iphone 12?','en',{});assert.deepEqual(iphonePrice.decision.product_mentions,['iphone 12']);
+  const collectionRouter=new IntentRouter({classify:async()=>({decision:providerDecision({intent:'product_search',answer_type:'product_details',scope:'summary',product_mentions:['Apple'],entity_type:'brand',lookup_mode:'collection',canonical_query:'Which Apple products are available?'}),attempts:[]})});
+  const collection=await collectionRouter.route('there is any apple products?','en',{});assert.equal(collection.decision.lookup_mode,'collection');assert.equal(collection.decision.entity_type,'brand');
+  const factualHelpRouter=new IntentRouter({classify:async()=>({decision:providerDecision({intent:'social',confidence:.91,speech_act:'help_request',answer_type:'general',product_mentions:[],canonical_query:null,casual_reply:'Of course, I can help.'}),attempts:[]})});
+  const factualHelp=await factualHelpRouter.route('can i know details about i phone 14?','en',{});
+  assert.equal(factualHelp.decision.intent,'product_search','Factual product request was incorrectly routed to social.');
+  assert.equal(factualHelp.decision.answer_type,'product_details');
+  assert.deepEqual(factualHelp.decision.product_mentions,['iphone 14']);
+  assert.equal(factualHelp.decision.reason_code,'FACTUAL_REQUEST_OVERRIDES_SOCIAL');
   const closureRouter=new IntentRouter({classify:async(message)=>({decision:providerDecision({intent:'support',confidence:.96,speech_act:message.includes('hari')?'acknowledgement':'decline',answer_type:'support',casual_reply:message.includes('hari')?'Hari hari. Thawa udawwak onam kiyanna.':'Hari, awulak naha.'}),attempts:[]})});
   assert.equal((await closureRouter.route('hari hari ok','si-Latn',{})).decision.intent,'social');
   assert.equal((await closureRouter.route('na danata echcharai','si-Latn',{})).decision.intent,'goodbye');
@@ -165,4 +231,4 @@ async function verifyConversationRouting(){
   assert.equal(planned.recommended_action,'search_knowledge');
 }
 
-verifyConversationRouting().then(()=>console.log('Agent conversation regression passed: natural casual routing, semantic follow-ups, safe handoff decisions, active-product resolution, and repetition protection.')).catch(error=>{console.error(error);process.exit(1);});
+verifyConversationRouting().then(verifyNullPreviewSafety).then(()=>console.log('Agent conversation regression passed: natural casual routing, semantic follow-ups, safe handoff decisions, active-product resolution, repetition protection, and null-preview safety.')).catch(error=>{console.error(error);process.exit(1);});
