@@ -12,6 +12,7 @@ import {
   documentImportIdSchema, documentChunkIdSchema, documentJobIdSchema, documentImportListQuerySchema,
   documentChunksQuerySchema, documentMetadataUpdateSchema, documentChunkCorrectionSchema, documentChunkDecisionSchema,
   assistantProfileSchema,
+  assistantBehaviorPolicySchema,
   agentProfileUpdateSchema, agentPresenceUpdateSchema, agentListQuerySchema,
 } from '@ai-saas/shared';
 import { authenticateJwt, AuthenticatedRequest, requireRoles } from '../../middleware/auth.middleware.js';
@@ -28,6 +29,7 @@ import { UsageService } from '../usage/usage.service.js';
 import { AssistantProfileService } from '../assistant/assistant-profile.service.js';
 import { z } from 'zod';
 import { AgentService } from './agent.service.js';
+import { AssistantBehaviorService } from '../assistant/assistant-behavior.service.js';
 
 export const publicTenantRouter = Router();
 export const tenantRouter = Router();
@@ -75,6 +77,14 @@ tenantRouter.get('/assistant-profile', async (req: AuthenticatedRequest, res: Re
 tenantRouter.patch('/assistant-profile', requireRoles('owner','admin'), async (req: AuthenticatedRequest,res: Response) => {
   try { res.json({ profile: await AssistantProfileService.update(req.tenantId!,{userId:req.user!.userId,requestId:String(req.header('X-Request-ID')||'')},assistantProfileSchema.parse(req.body)) }); }
   catch (error) { sendError(res,error,'Assistant profile could not be updated.'); }
+});
+tenantRouter.get('/assistant-behavior', async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ policy: await AssistantBehaviorService.get(req.tenantId!) }); }
+  catch (error) { sendError(res, error, 'Assistant behavior could not be loaded.'); }
+});
+tenantRouter.put('/assistant-behavior', requireRoles('owner','admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ policy: await AssistantBehaviorService.update(req.tenantId!, { userId: req.user!.userId, requestId: String(req.header('X-Request-ID') || '') }, assistantBehaviorPolicySchema.parse(req.body)) }); }
+  catch (error) { sendError(res, error, 'Assistant behavior could not be updated.'); }
 });
 
 function knowledgeContext(req: AuthenticatedRequest) {

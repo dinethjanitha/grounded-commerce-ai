@@ -207,17 +207,17 @@ async function verifyRls() {
         has_table_privilege(current_user,table_name,'INSERT') AS can_insert,
         has_table_privilege(current_user,table_name,'UPDATE') AS can_update,
         has_table_privilege(current_user,table_name,'DELETE') AS can_delete
-      FROM (VALUES ('tenant_assistant_profiles'),('conversation_agent_states'),('assistant_turn_decisions'),('conversion_events')) AS tables(table_name)
+      FROM (VALUES ('tenant_assistant_profiles'),('tenant_assistant_behavior_policies'),('conversation_agent_states'),('assistant_turn_decisions'),('conversion_events')) AS tables(table_name)
     `;
-    if(orchestrationAcl.length!==4||orchestrationAcl.some((table)=>!table.can_select||!table.can_insert||table.can_delete)
+    if(orchestrationAcl.length!==5||orchestrationAcl.some((table)=>!table.can_select||!table.can_insert||table.can_delete)
       ||orchestrationAcl.filter((table)=>['assistant_turn_decisions','conversion_events'].includes(table.table_name)).some((table)=>table.can_update)){
       throw new Error('Assistant orchestration ACL is not least-privilege compliant.');
     }
     const orchestrationRls = await adminSql`
       SELECT relname,relrowsecurity,relforcerowsecurity FROM pg_class
-      WHERE relname IN ('tenant_assistant_profiles','conversation_agent_states','assistant_turn_decisions','conversion_events')
+      WHERE relname IN ('tenant_assistant_profiles','tenant_assistant_behavior_policies','conversation_agent_states','assistant_turn_decisions','conversion_events')
     `;
-    if(orchestrationRls.length!==4||orchestrationRls.some((table)=>!table.relrowsecurity||!table.relforcerowsecurity))throw new Error('Assistant orchestration tables do not enforce tenant RLS.');
+    if(orchestrationRls.length!==5||orchestrationRls.some((table)=>!table.relrowsecurity||!table.relforcerowsecurity))throw new Error('Assistant orchestration tables do not enforce tenant RLS.');
     const conversationForeignKeys = await adminSql`
       SELECT conname FROM pg_constraint WHERE contype='f' AND conname IN (
         'conversation_identities_tenant_customer_fkey','conversation_identities_tenant_user_fkey',

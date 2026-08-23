@@ -23,6 +23,9 @@ export interface PlaygroundMessage { id:string;conversation_id:string;sequence_n
 export interface AssistantProfile {assistant_name:string;company_identity:string;tone:'professional'|'friendly'|'warm'|'concise';response_length:'short'|'balanced'|'detailed';welcome_enabled:boolean;welcome_message:string;goodbye_enabled:boolean;goodbye_message:string;default_locale:string;supported_locales:string[];sales_objective:'assist'|'recommend'|'convert';cta_wording:string;handoff_wording:string;enabled_capabilities:Array<'knowledge_search'|'product_comparison'|'handoff_request'>}
 export async function getAssistantProfile(){return (await dashboardApi.get<{profile:AssistantProfile}>('/tenant/assistant-profile')).data.profile;}
 export async function updateAssistantProfile(profile:AssistantProfile){return (await dashboardApi.patch<{profile:AssistantProfile}>('/tenant/assistant-profile',profile)).data.profile;}
+export interface AssistantBehaviorPolicy {mode:'hybrid'|'agent_led';greeting:'agent'|'template'|'disabled';social:'agent'|'template'|'disabled';clarification:'agent'|'template'|'disabled';no_evidence:'agent'|'template'|'disabled';handoff:'agent'|'template'|'disabled';custom_instructions:string}
+export async function getAssistantBehavior(){return (await dashboardApi.get<{policy:AssistantBehaviorPolicy}>('/tenant/assistant-behavior')).data.policy;}
+export async function updateAssistantBehavior(policy:AssistantBehaviorPolicy){return (await dashboardApi.put<{policy:AssistantBehaviorPolicy}>('/tenant/assistant-behavior',policy)).data.policy;}
 
 export async function listPlaygroundConversations(){return (await dashboardApi.get<{conversations:PlaygroundConversation[];next_cursor:string|null}>('/tenant/conversations',{params:{limit:50}})).data;}
 export async function createPlaygroundConversation(locale='en'){return (await dashboardApi.post<{conversation:PlaygroundConversation}>('/tenant/conversations',{channel:'playground',locale})).data.conversation;}
