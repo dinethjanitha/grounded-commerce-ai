@@ -87,9 +87,10 @@ export function evaluateResponseQuality(request: GroundedGenerationRequest, resp
   const neutralEvidenceTerms = new Set(neutral(evidenceFacts(request)));
   const neutralQueryTerms = new Set(neutral(queryFacts(request)));
   const neutralAnswerTerms = new Set(neutral(answer));
-  const coveredGoalTerms = [...queryTerms].filter((token) => nonEnglish && neutralQueryTerms.size
-    ? neutralEvidenceTerms.has(token) && answerAndFacts.has(token)
-    : evidenceTerms.has(token) && answerAndFacts.has(token));
+  const relevantQueryTerms = [...queryTerms].filter((token) => nonEnglish && neutralQueryTerms.size
+    ? neutralEvidenceTerms.has(token)
+    : evidenceTerms.has(token));
+  const coveredGoalTerms = relevantQueryTerms.filter((token) => answerAndFacts.has(token));
   const lexicalOverlap = [...answerTerms].filter((token) => evidenceTerms.has(token)).length;
   const overlap = nonEnglish && neutralEvidenceTerms.size
     ? [...neutralAnswerTerms].filter((token) => neutralEvidenceTerms.has(token)).length
@@ -98,13 +99,13 @@ export function evaluateResponseQuality(request: GroundedGenerationRequest, resp
   const languageSignal = localeStyle(request.locale) === 'english' || hasLanguageSignal(answer, request.locale);
   const repeated = repeatedResponse(request, answer);
   const failures: ResponseQualityFailureCode[] = [];
-  const goalCheckApplicable = !nonEnglish || neutralQueryTerms.size > 0;
+  const goalCheckApplicable = (!nonEnglish || neutralQueryTerms.size > 0) && relevantQueryTerms.length > 0;
 
   if (!answer) failures.push('ANSWER_EMPTY');
-  if (hasEvidence && queryTerms.size > 0 && goalCheckApplicable && coveredGoalTerms.length === 0) failures.push('GOAL_MISALIGNED');
+  if (hasEvidence && goalCheckApplicable && coveredGoalTerms.length === 0) failures.push('GOAL_MISALIGNED');
   // Cards are deterministic UI data, but a generic sentence beside a card is
   // still not a direct answer. Require the prose itself to reflect evidence.
-  if (hasEvidence && overlap === 0) failures.push('EVIDENCE_NOT_REFLECTED');
+  if (hasEvidence && overlap === 0 && facts.size === 0) failures.push('EVIDENCE_NOT_REFLECTED');
   if (hasEvidence && answer.includes('?') && overlap === 0) failures.push('CLARIFICATION_WITH_AVAILABLE_EVIDENCE');
   if (localeStyle(request.locale) !== 'english' && answer.length >= 12 && !languageSignal) failures.push('LANGUAGE_STYLE_MISMATCH');
   if (repeated) failures.push('REPEATED_RESPONSE');

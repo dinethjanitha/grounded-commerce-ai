@@ -7,7 +7,8 @@ function compact(value: string) {
 
 const handoffAffirmationPattern = /^(?:yes|yeah|yep|yup|sure|okay|ok|please|go ahead|do it|that would be great|that(?:'s| is) fine)\b/i;
 const handoffOfferPattern = /\b(?:connect|team|human|agent|support queue|support team|representative|someone from support)\b/i;
-const supportSignalPattern = /\b(?:warranty|guarantee|return|refund|repair|shipping|delivery|support|issue|problem|policy|service)\b/i;
+const warrantySignalPattern = /\b(?:warranty|warrenty|warrnenty|guarantee|guarentee|waranti)\b/i;
+const supportSignalPattern = /\b(?:warranty|warrenty|warrnenty|guarantee|guarentee|waranti|return|refund|repair|shipping|delivery|support|issue|problem|policy|service)\b/i;
 const productDetailsSignalPattern = /\b(?:product|details?|information|features?|specifications?|full information)\b/i;
 const handoffSignalPattern = /\b(?:human|person|agent|representative|team|support staff|take over|speak to|talk to|connect me|live support)\b/i;
 
@@ -31,6 +32,26 @@ export function normalizeCurrentMessageDecision(result: IntentRoutingResult, mes
       answer_type: 'product_details',
       speech_act: raw.speech_act === 'unknown' ? 'question' : raw.speech_act,
       reason_code: 'CURRENT_PRODUCT_REQUEST_OVERRIDES_CONTEXT',
+      recommended_action: 'search_knowledge',
+    }) };
+  }
+  if (warrantySignalPattern.test(text)) {
+    return { ...result, decision: assistantIntentDecisionSchema.parse({
+      ...raw,
+      intent: 'support',
+      answer_type: 'warranty',
+      speech_act: raw.speech_act === 'unknown' ? 'question' : raw.speech_act,
+      reason_code: 'CURRENT_WARRANTY_REQUEST_OVERRIDES_CONTEXT',
+      recommended_action: 'search_knowledge',
+    }) };
+  }
+  if ((raw.intent === 'product_search' || raw.intent === 'product_comparison') && supportSignalPattern.test(text)) {
+    return { ...result, decision: assistantIntentDecisionSchema.parse({
+      ...raw,
+      intent: 'support',
+      answer_type: 'support',
+      speech_act: raw.speech_act === 'unknown' ? 'question' : raw.speech_act,
+      reason_code: 'CURRENT_SUPPORT_REQUEST_OVERRIDES_CONTEXT',
       recommended_action: 'search_knowledge',
     }) };
   }

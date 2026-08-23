@@ -23,8 +23,8 @@ const declineAssistancePattern = /^(?:no|nah|nope)\s+(?:thanks?|thank you|need|m
 const frustrationPattern = /\b(?:not working|doesn't work|doesnt work|still not working|still not work|getting worse|frustrat(?:ed|ing)|terrible|useless|broken|damn|fuck)\b/i;
 const recommendationPattern = /\b(?:recommend|recommendation|suggest|suggestion)\b/i;
 const comparisonPattern = /\b(?:compare|comparison|difference between|versus|vs\.?|better than)\b/i;
-const warrantyPattern = /\b(?:warranty|warrenty|guarantee|waranti)\b/i;
-const supportPattern = /\b(?:warranty|guarantee|return|refund|repair|shipping|delivery|support|issue|problem)\b/i;
+const warrantyPattern = /\b(?:warranty|warrenty|warrnenty|guarantee|guarentee|waranti)\b/i;
+const supportPattern = /\b(?:warranty|warrenty|warrnenty|guarantee|guarentee|waranti|return|refund|repair|shipping|delivery|support|issue|problem)\b/i;
 const discoveryPattern = /\b(?:budget|prefer|preference|looking for|want something|need something|for travel|for work|for gaming)\b/i;
 const productQuestionPattern = /\b(?:product|products|price|cost|sale|stock|availability|available|details|features|specifications|laptop|phone|phones|iphone|iphones|camera|headphone)\b/i;
 const productCorrectionPattern = /^(?:this|that|it)\s+(?:(?:is|was)\s+)?(?:not|isn't|isnt|ain't|aint)\s+(.{2,120})$/i;
@@ -48,7 +48,7 @@ function normalizeSemanticDecision(result: IntentRoutingResult): IntentRoutingRe
 function hasFactualSignal(message: string, decision: AssistantIntentDecision): boolean {
   const text = compact(message);
   const namedEntity = decision.product_mentions.some((mention) => mention.trim().length >= 2);
-  const supportSignal = /\b(?:warranty|guarantee|return|refund|repair|shipping|delivery|order|product|service|issue|problem)\b/i.test(text);
+  const supportSignal = supportPattern.test(text);
   // This is a routing guard, not the conversational understanding engine. It
   // prevents a provider from treating a factual request as casual help when
   // the message contains an obvious business entity or request for facts.
