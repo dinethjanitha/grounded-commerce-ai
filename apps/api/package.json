@@ -49,6 +49,12 @@
     "agent-conversation:verify": "npm run build && node scripts/verify-agent-conversation.cjs",
     "response-quality:verify": "npm run build && node scripts/verify-response-quality.cjs",
     "agent-runtime:verify": "npm run build && node scripts/verify-agent-runtime.cjs",
+    "retrieval-resilience:verify": "npm run build && node scripts/verify-retrieval-resilience.cjs",
+    "semantic-routing:verify": "npm run build && node scripts/verify-semantic-routing.cjs",
+    "semantic-routing:live": "npm run build && node scripts/verify-semantic-routing-live.cjs",
+    "module7.1:verify": "npm run build && node scripts/verify-module7-1.cjs",
+    "chatbot-quality:verify": "npm run build && node scripts/verify-chatbot-quality.cjs",
+    "chatbot-quality:live": "npm run build && node scripts/verify-chatbot-quality-live.cjs",
     "module5.12:acceptance": "npm run build && node scripts/verify-module5-12.cjs && node scripts/verify-module5-12-live.cjs"
   },
   "dependencies": {

@@ -1,13 +1,14 @@
 import { assistantIntentDecisionSchema, detectRequestedLocale, type AssistantIntentDecision } from '@ai-saas/shared';
 import { env } from '../../config/env.js';
 import type { ProviderAttempt } from '../generation/generation.types.js';
+import { acceptsHandoffOffer, isConfidentProviderHandoff, normalizeCurrentMessageDecision } from './conversation-state-resolver.js';
 
 export type IntentRoutingResult = { decision: AssistantIntentDecision; attempts: ProviderAttempt[] };
 export interface IntentClassificationProvider { classify(message: string, locale: string, context?: unknown): Promise<IntentRoutingResult>; }
 
 function compact(value: string) { return value.trim().toLocaleLowerCase().normalize('NFC').replace(/[^\p{L}\p{M}\p{N}\s?'!-]/gu, ' ').replace(/\s+/g, ' '); }
 const cancelHandoffPattern = /\b(?:do not|don't|dont|not|never|no longer)\s+(?:need|want|require)\b.{0,24}\b(?:a\s+)?(?:human|real person|representative|person|live agent|support)\b|\b(?:cancel|stop|remove)\b.{0,24}\b(?:human|agent|handoff|support)\b|\b(?:keep|continue|stay)\b.{0,24}\b(?:ai|bot|chatbot)\b/i;
-const explicitHumanRequestPattern = /\b(?:connect me to|connect (?:me )?(?:with|wit|to)|speak to|talk to|put me through to)\b.{0,24}\b(?:a\s+)?(?:human|real person|representative|someone from support|person|live agent|support)\b|\b(?:need|want|prefer)\s+(?:a\s+)?(?:human|real person|representative|live agent)\b|\b(?:can i|could i)\s+(?:talk|speak)\s+to\s+(?:support|someone|a person)\b/i;
+const explicitHumanRequestPattern = /\b(?:connect me to|connect (?:me )?(?:with|wit|to)|speak to|talk to|put me through to|get me in touch with|reach)\b.{0,32}\b(?:a\s+)?(?:human|real person|representative|someone from support|person|live agent|support|support team|team|customer service|customer care)\b|\b(?:need|want|prefer)\s+(?:to\s+)?(?:connect(?:\s+me)?\s+(?:with|to)\s+)?(?:a\s+)?(?:human|real person|representative|live agent|support team|customer service|customer care|team)\b|\b(?:can i|could i)\s+(?:talk|speak)\s+to\s+(?:support|someone|a person|the team|customer service)\b/i;
 const casualHelpPattern = /\b(?:can|could|will|would)\s+you\s+(?:please\s+)?help\s+me\b|\byou\s+can\s+help\s+me\b/i;
 const generalHelpPattern = /^(?:(?:hi|hello|hey)[,\s]+)?(?:i|we)\s+(?:need|want|would like|could use)\s+(?:some\s+)?help\b|\bhelp\s+me\b/i;
 const declineAssistancePattern = /^(?:no|nah|nope)\s+(?:thanks?|thank you|need|more)\b|^(?:i|we)\s+(?:don't|do not|dont|no longer)\s+(?:need|want)\s+(?:anything|help|this)\b|\b(?:that's|that is)\s+all\b/i;
@@ -107,23 +108,13 @@ function preserveFactualSemanticDecision(result: IntentRoutingResult, message: s
   };
 }
 
-function normalizeFactualSemanticDecision(result: IntentRoutingResult): IntentRoutingResult {
-  const raw = result.decision;
-  if (raw.intent === 'product_search' || raw.intent === 'product_comparison') {
-    const answerType = raw.intent === 'product_comparison'
-      ? 'comparison'
-      : ['price', 'availability', 'product_details'].includes(raw.answer_type) ? raw.answer_type : 'product_details';
-    return { ...result, decision: assistantIntentDecisionSchema.parse({ ...raw, answer_type: answerType, speech_act: raw.speech_act === 'unknown' ? 'question' : raw.speech_act }) };
-  }
-  return result;
-}
-
-function isUsableSemanticDecision(result: IntentRoutingResult): boolean {
+function isUsableSemanticDecision(result: IntentRoutingResult, message: string): boolean {
   const decision = result.decision;
   if (decision.route !== 'provider') return false;
   // Explicit handoff/cancel requests are policy-guarded below. Ambiguous
   // handoff labels from the model fall back instead of becoming social chatter.
-  if (decision.intent === 'human_request' || decision.intent === 'cancel_handoff' || decision.intent === 'out_of_scope') return false;
+  if (decision.intent === 'human_request') return isConfidentProviderHandoff(decision, message);
+  if (decision.intent === 'cancel_handoff' || decision.intent === 'out_of_scope') return false;
   return decision.confidence >= 0.55 || decision.speech_act !== 'unknown';
 }
 
@@ -161,12 +152,16 @@ export class IntentRouter {
     if(requestedLocale)return decision('language_change',0.99,'EXPLICIT_LANGUAGE_CHANGE',{answer_type:'language_change',requested_locale:requestedLocale});
     if(cancelHandoffPattern.test(text))return decision('cancel_handoff',0.99,'EXPLICIT_HANDOFF_CANCELLATION',{speech_act:'request',answer_type:'handoff'});
     if(explicitHumanRequestPattern.test(text))return decision('human_request',0.99,'EXPLICIT_HUMAN_REQUEST',{speech_act:'handoff',answer_type:'handoff'});
+    if(acceptsHandoffOffer(message, context))return decision('human_request',0.99,'HANDOFF_OFFER_ACCEPTED',{speech_act:'handoff',answer_type:'handoff'});
     // Understand the complete message before keyword fallbacks can react to
     // incidental words. This keeps broken English, mixed scripts, and new
     // customer phrasing on the same semantic policy path.
     const semanticResult = await this.provider.classify(message,locale,context);
-    const semantic=normalizeFactualSemanticDecision(preserveFactualSemanticDecision(semanticResult, message));
-    if(isUsableSemanticDecision(semantic))return semantic;
+    const semantic=normalizeCurrentMessageDecision(preserveFactualSemanticDecision(semanticResult, message), message);
+    if(isUsableSemanticDecision(semantic, message)){
+      if(semantic.decision.intent==='human_request')return {...semantic,decision:assistantIntentDecisionSchema.parse({...semantic.decision,reason_code:'SEMANTIC_HANDOFF_ACCEPTED'})};
+      return semantic;
+    }
     if(words.length<=7&&/^(ආයුබෝවන්|හෙලෝ|හායි|வணக்கம்|ஹலோ|ஹாய்)[! ]*$/.test(text))return this.conversationalDecision(message,locale,context,'greeting','greeting','OBVIOUS_GREETING');
     if(words.length<=7&&/^(ayubowan|kohomada|vanakkam|vannakkam|eppadi irukeenga)[! ]*$/.test(text))return this.conversationalDecision(message,locale,context,'greeting','greeting','ROMANIZED_GREETING');
     if(words.length<=8&&/\b(hi|hello|hey)\b.{0,24}\b(oya|oyata|kohomada)\b/.test(text))return this.conversationalDecision(message,locale,context,'social','greeting','ROMANIZED_SOCIAL_GREETING');

@@ -124,6 +124,12 @@ export const publicWidgetLeadRateLimiter = createRateLimiter({
   message: 'Contact capture is temporarily unavailable.',
 });
 
+export const publicWhatsAppWebhookRateLimiter = createRateLimiter({
+  key: (req) => `public-whatsapp:webhook:network:${privacyBucket(req.ip)}`,
+  limit: () => 30,
+  message: 'Webhook verification is temporarily rate limited.',
+});
+
 export const platformAuthRateLimiter = createRateLimiter({
   key: (req) => `platform-auth:${req.ip || 'unknown'}`,
   limit: () => 10,

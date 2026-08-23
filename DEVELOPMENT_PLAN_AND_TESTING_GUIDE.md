@@ -570,7 +570,7 @@ The dashboard writes Contact Capture through the dedicated installation `PUT /le
 
 Focused commands: `npm.cmd run module6.5:verify`, `npm.cmd run module6.5:live`. Final flattened gate: `npm.cmd run verify:module6.5`; it runs shared checks once and invokes direct Module 6.1-6.5 verifiers once without cumulative recursion. It passed in 80.6s with 56 migration files, PostgreSQL RLS/auth-RLS checks, production builds, live 6.1/6.5 database fixtures, widget unit tests, and four Chromium desktop/mobile hostile-host browser tests. Widget production output is 8.16 KB gzip (under 25 KB). Firefox/WebKit, external messaging providers, proactive follow-up, CRM sync, and formal legal review remain outside Module 6.
 
-The exact next development recommendation is Module 7.1 only: implement the Meta WhatsApp Business Cloud API webhook verification endpoint (`GET /api/v1/integrations/whatsapp/webhook`) with bounded configuration and verification-token handling, without starting inbound message processing or outbound delivery.
+The exact next development recommendation is Module 7.2 only: validate Meta `X-Hub-Signature-256` webhook signatures with bounded secret rotation, without starting inbound message processing or outbound delivery changes beyond signature enforcement.
 
 ### 6.1 Development goals
 
@@ -653,9 +653,42 @@ npm.cmd run response-quality:verify
 
 This deterministic acceptance covers direct product answers, generic-answer rejection, evidence reflection, Romanized Sinhala style mismatch, and exactly one repair attempt. Real-provider quality, native-speaker review, broader broken-language fixtures, and locale-specific latency/cost measurement remain deployment work.
 
+## Chatbot Quality Baseline
+
+The API now includes `verify-chatbot-quality.cjs`, a 60-fixture deterministic regression suite. It validates the available contract boundary: semantic decisions, context-aware follow-ups, product/support routing, handoff and cancellation, grounded evidence states, citation presence, no-evidence fallbacks, multilingual language signals, memory references, and tenant-isolation rejection. It does not claim factual correctness against a live catalog; that requires the live evaluation described below.
+
+```powershell
+npm.cmd run chatbot-quality:verify --workspace=apps/api
+```
+
+The baseline floor is at least 50 fixtures, 95% routing and grounding success, complete citation/no-evidence coverage, complete multilingual language-signal coverage, and tenant-isolation protection. The current baseline contains 60 fixtures and passes these floors. Remaining production work is a live end-to-end harness with published tenant data, retrieval Recall@5/MRR, provider answer review, native-speaker multilingual scoring, long-conversation memory tests, and latency/cost telemetry.
+
+### Live end-to-end evaluation
+
+`chatbot-quality:live` runs the actual `IntentRouter`, `RetrievalService.prepare`, grounded contract, OpenRouter generation, response-quality gate, citation validation, language-style validation, and no-evidence behavior against one isolated tenant. It reports retrieval evidence hits (when fixtures provide `expected_terms`), grounded quality, citation validity, language-style success, average latency, tokens, and provider cost. It does not create or mutate conversations and does not expose evidence content in its summary.
+
+Required environment:
+
+```powershell
+$env:QUALITY_EVAL_TENANT_ID = '<isolated published-data test tenant UUID>'
+npm.cmd run chatbot-quality:live --workspace=apps/api
+```
+
+For catalog-specific retrieval measurement, set `QUALITY_EVAL_FIXTURES_FILE` to a JSON array. Each fixture should include `name`, `message`, `locale`, optional `answer_type`, `expected_terms` (terms that must appear in retrieved evidence), and `allow_no_evidence` for deliberate negative cases. The live gate requires valid citations, language style, safe no-evidence behavior, grounded quality of at least 70%, and retrieval evidence hits of at least 70% when expected terms are supplied. It must be run with isolated test data and configured credentials before release claims.
+
 ## 📌 Module 7: Meta WhatsApp Business Cloud API Integration
 
-**Status: NOT STARTED.** Module 7 reuses the channel-neutral conversation and Module 5 human-operation lifecycle.
+**Status: IN PROGRESS (2026-08-23).** Task 7.1 is complete. Module 7 reuses the channel-neutral conversation and Module 5 human-operation lifecycle.
+
+### 7.1 Webhook verification (complete)
+
+`GET /api/v1/integrations/whatsapp/webhook` implements only Meta's initial challenge handshake. It requires `hub.mode=subscribe`, a bounded visible `hub.verify_token`, and an alphanumeric-safe `hub.challenge`; the configured `WHATSAPP_VERIFY_TOKEN` is compared with `crypto.timingSafeEqual`. Missing configuration, malformed queries, and mismatches return the same `403` JSON error and never reveal whether a token is configured. Verification requests are rate-limited by source network. This slice does not parse inbound messages, persist WhatsApp connections, call Meta, or deliver outbound messages.
+
+Focused verification:
+
+```powershell
+npm.cmd run module7.1:verify --workspace=apps/api
+```
 
 ### 7.1 Development goals
 
@@ -663,7 +696,7 @@ Allow each tenant to connect its own Meta WhatsApp Business account safely. Inbo
 
 ### 7.2 Functional checklist
 
-- [ ] Build webhook verification and validate `X-Hub-Signature-256` with secret rotation.
+- [ ] Build webhook signature validation and secret rotation (`X-Hub-Signature-256`).
 - [ ] Acknowledge inbound webhooks quickly, then process asynchronously with durable `wam_id` idempotency.
 - [ ] Add tenant-owned connection onboarding, encrypted credentials, phone-number routing, connection lifecycle, and least-privilege management.
 - [ ] Add bounded outbound delivery, status reconciliation, retry/backoff, template-window compliance, and safe permanent-failure handling.

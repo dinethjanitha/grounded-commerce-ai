@@ -8,6 +8,12 @@
     "packages/*"
   ],
   "scripts": {
+    "retrieval-resilience:verify": "npm run retrieval-resilience:verify --workspace=apps/api",
+    "semantic-routing:verify": "npm run semantic-routing:verify --workspace=apps/api",
+    "semantic-routing:live": "npm run semantic-routing:live --workspace=apps/api",
+    "module7.1:verify": "npm run module7.1:verify --workspace=apps/api",
+    "chatbot-quality:verify": "npm run chatbot-quality:verify --workspace=apps/api",
+    "chatbot-quality:live": "npm run chatbot-quality:live --workspace=apps/api",
     "verify:module6.1": "npm run env:verify && npm run db:migrate && npm run db:verify-rls && npm run db:verify-auth-rls && npm run build --workspace=packages/shared && npm run typecheck --workspace=apps/api && npm run build --workspace=apps/api && npm run typecheck --workspace=apps/dashboard && npm run dashboard:verify && npm run verify --workspace=apps/widget && npm run test:widget-browser --workspace=apps/dashboard && npm run flow-operations:verify --workspace=apps/api && npm run module5.12:acceptance --workspace=apps/api && npm run module6.1:verify --workspace=apps/api && npm run module6.1:live --workspace=apps/api && git diff --check",
     "module6.2:verify": "npm run module6.2:verify --workspace=apps/api",
     "module6.2:live": "npm run module6.2:live --workspace=apps/api",

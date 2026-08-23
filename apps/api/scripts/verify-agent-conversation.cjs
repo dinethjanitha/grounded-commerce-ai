@@ -201,6 +201,10 @@ async function verifyConversationRouting(){
   const recommendation=await router.route('Recommend a laptop for travel.','en',{});assert.equal(recommendation.decision.intent,'product_search');
   const support=await router.route('How long is standard shipping?','en',{});assert.equal(support.decision.intent,'support');
   const explicit=await router.route('connect me to a human agent','en',{});assert.equal(explicit.decision.intent,'human_request');
+  const teamRequest=await router.route('yes i want connect with team','en',{});assert.equal(teamRequest.decision.intent,'human_request');
+  const acceptedOffer=await router.route('sure','en',{recent_turns:[{role:'assistant',content:'Would you like me to connect you with the team?'},{role:'customer',content:'sure'}]});assert.equal(acceptedOffer.decision.intent,'human_request');
+  const semanticHandoffRouter=new IntentRouter({classify:async()=>({decision:providerDecision({intent:'human_request',confidence:.94,speech_act:'handoff',answer_type:'handoff',conversation_goal:'speak_to_human',recommended_action:'request_handoff'}),attempts:[]})});
+  const semanticHandoff=await semanticHandoffRouter.route('i need someone from your team','en',{});assert.equal(semanticHandoff.decision.intent,'human_request');
   const cancelled=await router.route('i not need human help','en',{});assert.equal(cancelled.decision.intent,'cancel_handoff');assert.equal(AgentPolicy.decide(cancelled.decision,'handoff').kind,'action');
   const rejected=await router.route('please help with my order','en',{});assert.equal(rejected.decision.intent,'support');
   const correction=await router.route('this not iphone 12','en',{});assert.equal(correction.decision.intent,'product_search');
@@ -220,6 +224,10 @@ async function verifyConversationRouting(){
   assert.equal(factualHelp.decision.answer_type,'product_details');
   assert.deepEqual(factualHelp.decision.product_mentions,['iphone 14']);
   assert.equal(factualHelp.decision.reason_code,'FACTUAL_REQUEST_OVERRIDES_SOCIAL');
+  const staleSupportRouter=new IntentRouter({classify:async()=>({decision:providerDecision({intent:'support',confidence:.96,speech_act:'question',answer_type:'support',product_mentions:['AirPods Pro'],canonical_query:'What support is available?'}),attempts:[]})});
+  const freshDetails=await staleSupportRouter.route('give me more details about AirPods Pro','en',{previous_semantic_state:{intent:'support',answer_type:'warranty'}});
+  assert.equal(freshDetails.decision.intent,'product_search','A stale support context overrode a current product-details request.');
+  assert.equal(freshDetails.decision.answer_type,'product_details');
   const closureRouter=new IntentRouter({classify:async(message)=>({decision:providerDecision({intent:'support',confidence:.96,speech_act:message.includes('hari')?'acknowledgement':'decline',answer_type:'support',casual_reply:message.includes('hari')?'Hari hari. Thawa udawwak onam kiyanna.':'Hari, awulak naha.'}),attempts:[]})});
   assert.equal((await closureRouter.route('hari hari ok','si-Latn',{})).decision.intent,'social');
   assert.equal((await closureRouter.route('na danata echcharai','si-Latn',{})).decision.intent,'goodbye');

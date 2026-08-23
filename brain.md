@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
 > Last repository audit: 2026-08-15
-> Current delivery point: Modules 1-4.7, Module 5.1-5.12, and Module 6.1-6.5 are complete and release-verified. Module 7.1 is next.
+> Current delivery point: Modules 1-4.7, Module 5.1-5.12, and Module 6.1-6.5 are complete and release-verified. The 60-fixture chatbot quality baseline and opt-in live end-to-end evaluator are implemented; the live gate still requires an isolated tenant, RAG, and OpenRouter credentials. Module 7.1 webhook verification is complete; Module 7.2 remains next after live quality evaluation.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File

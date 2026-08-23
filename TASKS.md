@@ -19,7 +19,7 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Module 4.7: AI Conversation & Sales Orchestration Core** (10/10 Tasks Completed - COMPLETED)
 - [x] **Module 5: Human Agent Conversation Operations, Routing & Takeover** (12/12 Tasks Completed)
 - [ ] **Module 6: Embeddable Web Sales Widget (Shadow DOM SDK)** (3/5 Tasks Completed)
-- [ ] **Module 7: Meta WhatsApp Business Cloud API Integration** (0/6 Tasks Completed)
+- [ ] **Module 7: Meta WhatsApp Business Cloud API Integration** (1/6 Tasks Completed)
 - [ ] **Module 8: Business Admin Dashboard (Next.js 16+)** (1/6 Tasks Completed)
 
 ---
@@ -268,12 +268,15 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] Add sanitized `response_quality_evaluated` and `response_quality_repair_evaluated` diagnostics plus `npm.cmd run response-quality:verify` acceptance for direct answers, evidence alignment, multilingual style, and repair idempotence.
 - [ ] Build a production multilingual evaluation set from real conversations, review it with native speakers, and measure answer-goal success, evidence correctness, language style, repair rate, latency, and cost before claiming a quality SLA.
 
+- [x] **Chatbot quality baseline**: Added a 60-fixture deterministic quality gate covering semantic routing, grounded contract states, citations, honest no-evidence fallbacks, multilingual style signals, memory references, handoff decisions, and cross-tenant evidence rejection. Run with `npm.cmd run chatbot-quality:verify --workspace=apps/api`. This is a regression baseline, not a production quality SLA; live provider journeys, real catalog retrieval metrics, native-speaker review, and latency/cost sampling remain open.
+- [x] **Live quality harness**: Added opt-in `chatbot-quality:live`, which runs the real semantic router, tenant-scoped RAG preparation, grounded contract, OpenRouter generation, citation checks, language-style checks, no-evidence checks, latency, token, and provider-cost reporting. It requires an isolated `QUALITY_EVAL_TENANT_ID`, configured `RAG_INTERNAL_API_KEY`, and OpenRouter credentials; `QUALITY_EVAL_FIXTURES_FILE` can provide expected evidence terms. It was not run locally because those live credentials/tenant settings are not configured.
+
 ---
 
 ## 📌 Module 7: Meta WhatsApp Business Cloud API Integration
-*Status*: **NOT STARTED**
+*Status*: **IN PROGRESS (2026-08-23) - Task 7.1 complete; Task 7.2 next**
 
-- [ ] **Task 7.1**: Build WhatsApp webhook verification endpoint (`GET /api/v1/integrations/whatsapp/webhook`).
+- [x] **Task 7.1**: Build WhatsApp webhook verification endpoint (`GET /api/v1/integrations/whatsapp/webhook`). The endpoint validates Meta's subscribe mode, bounded challenge, and configured verify token, compares tokens in constant time, fails closed when configuration is missing or invalid, rate-limits verification attempts, and returns only the plain-text challenge. No inbound message processing or outbound delivery is enabled. Verified with `npm.cmd run module7.1:verify --workspace=apps/api`.
 - [ ] **Task 7.2**: Validate webhook signatures (`X-Hub-Signature-256`) and support secret rotation.
 - [ ] **Task 7.3**: Add fast acknowledgment and Redis `wam_id` deduplication (respond under 500 ms).
 - [ ] **Task 7.4**: Build multi-tenant phone-number routing and tenant-owned WhatsApp connection management.
