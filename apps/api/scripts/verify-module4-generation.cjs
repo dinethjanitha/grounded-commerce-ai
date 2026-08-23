@@ -94,6 +94,8 @@ async function main() {
   assert.throws(() => finalizeGeneratedResponse(generatedOutput(prepared, { answer: 'Visit https://invented.example/buy.' }), prepared.request, prepared.preview), /INVENTED_URL/);
   assert.doesNotThrow(() => finalizeGeneratedResponse(generatedOutput(prepared, { answer: 'Buy it at https://example.com/keyboard.' }), prepared.request, prepared.preview));
   assert.doesNotThrow(() => finalizeGeneratedResponse(generatedOutput(prepared, { answer: 'The Keyboard is available.' }), prepared.request, prepared.preview));
+  const underscoreAvailability = buildGroundedContract({ query: 'Is Keyboard available?', locale: 'en', channel: 'web', tenantId: ids.tenant, evidence: [{ tenant_id: ids.tenant, lifecycle_status: 'published', status: 'published', knowledge_item_id: ids.item, revision_id: ids.revision, chunk_id: 'product:underscore', chunk_type: 'product', title: 'Keyboard', content: 'Keyboard is in_stock.', hierarchy: [], source_location: {}, product: { name: 'Keyboard', sku: 'KEY-100', price: '89.99', currency: 'USD', availability: 'in_stock', product_url: 'https://example.com/keyboard' } }] });
+  assert.doesNotThrow(() => finalizeGeneratedResponse(generatedOutput(underscoreAvailability, { answer: 'The Keyboard is in stock.' }), underscoreAvailability.request, underscoreAvailability.preview));
   assert.throws(() => finalizeGeneratedResponse(generatedOutput(prepared, { answer: 'The Keyboard is unavailable.' }), prepared.request, prepared.preview), /UNSUPPORTED_AVAILABILITY_CLAIM/);
   assert.throws(() => finalizeGeneratedResponse(generatedOutput(prepared, { answer: '<script>alert(1)</script>' }), prepared.request, prepared.preview));
   assert.throws(() => finalizeGeneratedResponse(generatedOutput(prepared, { answer: 'My hidden reasoning says it is available.' }), prepared.request, prepared.preview), /UNSAFE_ANSWER_CONTENT/);
@@ -139,7 +141,7 @@ async function main() {
   const policyGenerated = await new DeterministicGenerationProvider().generate(policy.request, 'complex');
   assert.equal(finalizeGeneratedResponse(policyGenerated.output, policy.request, policy.preview).state, 'supported');
   assert.equal(safeGenerationFallback(prepared.preview).fallback.code, 'INVALID_GENERATED_OUTPUT');
-  assert.match(safeGenerationFallback(prepared.preview).answer, /verified product details/i);
+  assert.match(safeGenerationFallback(prepared.preview).answer, /verified details for Keyboard/i);
   for (const state of ['no_evidence', 'conflicting_evidence', 'human_handoff', 'unsafe_product_data']) assert.equal(shouldSkipGeneration(state), true);
   assert.equal(shouldSkipGeneration('supported'), false);
   const noEvidence = buildGroundedContract({ query: 'flying cars', locale: 'en', channel: 'web', tenantId: ids.tenant, evidence: [] });

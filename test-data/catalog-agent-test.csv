@@ -1,0 +1,5 @@
+name,sku,brand,price,sale_price,currency,stock_quantity,availability,description,category,image_url,product_url
+AirPods Pro,APPLE-AIRPODS-PRO,Apple,249.00,229.00,USD,14,in_stock,Wireless earbuds with active noise cancellation.,Audio,https://cdn.example.com/products/airpods-pro.jpg,https://shop.example.com/products/airpods-pro
+iPhone 15,APPLE-IPHONE-15,Apple,799.00,,USD,8,in_stock,Apple smartphone with USB-C and advanced camera system.,Phones,https://cdn.example.com/products/iphone-15.jpg,https://shop.example.com/products/iphone-15
+Apple Watch Series 9,APPLE-WATCH-9,Apple,399.00,349.00,USD,5,in_stock,Smart watch with health and activity tracking.,Wearables,https://cdn.example.com/products/apple-watch-9.jpg,https://shop.example.com/products/apple-watch-9
+TrailCharge 20000,NS-PWR-200,Northstar Gear,64.99,54.99,USD,18,in_stock,20000 mAh USB-C power bank with two output ports.,Power,https://cdn.example.com/products/trailcharge-20000.jpg,https://shop.example.com/products/trailcharge-20000
