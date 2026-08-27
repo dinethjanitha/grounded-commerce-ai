@@ -49,9 +49,9 @@ export const envSchema = z.object({
   GENERATION_PROVIDER: z.enum(['openrouter', 'deterministic']).default('openrouter'),
   AGENT_RUNTIME: z.enum(['legacy', 'langgraph']).default('legacy'),
   OPENROUTER_API_KEY: z.string().optional(),
-  OPENROUTER_PRIMARY_MODEL: z.string().min(1).default('google/gemini-2.5-flash-lite'),
+  OPENROUTER_PRIMARY_MODEL: z.string().min(1).default('google/gemini-2.5-flash'),
   OPENROUTER_COMPLEX_MODEL: z.string().min(1).default('google/gemini-2.5-pro'),
-  OPENROUTER_FALLBACK_MODEL: z.string().min(1).default('openai/gpt-oss-20b'),
+  OPENROUTER_FALLBACK_MODEL: z.string().min(1).default('anthropic/claude-3.5-haiku'),
   OPENROUTER_APP_NAME: z.string().trim().min(1).max(100).default('Triple W Labs AI SaaS'),
   OPENROUTER_SITE_URL: z.string().url().optional().or(z.literal('')),
   GENERATION_TIMEOUT_SECONDS: z.coerce.number().int().min(1).max(120).default(30),
@@ -108,6 +108,10 @@ export const envSchema = z.object({
 
   // Meta WhatsApp Config
   WHATSAPP_VERIFY_TOKEN: z.string().optional(),
+  WHATSAPP_APP_SECRET: z.string().optional(),
+  WHATSAPP_APP_SECRET_PREVIOUS: z.string().optional(),
+  WHATSAPP_APP_SECRET_PREVIOUS_EXPIRES_AT: z.string().datetime({ offset: true }).optional(),
+  WHATSAPP_WEBHOOK_DEDUPE_TTL_SECONDS: z.coerce.number().int().min(60).max(604800).default(86400),
   WHATSAPP_API_TOKEN: z.string().optional(),
   WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
   S3_ENDPOINT: z.string().url().optional().or(z.literal('')),

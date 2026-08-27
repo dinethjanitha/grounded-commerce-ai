@@ -570,7 +570,7 @@ The dashboard writes Contact Capture through the dedicated installation `PUT /le
 
 Focused commands: `npm.cmd run module6.5:verify`, `npm.cmd run module6.5:live`. Final flattened gate: `npm.cmd run verify:module6.5`; it runs shared checks once and invokes direct Module 6.1-6.5 verifiers once without cumulative recursion. It passed in 80.6s with 56 migration files, PostgreSQL RLS/auth-RLS checks, production builds, live 6.1/6.5 database fixtures, widget unit tests, and four Chromium desktop/mobile hostile-host browser tests. Widget production output is 8.16 KB gzip (under 25 KB). Firefox/WebKit, external messaging providers, proactive follow-up, CRM sync, and formal legal review remain outside Module 6.
 
-The exact next development recommendation is Module 7.2 only: validate Meta `X-Hub-Signature-256` webhook signatures with bounded secret rotation, without starting inbound message processing or outbound delivery changes beyond signature enforcement.
+Module 7.2 is complete: the WhatsApp POST webhook verifies `X-Hub-Signature-256` over exact raw request bytes with constant-time HMAC comparison, supports current/previous app-secret rotation, and fails closed on invalid or missing configuration. Module 7.3 now extracts only bounded Meta message/status IDs after verification, atomically deduplicates their hashes in Redis with an expiry, returns duplicate-safe acknowledgments, and fails retryably when Redis is unavailable. It does not parse customer content or start inbound conversation processing. Focused verification is `npm.cmd run module7.3:verify --workspace=apps/api`; `module7.3:live` proves first-delivery/duplicate behavior and the sub-500 ms Redis target. The exact next development recommendation is Module 7.4 only: tenant-owned WhatsApp connections and phone-number routing.
 
 ### 6.1 Development goals
 
@@ -684,7 +684,7 @@ For catalog-specific retrieval measurement, set `QUALITY_EVAL_FIXTURES_FILE` to 
 
 ## 📌 Module 7: Meta WhatsApp Business Cloud API Integration
 
-**Status: IN PROGRESS (2026-08-23).** Task 7.1 is complete. Module 7 reuses the channel-neutral conversation and Module 5 human-operation lifecycle.
+**Status: IN PROGRESS (2026-08-27).** Tasks 7.1-7.4 are complete. Module 7 reuses the channel-neutral conversation and Module 5 human-operation lifecycle.
 
 ### 7.1 Webhook verification (complete)
 
@@ -702,15 +702,17 @@ Allow each tenant to connect its own Meta WhatsApp Business account safely. Inbo
 
 ### 7.2 Functional checklist
 
-- [ ] Build webhook signature validation and secret rotation (`X-Hub-Signature-256`).
+- [x] Build webhook signature validation and secret rotation (`X-Hub-Signature-256`) over exact raw request bytes. The current secret and an explicitly expiring previous secret are accepted only for the rotation window; missing or malformed configuration fails closed.
 - [ ] Acknowledge inbound webhooks quickly, then process asynchronously with durable `wam_id` idempotency.
-- [ ] Add tenant-owned connection onboarding, encrypted credentials, phone-number routing, connection lifecycle, and least-privilege management.
+- [x] Add tenant-owned connection onboarding, encrypted credentials, phone-number routing, connection lifecycle, and least-privilege management. Migration `0060_tenant_whatsapp_connections.sql` uses forced RLS and a globally unique `phone_number_id`; access tokens are AES-GCM encrypted and never returned. Owner/admin CRUD, disconnect, audit events, API/BFF routes, and the existing-console `/dashboard/whatsapp` page are implemented. Webhook routing calls a restricted security-definer lookup and fails closed for unknown/inactive numbers; inbound message processing remains deferred to 7.5/7.6.
 - [ ] Add bounded outbound delivery, status reconciliation, retry/backoff, template-window compliance, and safe permanent-failure handling.
 - [ ] Reuse Module 5 queues, assignments, inbox, human takeover, human replies, and Return to AI without channel-specific state duplication.
 
 ### 7.3 Verification plan
 
-- [ ] Verify webhook challenge, signature rejection, replay/deduplication, fast acknowledgment, tenant phone routing, and cross-tenant concealment.
+- [x] Verify webhook challenge and signature rejection/current-previous secret acceptance with `npm.cmd run module7.2:verify --workspace=apps/api`.
+- [x] Verify tenant connection encryption, redacted projections, owner/admin authorization, forced RLS, unique phone routing, and unknown-number concealment with `npm.cmd run module7.4:verify --workspace=apps/api`.
+- [ ] Verify replay/deduplication, fast acknowledgment, tenant phone routing, and cross-tenant concealment.
 - [ ] Verify grounded AI response, queueing, automatic assignment, human takeover, human reply delivery, Return to AI, template compliance, retries, and delivery-status reconciliation.
 
 ---

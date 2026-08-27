@@ -15,6 +15,42 @@ export const whatsappVerificationQuerySchema = z.object({
 
 export type WhatsAppVerificationQuery = z.infer<typeof whatsappVerificationQuerySchema>;
 
+const signatureSchema = z.string().regex(/^sha256=[0-9a-f]{64}$/i);
+
+function usableSecret(value: string | undefined): value is string {
+  return Boolean(value && value.length >= 16 && value.length <= 256 && !/[\u0000-\u001f\u007f]/.test(value));
+}
+
+export type WhatsAppSignatureResult =
+  | { ok: true; key: 'current' | 'previous' }
+  | { ok: false; reason: 'invalid_signature' | 'not_configured' | 'mismatch' };
+
+/** Verify Meta's HMAC over the exact request bytes. The previous secret is
+ * accepted only during a bounded rotation window and is never exposed. */
+export function verifyWhatsAppSignature(
+  payload: Buffer | string,
+  signatureHeader: unknown,
+  currentSecret: string | undefined,
+  previousSecret?: string,
+  previousSecretExpiresAt?: string,
+  now = new Date(),
+): WhatsAppSignatureResult {
+  if (!usableSecret(currentSecret)) return { ok: false, reason: 'not_configured' };
+  if (typeof payload !== 'string' && !Buffer.isBuffer(payload)) return { ok: false, reason: 'invalid_signature' };
+  const parsed = signatureSchema.safeParse(signatureHeader);
+  if (!parsed.success) return { ok: false, reason: 'invalid_signature' };
+  const provided = Buffer.from(parsed.data.slice('sha256='.length), 'hex');
+  const candidates: Array<{ key: 'current' | 'previous'; secret: string }> = [{ key: 'current', secret: currentSecret }];
+  const previousExpiry = previousSecretExpiresAt ? new Date(previousSecretExpiresAt) : null;
+  const previousActive = previousExpiry && !Number.isNaN(previousExpiry.getTime()) && previousExpiry.getTime() > now.getTime();
+  if (usableSecret(previousSecret) && previousSecret !== currentSecret && previousActive) candidates.push({ key: 'previous', secret: previousSecret });
+  for (const candidate of candidates) {
+    const expected = crypto.createHmac('sha256', candidate.secret).update(payload).digest();
+    if (expected.length === provided.length && crypto.timingSafeEqual(expected, provided)) return { ok: true, key: candidate.key };
+  }
+  return { ok: false, reason: 'mismatch' };
+}
+
 /**
  * Meta's verification handshake is deliberately isolated from message delivery.
  * A missing token or mismatch fails closed and never reveals configuration state.

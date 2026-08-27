@@ -2,7 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, BookOpenText, Check, FileClock, LoaderCircle, Plus, Search, Send, Upload, X } from 'lucide-react';
+import { Archive, BookOpenText, Check, FileClock, HelpCircle, LoaderCircle, Plus, Search, Send, ShieldCheck, Sparkles, Truck, Upload, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -19,6 +19,75 @@ import {
 import { knowledgeCreateSchema, type KnowledgeCreateValues } from '@/lib/tenant/schemas';
 import { cn } from '@/lib/utils';
 
+export type StarterTemplate = {
+  id: string;
+  name: string;
+  kind: KnowledgeKind;
+  title: string;
+  tags: string[];
+  description: string;
+  content: string;
+};
+
+export const STARTER_TEMPLATES: StarterTemplate[] = [
+  {
+    id: 'returns-refunds',
+    name: 'Returns & Refund Policy',
+    kind: 'policy',
+    title: 'Returns and Refund Policy',
+    tags: ['returns', 'refund', 'exchange', 'policy'],
+    description: 'Standard 30-day returns, return authorization rules, inspection, and 5-10 day refund turnaround.',
+    content: `Returns and Refund Policy:
+- Eligibility: Customers can return items within 30 days of delivery if the product is unused, undamaged, and in its original packaging.
+- Return Authorization: Before sending any return, please contact our support team to request a return authorization.
+- Inspection & Approval: Returned items undergo quality inspection upon arrival at our fulfillment center.
+- Refund Timeline: Once approved, refunds are processed to the original payment method within 5 to 10 business days.
+- Return Shipping: Return shipping costs are covered by the customer, unless the item arrived damaged, defective, or incorrect.
+- Non-Returnable Items: Gift cards, clearance/sale items, and customized products cannot be returned.`,
+  },
+  {
+    id: 'warranty-guarantee',
+    name: 'Warranty & Guarantee Terms',
+    kind: 'policy',
+    title: 'Product Warranty and Guarantee Terms',
+    tags: ['warranty', 'guarantee', 'defects', 'repairs'],
+    description: '12-month manufacturer defect coverage, claim procedure, and replacement terms.',
+    content: `Product Warranty Terms & Guarantee:
+- Warranty Coverage: All hardware and electronic products carry a 12-month limited warranty against manufacturing defects and component failures.
+- Exclusions: The warranty does not cover accidental physical damage, liquid damage, misuse, unauthorized modifications, or normal cosmetic wear.
+- Claiming Warranty: To submit a warranty claim, provide your Order ID, proof of purchase, and a brief description/photo of the issue to our support team.
+- Claim Resolution: Verified warranty claims will be repaired, replaced with an identical or equivalent model, or refunded at our discretion within 7 to 14 business days.`,
+  },
+  {
+    id: 'shipping-delivery',
+    name: 'Shipping & Delivery Policy',
+    kind: 'policy',
+    title: 'Shipping and Delivery Information',
+    tags: ['shipping', 'delivery', 'rates', 'tracking'],
+    description: 'Delivery timelines, courier tracking, free shipping thresholds, and service coverage.',
+    content: `Shipping and Delivery Policy:
+- Processing Time: Orders are processed and dispatched within 1 to 2 business days.
+- Standard Delivery: Delivers within 2 to 4 business days to major metropolitan areas.
+- Express Delivery: Available for select locations with delivery in 1 to 2 business days.
+- Tracking: A tracking link and courier confirmation will be sent via SMS/email upon dispatch.
+- Shipping Rates: Free standard shipping on orders over 50 USD / equivalent. Standard rate applies to orders below this threshold.
+- Delivery Issues: If an order arrives damaged or is delayed, contact customer support within 48 hours for immediate resolution.`,
+  },
+  {
+    id: 'customer-faqs',
+    name: 'General Customer Service FAQs',
+    kind: 'faq',
+    title: 'General Store and Customer Service FAQs',
+    tags: ['faq', 'payment', 'hours', 'support'],
+    description: 'Accepted payment methods, customer support operating hours, order cancellations, and contact info.',
+    content: `Customer Service FAQs:
+- Payment Options: We accept major credit/debit cards (Visa, MasterCard), bank transfers, and Cash on Delivery (COD) for eligible areas.
+- Support Hours: Our human support team is available Monday through Saturday from 9:00 AM to 6:00 PM. Our AI chatbot operates 24/7.
+- Order Cancellation: Orders can be cancelled free of charge within 2 hours of placement before dispatch processing begins.
+- Support Contact: For complex inquiries or escalation, customers can request a human handoff directly in the chat or email support.`,
+  },
+];
+
 const inputClass = 'h-9 w-full rounded-md border border-border-strong bg-surface px-3 text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-ring/25';
 const textAreaClass = 'min-h-56 w-full resize-y rounded-md border border-border-strong bg-surface px-3 py-2.5 text-xs leading-5 text-foreground outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-ring/25';
 
@@ -30,6 +99,8 @@ export function KnowledgeWorkspace({ canManage }: { canManage: boolean }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [confirmBulk, setConfirmBulk] = useState(false);
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const [initialTemplate, setInitialTemplate] = useState<StarterTemplate | null>(null);
   const [creating, setCreating] = useState(false);
   const listQuery = useQuery({
     queryKey: ['knowledge-items', search, kind, status],
@@ -46,7 +117,7 @@ export function KnowledgeWorkspace({ canManage }: { canManage: boolean }) {
   };
   const createMutation = useMutation({
     mutationFn: createKnowledgeItem,
-    onSuccess(item) { toast.success('Draft knowledge item created.'); setCreating(false); setSelectedId(item.id); refresh(); },
+    onSuccess(item) { toast.success('Draft knowledge item created.'); setCreating(false); setInitialTemplate(null); setSelectedId(item.id); refresh(); },
     onError(error) { toast.error(getApiErrorMessage(error, 'Knowledge item could not be created.')); },
   });
   const updateMutation = useMutation({
@@ -89,6 +160,13 @@ export function KnowledgeWorkspace({ canManage }: { canManage: boolean }) {
     });
   }
 
+  function handleApplyTemplate(template: StarterTemplate) {
+    setInitialTemplate(template);
+    setSelectedId(null);
+    setCreating(true);
+    setTemplateModalOpen(false);
+  }
+
   return <div className="space-y-4">
     <div className="grid gap-3 sm:grid-cols-3">
       <Summary icon={BookOpenText} label="Knowledge items" value={String(listQuery.data?.total || 0)} />
@@ -99,7 +177,10 @@ export function KnowledgeWorkspace({ canManage }: { canManage: boolean }) {
       <Card>
         <CardHeader className="flex-row items-start justify-between gap-3">
           <div><CardTitle>Knowledge library</CardTitle><CardDescription>Manage the facts your assistant is allowed to use.</CardDescription></div>
-          {canManage && <Button size="sm" onClick={() => { setCreating(true); setSelectedId(null); }}><Plus className="size-4" aria-hidden="true" /> Add knowledge</Button>}
+          {canManage && <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => setTemplateModalOpen(true)}><Sparkles className="size-4 text-primary" aria-hidden="true" /> Starter templates</Button>
+            <Button size="sm" onClick={() => { setCreating(true); setSelectedId(null); setInitialTemplate(null); }}><Plus className="size-4" aria-hidden="true" /> Add knowledge</Button>
+          </div>}
         </CardHeader>
         <CardContent>
           <div className="space-y-2">
@@ -116,21 +197,37 @@ export function KnowledgeWorkspace({ canManage }: { canManage: boolean }) {
           <div className="mt-4 divide-y">
             {listQuery.isLoading && <div className="py-8 text-center text-xs text-muted-foreground">Loading knowledge...</div>}
             {listQuery.data?.items.map((item) => <KnowledgeRow key={item.id} item={item} selected={selectedId === item.id} selectable={canManage && item.status === 'draft'} checked={selectedIds.has(item.id)} onToggle={() => toggleItem(item.id)} onClick={() => { setCreating(false); setSelectedId(item.id); }} />)}
-            {!listQuery.isLoading && !listQuery.data?.items.length && <div className="py-10 text-center"><BookOpenText className="mx-auto size-7 text-muted-foreground" aria-hidden="true" /><p className="mt-3 text-xs font-semibold">No knowledge items yet</p><p className="mt-1 text-[0.6875rem] text-muted-foreground">Create a manual draft now. File imports, extraction preview and embeddings will use the same versioned workflow.</p></div>}
+            {!listQuery.isLoading && !listQuery.data?.items.length && <div className="py-10 text-center"><BookOpenText className="mx-auto size-7 text-muted-foreground" aria-hidden="true" /><p className="mt-3 text-xs font-semibold">No knowledge items yet</p><p className="mt-1 text-[0.6875rem] text-muted-foreground">Use a starter policy template or create a manual draft now.</p>{canManage && <Button size="sm" className="mt-4" variant="outline" onClick={() => setTemplateModalOpen(true)}><Sparkles className="size-4 text-primary" /> Choose starter template</Button>}</div>}
           </div>
         </CardContent>
       </Card>
-      {creating ? <Editor mode="create" canManage={canManage} pending={createMutation.isPending} onCancel={() => setCreating(false)} onSubmit={(values) => createMutation.mutate(values)} /> : selectedId && detailQuery.data ? <Editor mode="edit" item={detailQuery.data.item} version={detailQuery.data.versions[0]} canManage={canManage} pending={updateMutation.isPending} onSubmit={(values) => updateMutation.mutate({ id: selectedId, values })} onPublish={() => publishMutation.mutate(selectedId)} onArchive={() => archiveMutation.mutate(selectedId)} publishing={publishMutation.isPending} archiving={archiveMutation.isPending} /> : <EmptyEditor canManage={canManage} onCreate={() => setCreating(true)} />}
+      {creating ? <Editor mode="create" template={initialTemplate} canManage={canManage} pending={createMutation.isPending} onCancel={() => { setCreating(false); setInitialTemplate(null); }} onSubmit={(values) => createMutation.mutate(values)} /> : selectedId && detailQuery.data ? <Editor mode="edit" item={detailQuery.data.item} version={detailQuery.data.versions[0]} canManage={canManage} pending={updateMutation.isPending} onSubmit={(values) => updateMutation.mutate({ id: selectedId, values })} onPublish={() => publishMutation.mutate(selectedId)} onArchive={() => archiveMutation.mutate(selectedId)} publishing={publishMutation.isPending} archiving={archiveMutation.isPending} /> : <EmptyEditor canManage={canManage} onCreate={() => { setCreating(true); setInitialTemplate(null); }} onSelectTemplate={handleApplyTemplate} />}
     </div>
     {confirmBulk && <BulkPublishDialog count={selectedDraftIds.length} pending={bulkPublishMutation.isPending} onClose={() => setConfirmBulk(false)} onConfirm={() => bulkPublishMutation.mutate(selectedDraftIds)} />}
+    {templateModalOpen && <StarterTemplatesDialog onClose={() => setTemplateModalOpen(false)} onSelect={handleApplyTemplate} />}
   </div>;
 }
 
-function Editor({ mode, item, version, canManage, pending, onCancel, onSubmit, onPublish, onArchive, publishing, archiving }: { mode: 'create' | 'edit'; item?: KnowledgeItem; version?: { title: string; content: string; structured_data: Record<string, unknown> }; canManage: boolean; pending: boolean; onCancel?: () => void; onSubmit: (values: KnowledgeCreateValues) => void; onPublish?: () => void; onArchive?: () => void; publishing?: boolean; archiving?: boolean }) {
-  const form = useForm<KnowledgeCreateValues>({ resolver: zodResolver(knowledgeCreateSchema), defaultValues: { kind: item?.kind || 'article', title: version?.title || '', content: version?.content || '', language: item?.language || 'en', tags: item?.tags || [], structured_data: version?.structured_data || {} } });
+function Editor({ mode, item, version, template, canManage, pending, onCancel, onSubmit, onPublish, onArchive, publishing, archiving }: { mode: 'create' | 'edit'; item?: KnowledgeItem; version?: { title: string; content: string; structured_data: Record<string, unknown> }; template?: StarterTemplate | null; canManage: boolean; pending: boolean; onCancel?: () => void; onSubmit: (values: KnowledgeCreateValues) => void; onPublish?: () => void; onArchive?: () => void; publishing?: boolean; archiving?: boolean }) {
+  const defaultValues: KnowledgeCreateValues = {
+    kind: item?.kind || template?.kind || 'article',
+    title: version?.title || template?.title || '',
+    content: version?.content || template?.content || '',
+    language: item?.language || 'en',
+    tags: item?.tags || template?.tags || [],
+    structured_data: version?.structured_data || {},
+  };
+  const form = useForm<KnowledgeCreateValues>({ resolver: zodResolver(knowledgeCreateSchema), defaultValues });
   const tags = useWatch({ control: form.control, name: 'tags' });
-  useEffect(() => { if (version && item) form.reset({ kind: item.kind, title: version.title, content: version.content, language: item.language, tags: item.tags, structured_data: version.structured_data || {} }); }, [form, item, version]);
-  return <Card><CardHeader className="flex-row items-start justify-between gap-3"><div><CardTitle>{mode === 'create' ? 'New knowledge draft' : 'Edit knowledge'}</CardTitle><CardDescription>{mode === 'create' ? 'Write a source that can be reviewed and published.' : `Revision ${item?.current_version} / ${item?.status}`}</CardDescription></div>{onCancel && <Button size="icon-sm" variant="ghost" onClick={onCancel} aria-label="Close editor"><X className="size-4" aria-hidden="true" /></Button>}</CardHeader><CardContent><form className="space-y-4" onSubmit={form.handleSubmit(onSubmit)} noValidate><div className="grid gap-3 sm:grid-cols-[10rem_1fr]"><div className="space-y-2"><Label htmlFor="knowledge_kind">Type</Label><select id="knowledge_kind" {...form.register('kind')} className={inputClass}><option value="article">Article</option><option value="product">Product</option><option value="faq">FAQ</option><option value="policy">Policy</option></select></div><div className="space-y-2"><Label htmlFor="knowledge_title">Title</Label><Input id="knowledge_title" {...form.register('title')} placeholder="Returns policy" aria-invalid={Boolean(form.formState.errors.title)} />{form.formState.errors.title && <p className="text-xs text-danger">{form.formState.errors.title.message}</p>}</div></div><div className="space-y-2"><Label htmlFor="knowledge_content">Content</Label><textarea id="knowledge_content" {...form.register('content')} className={textAreaClass} placeholder="Write the facts your assistant can use..." aria-invalid={Boolean(form.formState.errors.content)} />{form.formState.errors.content && <p className="text-xs text-danger">{form.formState.errors.content.message}</p>}</div><div className="grid gap-3 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="knowledge_language">Language</Label><Input id="knowledge_language" {...form.register('language')} placeholder="en" /></div><div className="space-y-2"><Label htmlFor="knowledge_tags">Tags</Label><Input id="knowledge_tags" value={(tags || []).join(', ')} onChange={(event) => form.setValue('tags', event.target.value.split(',').map((tag) => tag.trim()).filter(Boolean))} placeholder="returns, shipping" /></div></div>{!canManage && <p className="rounded-md border border-warning/25 bg-warning-soft px-3 py-2.5 text-xs text-warning">Administrative access is required to save or publish knowledge.</p>}<div className="flex flex-wrap gap-2"><Button size="sm" type="submit" disabled={!canManage || pending}>{pending && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}{mode === 'create' ? 'Save draft' : 'Save revision'}</Button>{mode === 'edit' && item?.status === 'draft' && onPublish && <Button size="sm" type="button" variant="outline" onClick={onPublish} disabled={publishing}><Send className="size-4" aria-hidden="true" /> Publish</Button>}{mode === 'edit' && item?.status !== 'archived' && onArchive && <Button size="sm" type="button" variant="ghost" onClick={onArchive} disabled={archiving}><Archive className="size-4" aria-hidden="true" /> Archive</Button>}</div></form></CardContent></Card>;
+  useEffect(() => {
+    if (version && item) {
+      form.reset({ kind: item.kind, title: version.title, content: version.content, language: item.language, tags: item.tags, structured_data: version.structured_data || {} });
+    } else if (template && mode === 'create') {
+      form.reset({ kind: template.kind, title: template.title, content: template.content, language: 'en', tags: template.tags, structured_data: {} });
+    }
+  }, [form, item, version, template, mode]);
+
+  return <Card><CardHeader className="flex-row items-start justify-between gap-3"><div><CardTitle>{mode === 'create' ? (template ? `New: ${template.name}` : 'New knowledge draft') : 'Edit knowledge'}</CardTitle><CardDescription>{mode === 'create' ? 'Write or customize a source that can be reviewed and published.' : `Revision ${item?.current_version} / ${item?.status}`}</CardDescription></div>{onCancel && <Button size="icon-sm" variant="ghost" onClick={onCancel} aria-label="Close editor"><X className="size-4" aria-hidden="true" /></Button>}</CardHeader><CardContent><form className="space-y-4" onSubmit={form.handleSubmit(onSubmit)} noValidate><div className="grid gap-3 sm:grid-cols-[10rem_1fr]"><div className="space-y-2"><Label htmlFor="knowledge_kind">Type</Label><select id="knowledge_kind" {...form.register('kind')} className={inputClass}><option value="article">Article</option><option value="product">Product</option><option value="faq">FAQ</option><option value="policy">Policy</option></select></div><div className="space-y-2"><Label htmlFor="knowledge_title">Title</Label><Input id="knowledge_title" {...form.register('title')} placeholder="Returns policy" aria-invalid={Boolean(form.formState.errors.title)} />{form.formState.errors.title && <p className="text-xs text-danger">{form.formState.errors.title.message}</p>}</div></div><div className="space-y-2"><Label htmlFor="knowledge_content">Content</Label><textarea id="knowledge_content" {...form.register('content')} className={textAreaClass} placeholder="Write the facts your assistant can use..." aria-invalid={Boolean(form.formState.errors.content)} />{form.formState.errors.content && <p className="text-xs text-danger">{form.formState.errors.content.message}</p>}</div><div className="grid gap-3 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="knowledge_language">Language</Label><Input id="knowledge_language" {...form.register('language')} placeholder="en" /></div><div className="space-y-2"><Label htmlFor="knowledge_tags">Tags</Label><Input id="knowledge_tags" value={(tags || []).join(', ')} onChange={(event) => form.setValue('tags', event.target.value.split(',').map((tag) => tag.trim()).filter(Boolean))} placeholder="returns, shipping" /></div></div>{!canManage && <p className="rounded-md border border-warning/25 bg-warning-soft px-3 py-2.5 text-xs text-warning">Administrative access is required to save or publish knowledge.</p>}<div className="flex flex-wrap gap-2"><Button size="sm" type="submit" disabled={!canManage || pending}>{pending && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}{mode === 'create' ? 'Save draft' : 'Save revision'}</Button>{mode === 'edit' && item?.status === 'draft' && onPublish && <Button size="sm" type="button" variant="outline" onClick={onPublish} disabled={publishing}><Send className="size-4" aria-hidden="true" /> Publish</Button>}{mode === 'edit' && item?.status !== 'archived' && onArchive && <Button size="sm" type="button" variant="ghost" onClick={onArchive} disabled={archiving}><Archive className="size-4" aria-hidden="true" /> Archive</Button>}</div></form></CardContent></Card>;
 }
 
 function KnowledgeRow({ item, selected, selectable, checked, onToggle, onClick }: { item: KnowledgeItem; selected: boolean; selectable: boolean; checked: boolean; onToggle: () => void; onClick: () => void }) {
@@ -144,8 +241,12 @@ function BulkPublishDialog({ count, pending, onClose, onConfirm }: { count: numb
   return <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="bulk-publish-title"><div className="w-full max-w-md rounded-lg border bg-surface shadow-2xl"><div className="flex items-start justify-between gap-3 border-b p-5"><div><h2 id="bulk-publish-title" className="text-base font-semibold">Publish {count} knowledge item{count === 1 ? '' : 's'}?</h2><p className="mt-1 text-xs leading-5 text-muted-foreground">Each current draft revision will become customer-visible and queue an indexing job.</p></div><Button size="icon-sm" variant="ghost" aria-label="Close dialog" onClick={onClose} disabled={pending}><X className="size-4" /></Button></div><div className="flex justify-end gap-2 p-5"><Button size="sm" variant="ghost" onClick={onClose} disabled={pending}>Cancel</Button><Button size="sm" onClick={onConfirm} disabled={pending}>{pending && <LoaderCircle className="size-4 animate-spin" />}<Send className="size-4" /> Publish selected</Button></div></div></div>;
 }
 
-function EmptyEditor({ canManage, onCreate }: { canManage: boolean; onCreate: () => void }) {
-  return <Card className="min-h-80"><CardContent className="grid h-full min-h-80 place-items-center p-8 text-center"><div><Upload className="mx-auto size-8 text-muted-foreground" aria-hidden="true" /><h2 className="mt-4 text-sm font-semibold">Select knowledge to review</h2><p className="mx-auto mt-2 max-w-sm text-xs leading-5 text-muted-foreground">Create a manual draft now. File imports, extraction preview and embeddings will use the same versioned workflow.</p>{canManage && <Button size="sm" className="mt-5" onClick={onCreate}><Plus className="size-4" aria-hidden="true" /> Add knowledge</Button>}</div></CardContent></Card>;
+function StarterTemplatesDialog({ onClose, onSelect }: { onClose: () => void; onSelect: (template: StarterTemplate) => void }) {
+  return <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="starter-templates-title"><div className="w-full max-w-2xl rounded-lg border bg-surface shadow-2xl"><div className="flex items-start justify-between gap-3 border-b p-5"><div><h2 id="starter-templates-title" className="text-base font-semibold flex items-center gap-2"><Sparkles className="size-4 text-primary" /> Starter Policy Templates</h2><p className="mt-1 text-xs leading-5 text-muted-foreground">Choose a pre-built policy or FAQ template to rapidly equip your AI assistant with standard business rules.</p></div><Button size="icon-sm" variant="ghost" aria-label="Close dialog" onClick={onClose}><X className="size-4" /></Button></div><div className="grid gap-3 p-5 sm:grid-cols-2">{STARTER_TEMPLATES.map((template) => <button key={template.id} type="button" onClick={() => onSelect(template)} className="flex flex-col items-start gap-2 rounded-lg border border-border p-4 text-left transition-colors hover:border-primary hover:bg-primary-soft/40"><div className="flex w-full items-center justify-between"><span className="text-xs font-semibold text-foreground">{template.name}</span><Badge variant="outline" className="text-[0.625rem] capitalize">{template.kind}</Badge></div><p className="text-[0.6875rem] leading-relaxed text-muted-foreground">{template.description}</p><span className="mt-auto text-[0.6875rem] font-medium text-primary">Use template &rarr;</span></button>)}</div></div></div>;
+}
+
+function EmptyEditor({ canManage, onCreate, onSelectTemplate }: { canManage: boolean; onCreate: () => void; onSelectTemplate: (template: StarterTemplate) => void }) {
+  return <div className="space-y-4"><Card><CardContent className="grid place-items-center p-6 text-center"><div><Upload className="mx-auto size-7 text-muted-foreground" aria-hidden="true" /><h2 className="mt-3 text-sm font-semibold">Select knowledge to review</h2><p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-muted-foreground">Select an item from the library on the left, create a blank draft, or use a pre-built policy template below.</p>{canManage && <Button size="sm" className="mt-4" onClick={onCreate}><Plus className="size-4" aria-hidden="true" /> Add blank knowledge</Button>}</div></CardContent></Card><Card><CardHeader className="pb-3"><CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5"><Sparkles className="size-3.5 text-primary" /> Starter Policy Templates</CardTitle><CardDescription className="text-xs">Equip your chatbot with essential business policies in one click.</CardDescription></CardHeader><CardContent className="grid gap-2.5 sm:grid-cols-2">{STARTER_TEMPLATES.map((template) => <div key={template.id} className="flex flex-col justify-between rounded-md border p-3 bg-surface-subtle"><div className="space-y-1"><div className="flex items-center justify-between"><span className="text-xs font-semibold">{template.name}</span><Badge variant="outline" className="text-[0.625rem] capitalize">{template.kind}</Badge></div><p className="text-[0.6875rem] text-muted-foreground line-clamp-2">{template.description}</p></div>{canManage && <Button size="sm" variant="outline" className="mt-3 w-full text-xs" onClick={() => onSelectTemplate(template)}>Use template</Button>}</div>)}</CardContent></Card></div>;
 }
 
 function Summary({ icon: Icon, label, value, warning = false, healthy = false }: { icon: typeof BookOpenText; label: string; value: string; warning?: boolean; healthy?: boolean }) {

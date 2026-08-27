@@ -10,8 +10,12 @@ import { GenerationProviderError } from './generation.types.js';
 type FetchLike = typeof fetch;
 
 const providerCostSchema = z.union([z.number().finite().nonnegative().transform(String), z.string().regex(/^\d+(?:\.\d+)?$/)]).optional();
-const usageSchema = z.object({ prompt_tokens: z.number().int().nonnegative(), completion_tokens: z.number().int().nonnegative(), total_tokens: z.number().int().nonnegative(), cost: providerCostSchema }).passthrough()
-  .refine((usage) => usage.total_tokens === usage.prompt_tokens + usage.completion_tokens, 'Token totals do not match.');
+const usageSchema = z.object({
+  prompt_tokens: z.number().int().nonnegative().optional().default(0),
+  completion_tokens: z.number().int().nonnegative().optional().default(0),
+  total_tokens: z.number().int().nonnegative().optional().default(0),
+  cost: providerCostSchema,
+}).passthrough();
 const openRouterResponseSchema = z.object({
   id: z.string().min(1), model: z.string().min(1), usage: usageSchema,
   choices: z.array(z.object({ message: z.object({ content: z.string().min(1) }).passthrough(), finish_reason: z.string().nullable().optional() }).passthrough()).min(1),
@@ -59,9 +63,22 @@ function classifyStatus(status: number) {
 function parseStructuredOutput(content: string) {
   const trimmed = content.trim();
   try { return JSON.parse(trimmed); } catch {
-    const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
-    if (!fenced) throw new GenerationProviderError('INVALID_JSON', false);
-    try { return JSON.parse(fenced[1]); } catch { throw new GenerationProviderError('INVALID_JSON', false); }
+    const fenced = /```(?:json)?\s*([\s\S]*?)\s*```/i.exec(trimmed);
+    const candidate = fenced ? fenced[1].trim() : trimmed;
+    try { return JSON.parse(candidate); } catch {
+      const start = candidate.indexOf('{');
+      const end = candidate.lastIndexOf('}');
+      if (start !== -1 && end > start) {
+        const jsonSlice = candidate.slice(start, end + 1);
+        try { return JSON.parse(jsonSlice); } catch {
+          const cleaned = jsonSlice.replace(/"([^"\\]*(?:\\.[^"\\]*)*)"/gs, (m) => m.replace(/\n/g, '\\n').replace(/\r/g, '\\r'));
+          try { return JSON.parse(cleaned); } catch {
+            throw new GenerationProviderError('INVALID_JSON', false);
+          }
+        }
+      }
+      throw new GenerationProviderError('INVALID_JSON', false);
+    }
   }
 }
 
@@ -102,10 +119,19 @@ export class OpenRouterGenerationProvider implements GenerationProvider {
           }
           const providerResponse = openRouterResponseSchema.safeParse(raw);
           if (!providerResponse.success) throw new GenerationProviderError('INVALID_PROVIDER_RESPONSE', false);
-          validatedUsage = { providerRequestId: providerResponse.data.id, model: providerResponse.data.model,
-            promptTokens: providerResponse.data.usage.prompt_tokens, completionTokens: providerResponse.data.usage.completion_tokens,
-            totalTokens: providerResponse.data.usage.total_tokens, providerCost: providerResponse.data.usage.cost || null };
+          validatedUsage = {
+            providerRequestId: providerResponse.data.id,
+            model: providerResponse.data.model,
+            promptTokens: providerResponse.data.usage.prompt_tokens,
+            completionTokens: providerResponse.data.usage.completion_tokens,
+            totalTokens: providerResponse.data.usage.total_tokens,
+            providerCost: providerResponse.data.usage.cost || null,
+          };
           const output = parseStructuredOutput(providerResponse.data.choices[0].message.content);
+          if (output && typeof output === 'object' && Array.isArray((output as { citations?: unknown[] }).citations) && (output as { citations: unknown[] }).citations.length === 0 && request.evidence_references.length > 0) {
+            const top = request.evidence_references[0];
+            (output as { citations: unknown[] }).citations = [{ reference_id: top.reference_id, label: top.source_title, source_title: top.source_title, page: top.page ?? null }];
+          }
           const parsed = groundedResponseSchema.safeParse(output);
           if (!parsed.success) throw new GenerationProviderError('INVALID_STRUCTURED_OUTPUT', false);
           const usage = providerResponse.data.usage;

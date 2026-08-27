@@ -7,8 +7,8 @@ function compact(value: string) {
 
 const handoffAffirmationPattern = /^(?:yes|yeah|yep|yup|sure|okay|ok|please|go ahead|do it|that would be great|that(?:'s| is) fine)\b/i;
 const handoffOfferPattern = /\b(?:connect|team|human|agent|support queue|support team|representative|someone from support)\b/i;
-const warrantySignalPattern = /\b(?:warranty|warrenty|warrnenty|guarantee|guarentee|waranti)\b/i;
-const supportSignalPattern = /\b(?:warranty|warrenty|warrnenty|guarantee|guarentee|waranti|return|refund|repair|shipping|delivery|support|issue|problem|policy|service)\b/i;
+const warrantySignalPattern = /\b(?:warrant[a-z]*|warrent[a-z]*|warrnent[a-z]*|guarant[a-z]*|guarent[a-z]*|waranti[a-z]*|waga\s*k[ie]+m[a-z]*|varandi[a-z]*|uttaravadam|utharawatham|වගකී[මම්][a-z]*|වගකීමක්?)\b/i;
+const supportSignalPattern = /\b(?:warrant[a-z]*|warrent[a-z]*|warrnent[a-z]*|guarant[a-z]*|guarent[a-z]*|waranti[a-z]*|waga\s*k[ie]+m[a-z]*|varandi[a-z]*|uttaravadam|utharawatham|වගකී[මම්][a-z]*|වගකීමක්?|return[a-z]*|refund[a-z]*|repair[a-z]*|shipping|delivery|support|issue[a-z]*|problem[a-z]*|policy|service|aapasu[a-z]*|apahu[a-z]*|aith|thirumba|marupadiyum|maru\s*karan[a-z]*|hadaganna|awul[a-z]*|leda[a-z]*|ආපසු|මුදල්)\b/i;
 const productDetailsSignalPattern = /\b(?:product|details?|information|features?|specifications?|full information)\b/i;
 const handoffSignalPattern = /\b(?:human|person|agent|representative|team|support staff|take over|speak to|talk to|connect me|live support)\b/i;
 

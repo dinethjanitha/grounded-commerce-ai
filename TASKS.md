@@ -275,12 +275,12 @@ This file is the **permanent task tracking document** for the project. Tasks are
 ---
 
 ## 📌 Module 7: Meta WhatsApp Business Cloud API Integration
-*Status*: **IN PROGRESS (2026-08-23) - Task 7.1 complete; Task 7.2 next**
+*Status*: **IN PROGRESS (2026-08-27) - Tasks 7.1-7.4 complete; Task 7.5 next**
 
 - [x] **Task 7.1**: Build WhatsApp webhook verification endpoint (`GET /api/v1/integrations/whatsapp/webhook`). The endpoint validates Meta's subscribe mode, bounded challenge, and configured verify token, compares tokens in constant time, fails closed when configuration is missing or invalid, rate-limits verification attempts, and returns only the plain-text challenge. No inbound message processing or outbound delivery is enabled. Verified with `npm.cmd run module7.1:verify --workspace=apps/api`.
-- [ ] **Task 7.2**: Validate webhook signatures (`X-Hub-Signature-256`) and support secret rotation.
-- [ ] **Task 7.3**: Add fast acknowledgment and Redis `wam_id` deduplication (respond under 500 ms).
-- [ ] **Task 7.4**: Build multi-tenant phone-number routing and tenant-owned WhatsApp connection management.
+- [x] **Task 7.2**: Validate webhook signatures (`X-Hub-Signature-256`) over exact raw request bytes with constant-time HMAC comparison. The current secret and an explicitly expiring previous secret are supported for bounded rotation; invalid/missing signatures fail closed. The signed POST acknowledges only after verification and does not parse or process inbound messages. Verified with `npm.cmd run module7.2:verify --workspace=apps/api`.
+- [x] **Task 7.3**: Add fast acknowledgment and Redis `wam_id` deduplication. After signature verification, bounded parsing extracts only Meta message/status IDs; hashed IDs are atomically marked with Redis `SET NX EX` semantics, duplicate deliveries are acknowledged without downstream work, and Redis failure returns a retryable `503`. Customer content is not logged or persisted. Verified with `npm.cmd run module7.3:verify --workspace=apps/api` and the live Redis latency/idempotency check `npm.cmd run module7.3:live --workspace=apps/api`.
+- [x] **Task 7.4**: Added tenant-owned Meta WhatsApp connection management with encrypted access tokens, owner/admin CRUD and disconnect controls, forced-RLS migration `0060_tenant_whatsapp_connections.sql`, unique phone-number routing through a restricted security-definer lookup, redacted projections, audit events, authenticated API/BFF routes, and the existing-console `/dashboard/whatsapp` management screen. Unknown/inactive numbers are acknowledged without routing or content logging. Verified with `npm.cmd run module7.4:verify --workspace=apps/api`, shared/API/dashboard typechecks, and `git diff --check`.
 - [ ] **Task 7.5**: Build bounded outbound delivery, status reconciliation, retries, templates, and safe failure persistence.
 - [ ] **Task 7.6**: Reuse Module 5 queues, assignments, agent inbox, human takeover, and return-to-AI behavior for WhatsApp.
 - [ ] *Verification*: Simulate signed webhooks and verify fast acknowledgment, deduplication, tenant routing, grounded AI response, human assignment, human reply delivery, return to AI, and retry/status handling.
