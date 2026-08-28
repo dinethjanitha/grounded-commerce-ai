@@ -57,6 +57,7 @@
     "module7.3:verify": "npm run build && node scripts/verify-module7-3.cjs",
     "module7.3:live": "npm run build && node scripts/verify-module7-3-live.cjs",
     "module7.4:verify": "npm run build && node scripts/verify-module7-4.cjs",
+    "module7.5-7.6:verify": "npm run build && node scripts/verify-module7-5-6.cjs",
     "chatbot-quality:verify": "npm run build && node scripts/verify-chatbot-quality.cjs",
     "chatbot-quality:live": "npm run build && node scripts/verify-chatbot-quality-live.cjs",
     "assistant-behavior:verify": "npm run build && node scripts/verify-assistant-behavior.cjs",

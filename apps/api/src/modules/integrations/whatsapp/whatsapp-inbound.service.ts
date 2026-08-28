@@ -1,0 +1,38 @@
+import crypto from 'node:crypto';
+import { ConversationService } from '../../conversations/conversation.service.js';
+import { WhatsAppOutboundService } from './whatsapp-outbound.service.js';
+import { WhatsAppConnectionService } from './whatsapp-connection.service.js';
+import { RetrievalService } from '../../retrieval/retrieval.service.js';
+
+function operationId(id: string) { return crypto.createHash('sha256').update(`whatsapp:${id}`).digest('hex').slice(0, 32).replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, '$1-$2-$3-$4-$5'); }
+export class WhatsAppInboundService {
+  static async process(payload: unknown, requestId: string) {
+    const root = payload as any;
+    for (const entry of Array.isArray(root?.entry) ? root.entry.slice(0, 10) : []) {
+      for (const change of Array.isArray(entry?.changes) ? entry.changes.slice(0, 10) : []) {
+        const value = change?.value;
+        const phoneNumberId = value?.metadata?.phone_number_id;
+        if (typeof phoneNumberId !== 'string' || phoneNumberId.length > 128) continue;
+        const route = await WhatsAppConnectionService.routeByPhoneNumber(phoneNumberId);
+        if (!route) continue;
+        for (const message of Array.isArray(value?.messages) ? value.messages.slice(0, 20) : []) {
+          const wamId = typeof message?.id === 'string' ? message.id : null;
+          const from = typeof message?.from === 'string' ? message.from : null;
+          const text = typeof message?.text?.body === 'string' ? message.text.body.trim().slice(0, 4000) : '';
+          if (!wamId || !from || !text) continue;
+          const contactName = typeof value?.contacts?.[0]?.profile?.name === 'string' ? value.contacts[0].profile.name.slice(0, 255) : null;
+          const conversation = await ConversationService.createWhatsApp(route.tenantId, route.connectionId, from, contactName, 'en', requestId);
+          await ConversationService.send(route.tenantId, conversation.id, { userId: '', role: 'customer', requestId }, { operation_id: operationId(wamId), content: text }, { prepare: RetrievalService.prepare });
+          const messages = await ConversationService.messages(route.tenantId, conversation.id, { limit: 5 });
+          const assistant = messages.messages.filter((item: any) => item.role === 'assistant').at(-1) as any;
+          if (assistant) {
+            const { withTenantContext } = await import('@ai-saas/shared');
+            const rows: any[] = await withTenantContext(route.tenantId, (sql: any) => sql`SELECT id FROM whatsapp_outbound_deliveries WHERE tenant_id=${route.tenantId} AND message_id=${assistant.id}`);
+            const row = rows[0];
+            if (row) await WhatsAppOutboundService.deliver(route.tenantId, row.id);
+          }
+        }
+      }
+    }
+  }
+}

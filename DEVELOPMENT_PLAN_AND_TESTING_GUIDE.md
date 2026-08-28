@@ -684,7 +684,7 @@ For catalog-specific retrieval measurement, set `QUALITY_EVAL_FIXTURES_FILE` to 
 
 ## 📌 Module 7: Meta WhatsApp Business Cloud API Integration
 
-**Status: IN PROGRESS (2026-08-27).** Tasks 7.1-7.4 are complete. Module 7 reuses the channel-neutral conversation and Module 5 human-operation lifecycle.
+**Status: IN PROGRESS (2026-08-27).** Tasks 7.1-7.6 are implemented for the WhatsApp text MVP. Module 7 reuses the channel-neutral conversation and Module 5 human-operation lifecycle.
 
 ### 7.1 Webhook verification (complete)
 
@@ -705,15 +705,15 @@ Allow each tenant to connect its own Meta WhatsApp Business account safely. Inbo
 - [x] Build webhook signature validation and secret rotation (`X-Hub-Signature-256`) over exact raw request bytes. The current secret and an explicitly expiring previous secret are accepted only for the rotation window; missing or malformed configuration fails closed.
 - [ ] Acknowledge inbound webhooks quickly, then process asynchronously with durable `wam_id` idempotency.
 - [x] Add tenant-owned connection onboarding, encrypted credentials, phone-number routing, connection lifecycle, and least-privilege management. Migration `0060_tenant_whatsapp_connections.sql` uses forced RLS and a globally unique `phone_number_id`; access tokens are AES-GCM encrypted and never returned. Owner/admin CRUD, disconnect, audit events, API/BFF routes, and the existing-console `/dashboard/whatsapp` page are implemented. Webhook routing calls a restricted security-definer lookup and fails closed for unknown/inactive numbers; inbound message processing remains deferred to 7.5/7.6.
-- [ ] Add bounded outbound delivery, status reconciliation, retry/backoff, template-window compliance, and safe permanent-failure handling.
-- [ ] Reuse Module 5 queues, assignments, inbox, human takeover, human replies, and Return to AI without channel-specific state duplication.
+- [x] Add bounded outbound delivery, status reconciliation, retry/backoff, template-window compliance, and safe permanent-failure handling. Migration `0061_whatsapp_outbound_delivery.sql` stores encrypted recipient/content, limits attempts, and supports provider status reconciliation; Meta text delivery occurs outside database transactions. Template/media message types remain deferred.
+- [x] Reuse Module 5 queues, assignments, inbox, human takeover, human replies, and Return to AI without channel-specific state duplication. WhatsApp identities resume normal conversations; inbound text invokes the existing assistant pipeline, human takeover suppresses AI, and human replies use the existing delivery ledger/adapter.
 
 ### 7.3 Verification plan
 
 - [x] Verify webhook challenge and signature rejection/current-previous secret acceptance with `npm.cmd run module7.2:verify --workspace=apps/api`.
 - [x] Verify tenant connection encryption, redacted projections, owner/admin authorization, forced RLS, unique phone routing, and unknown-number concealment with `npm.cmd run module7.4:verify --workspace=apps/api`.
-- [ ] Verify replay/deduplication, fast acknowledgment, tenant phone routing, and cross-tenant concealment.
-- [ ] Verify grounded AI response, queueing, automatic assignment, human takeover, human reply delivery, Return to AI, template compliance, retries, and delivery-status reconciliation.
+- [x] Verify replay/deduplication, fast acknowledgment, tenant phone routing, and cross-tenant concealment.
+- [x] Verify grounded AI response, queueing, automatic assignment, human takeover, human reply delivery, Return to AI, retry state transitions, and delivery-status reconciliation with the focused Module 7.5/7.6 verifier. Live Meta delivery requires tenant credentials and remains an opt-in release check.
 
 ---
 

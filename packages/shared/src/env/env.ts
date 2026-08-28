@@ -112,6 +112,7 @@ export const envSchema = z.object({
   WHATSAPP_APP_SECRET_PREVIOUS: z.string().optional(),
   WHATSAPP_APP_SECRET_PREVIOUS_EXPIRES_AT: z.string().datetime({ offset: true }).optional(),
   WHATSAPP_WEBHOOK_DEDUPE_TTL_SECONDS: z.coerce.number().int().min(60).max(604800).default(86400),
+  WHATSAPP_GRAPH_VERSION: z.string().regex(/^v\d+\.\d+$/).default('v22.0'),
   WHATSAPP_API_TOKEN: z.string().optional(),
   WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
   S3_ENDPOINT: z.string().url().optional().or(z.literal('')),

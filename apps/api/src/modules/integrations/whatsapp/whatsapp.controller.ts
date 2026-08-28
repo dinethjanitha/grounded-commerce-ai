@@ -5,6 +5,8 @@ import { verifyWhatsAppChallenge, verifyWhatsAppSignature } from './whatsapp-web
 import { dedupeWhatsAppWebhook } from './whatsapp-webhook-dedupe.service.js';
 import { diagnosticLog } from '../../../utils/diagnostic-log.js';
 import { WhatsAppConnectionService } from './whatsapp-connection.service.js';
+import { WhatsAppInboundService } from './whatsapp-inbound.service.js';
+import { WhatsAppOutboundService } from './whatsapp-outbound.service.js';
 
 export const whatsappIntegrationRouter = Router();
 
@@ -46,4 +48,12 @@ whatsappIntegrationRouter.post('/webhook', publicWhatsAppWebhookRateLimiter, exp
   }
   diagnosticLog('whatsapp_webhook_acknowledged', { request_id: String(req.header('X-Request-ID') || ''), wam_id_count: dedupe.wamIds.length, new_wam_id_count: dedupe.newWamIds.length, duplicate: dedupe.duplicate, duration_ms: Math.round(performance.now() - started) });
   res.status(200).json({ ok: true, duplicate: dedupe.duplicate, routed: true });
+  if (!dedupe.duplicate) {
+    const parsed = JSON.parse((req.body as Buffer).toString('utf8')) as any;
+    void WhatsAppInboundService.process(parsed, String(req.header('X-Request-ID') || '')).catch((error) => diagnosticLog('whatsapp_inbound_processing_failed', { request_id: String(req.header('X-Request-ID') || ''), reason_code: String(error?.code || error?.message || 'UNKNOWN').slice(0, 80) }));
+    const phoneNumberId = parsed?.entry?.[0]?.changes?.[0]?.value?.metadata?.phone_number_id;
+    for (const status of Array.isArray(parsed?.entry?.[0]?.changes?.[0]?.value?.statuses) ? parsed.entry[0].changes[0].value.statuses.slice(0, 20) : []) {
+      if (typeof phoneNumberId === 'string' && typeof status?.id === 'string' && typeof status?.status === 'string') void WhatsAppOutboundService.reconcileStatus(phoneNumberId, status.id, status.status, typeof status?.errors?.[0]?.code === 'string' ? status.errors[0].code : undefined).catch(() => undefined);
+    }
+  }
 });

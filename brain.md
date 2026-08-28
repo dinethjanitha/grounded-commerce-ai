@@ -1,7 +1,7 @@
 # Project Brain: AI Customer Service & Sales SaaS
 
 > Last repository audit: 2026-08-15
-> Current delivery point: Modules 1-4.7, Module 5.1-5.12, and Module 6.1-6.5 are complete and release-verified. The 60-fixture chatbot quality baseline, opt-in live evaluator, and tenant agent-behavior policy/runtime surfaces are implemented; the live gate still requires an isolated tenant, RAG, and OpenRouter credentials. Hybrid behavior is the safe default; agent-led wording remains constrained by grounding, safety, and deterministic fallbacks. Module 7.1-7.4 webhook verification, deduplication, tenant-owned encrypted connections, and phone-number routing are complete; outbound delivery and inbound conversation processing remain next.
+> Current delivery point: Modules 1-4.7, Module 5.1-5.12, and Module 6.1-6.5 are complete and release-verified. The 60-fixture chatbot quality baseline, opt-in live evaluator, and tenant agent-behavior policy/runtime surfaces are implemented; the live gate still requires an isolated tenant, RAG, and OpenRouter credentials. Hybrid behavior is the safe default; agent-led wording remains constrained by grounding, safety, and deterministic fallbacks. Module 7.1-7.6 now provide a WhatsApp text MVP: verified/deduplicated webhooks, tenant-owned encrypted connections, phone routing, channel-neutral inbound conversations, grounded AI replies, Module 5 human takeover/reply/handback reuse, durable Meta delivery retries, and status reconciliation. Templates, media, and live Meta credential acceptance remain follow-up release checks.
 > Purpose: durable, token-efficient context for developers and future AI sessions. This file contains no secret values.
 
 ## 1. How to Use and Maintain This File

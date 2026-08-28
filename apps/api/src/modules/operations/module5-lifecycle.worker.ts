@@ -2,6 +2,7 @@ import { getDbClient } from '@ai-saas/shared';
 import { env } from '../../config/env.js';
 import { HumanMessageService } from './human-message.service.js';
 import { Module5LifecycleService } from './module5-lifecycle.service.js';
+import { WhatsAppOutboundService } from '../integrations/whatsapp/whatsapp-outbound.service.js';
 
 export class Module5LifecycleWorker {
   private static timer: NodeJS.Timeout | null = null;
@@ -29,6 +30,7 @@ export class Module5LifecycleWorker {
       let recovered=0,repaired=0,delivered=0;
       for(const tenant of reconcileTenants){const result=await Module5LifecycleService.reconcileTenant(tenant.id,batch);recovered+=result.recovered_assignments;repaired+=result.repaired_workloads;}
       for(const tenant of deliveryTenants)delivered+=await HumanMessageService.processDue(tenant.id,batch);
+      delivered += await WhatsAppOutboundService.processDue(batch);
       this.healthState={...this.healthState,last_run_at:new Date().toISOString(),recovered_assignments:recovered,repaired_workloads:repaired,delivery_attempts:delivered};
       return this.healthState;
     } finally { this.running=false; }

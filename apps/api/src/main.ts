@@ -11,6 +11,10 @@ import { Module5LifecycleWorker } from './modules/operations/module5-lifecycle.w
 import { ConversationCache } from './modules/conversations/conversation.cache.js';
 import { closeDbClient } from '@ai-saas/shared';
 import { closeWhatsAppWebhookDedupe } from './modules/integrations/whatsapp/whatsapp-webhook-dedupe.service.js';
+import { HumanMessageService } from './modules/operations/human-message.service.js';
+import { WhatsAppOutboundService } from './modules/integrations/whatsapp/whatsapp-outbound.service.js';
+
+HumanMessageService.registerAdapter({ channel: 'whatsapp', deliver: (request) => WhatsAppOutboundService.deliverHuman(request) });
 
 async function startServer(): Promise<void> {
   await assertDatabaseRoleIsRlsSafe();
