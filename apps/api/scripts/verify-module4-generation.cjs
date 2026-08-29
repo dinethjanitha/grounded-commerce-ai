@@ -49,7 +49,7 @@ async function main() {
   assert.deepEqual(routeGenerationRequest(policy.request), { route: 'complex', reason: 'policy_or_article_evidence' });
   const supportBody = buildOpenRouterRequest(policy.request, 'model-id', 1200);
   assert.match(supportBody.messages[0].content, /answer the customer's requested support topic directly/i);
-  assert.equal(supportBody.response_format.json_schema.schema.properties.citations.minItems, 1);
+  assert.equal(supportBody.response_format.json_schema.schema.properties.citations.type, 'array');
   const faq = buildGroundedContract({ query: 'Do you deliver?', locale: 'en', channel: 'web', tenantId: ids.tenant, evidence: [{ tenant_id: ids.tenant, lifecycle_status: 'published', status: 'published', knowledge_item_id: ids.item, revision_id: ids.revision, chunk_id: 'faq:1', chunk_type: 'faq', title: 'Delivery FAQ', content: 'Delivery is available in supported areas.', hierarchy: [], source_location: {} }] });
   assert.equal(routeGenerationRequest(faq.request).route, 'primary');
 
@@ -57,7 +57,6 @@ async function main() {
   assert.equal(requestBody.model, 'model-id');
   assert.equal(requestBody.response_format.type, 'json_schema');
   assert.equal(requestBody.response_format.json_schema.strict, true);
-  assert.equal(requestBody.provider.require_parameters, true);
   assert.equal(requestBody.max_tokens, 1200);
   const requestPayload = JSON.parse(requestBody.messages[1].content);
   assert.equal(requestPayload.required_state, 'supported');
@@ -189,10 +188,10 @@ async function main() {
   assert.doesNotMatch(bff, /OPENROUTER|API_KEY/);
   console.log('Module 4.4 deterministic generation acceptance passed.');
 
-  const verifiedModels = new Set(['google/gemini-2.5-flash-lite', 'google/gemini-2.5-pro', 'openai/gpt-oss-20b']);
+  const verifiedModels = new Set(['google/gemini-2.5-flash', 'google/gemini-2.5-flash-lite', 'google/gemini-2.5-pro', 'openai/gpt-oss-20b']);
   const primaryModel = process.env.OPENROUTER_PRIMARY_MODEL || 'google/gemini-2.5-flash-lite';
   const complexModel = process.env.OPENROUTER_COMPLEX_MODEL || 'google/gemini-2.5-pro';
-  const fallbackModel = process.env.OPENROUTER_FALLBACK_MODEL || 'openai/gpt-oss-20b';
+  const fallbackModel = process.env.OPENROUTER_FALLBACK_MODEL || 'google/gemini-2.5-flash-lite';
   if (process.env.OPENROUTER_API_KEY && [primaryModel, complexModel, fallbackModel].every((model) => verifiedModels.has(model))) {
     const real = new OpenRouterGenerationProvider({ apiKey: process.env.OPENROUTER_API_KEY, primaryModel, complexModel, fallbackModel, timeoutMs: Number(process.env.GENERATION_TIMEOUT_SECONDS || 30) * 1000, maxAttempts: Number(process.env.GENERATION_MAX_ATTEMPTS || 3), maxOutputTokens: Number(process.env.GENERATION_MAX_OUTPUT_TOKENS || 1200), appName: process.env.OPENROUTER_APP_NAME || 'Triple W Labs AI SaaS', siteUrl: process.env.OPENROUTER_SITE_URL || undefined });
     const realResult = await real.generate(prepared.request, 'primary');

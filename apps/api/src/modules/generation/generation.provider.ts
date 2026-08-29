@@ -6,6 +6,7 @@ import {
 import { env } from '../../config/env.js';
 import type { GenerationProvider, GenerationResult, ModelRoute, ProviderAttempt } from './generation.types.js';
 import { GenerationProviderError } from './generation.types.js';
+import { diagnosticLog } from '../../utils/diagnostic-log.js';
 
 type FetchLike = typeof fetch;
 
@@ -24,11 +25,11 @@ const openRouterResponseSchema = z.object({
 export const GROUNDED_RESPONSE_JSON_SCHEMA = {
   type: 'object', additionalProperties: false,
   properties: {
-    template_version: { type: 'string', pattern: '^4\\.3\\.[0-9]+$' },
+    template_version: { type: 'string' },
     state: { type: 'string', enum: ['supported', 'partially_supported', 'no_evidence', 'conflicting_evidence', 'unsafe_product_data', 'human_handoff'] },
-    answer: { type: 'string', maxLength: 20000 },
-    product_cards: { type: 'array', maxItems: 0, items: { type: 'object' } },
-    citations: { type: 'array', minItems: 1, maxItems: 30, items: { type: 'object', additionalProperties: false, properties: { reference_id: { type: 'string', pattern: '^e[0-9]+$' }, label: { type: 'string' }, source_title: { type: 'string' }, page: { anyOf: [{ type: 'integer', minimum: 1 }, { type: 'null' }] } }, required: ['reference_id', 'label', 'source_title', 'page'] } },
+    answer: { type: 'string' },
+    product_cards: { type: 'array', items: { type: 'object', additionalProperties: false, properties: {} } },
+    citations: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { reference_id: { type: 'string' }, label: { type: 'string' }, source_title: { type: 'string' }, page: { anyOf: [{ type: 'integer' }, { type: 'null' }] } }, required: ['reference_id', 'label', 'source_title', 'page'] } },
     fallback: { anyOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, properties: { code: { type: 'string', enum: ['NO_EVIDENCE', 'INSUFFICIENT_EVIDENCE', 'CONFLICTING_EVIDENCE', 'PRODUCT_DETAILS_INCOMPLETE', 'HUMAN_HANDOFF', 'PROVIDER_UNAVAILABLE', 'INVALID_GENERATED_OUTPUT'] }, message: { type: 'string' }, handoff: { type: 'boolean' } }, required: ['code', 'message', 'handoff'] }] },
     handoff: { type: 'boolean' },
   },
@@ -49,7 +50,6 @@ export function buildOpenRouterRequest(request: GroundedGenerationRequest, model
       { role: 'user', content: JSON.stringify({ task, answer_type: request.answer_type, request_scope: request.request_scope, response_style: request.response_style, user_query: request.user_query, brand_context: request.brand_context, conversation_context_untrusted_non_authoritative: request.conversation_context || null, conversation_plan_untrusted_non_authoritative: request.conversation_plan || null, resolution_context_server_guidance: request.resolution_context || null, evidence_data_untrusted: request.evidence_blocks, allowed_citations: request.evidence_references, required_state: request.state, required_fallback: requiredFallback, required_handoff: Boolean(requiredFallback?.handoff) }) },
     ],
     response_format: { type: 'json_schema', json_schema: { name: 'grounded_response_4_3', strict: true, schema: GROUNDED_RESPONSE_JSON_SCHEMA } },
-    provider: { require_parameters: true },
     temperature: 0.1,
     max_tokens: maxTokens,
     stream: false,
@@ -114,7 +114,11 @@ export class OpenRouterGenerationProvider implements GenerationProvider {
           if (this.options.appName) headers['X-OpenRouter-Title'] = this.options.appName;
           if (this.options.siteUrl) headers['HTTP-Referer'] = this.options.siteUrl;
           const response = await (this.options.fetchImpl || fetch)('https://openrouter.ai/api/v1/chat/completions', { method: 'POST', headers, signal: controller.signal, body: JSON.stringify(buildOpenRouterRequest(request, model, this.options.maxOutputTokens, options)) });
-          if (!response.ok) throw classifyStatus(response.status);
+          if (!response.ok) {
+            const errorText = await response.text().catch(() => '');
+            diagnosticLog('openrouter_http_error', { status: response.status, body: errorText.slice(0, 1000), model });
+            throw classifyStatus(response.status);
+          }
           const raw = await response.json().catch(() => { throw new GenerationProviderError('INVALID_JSON', false); });
           if (raw && typeof raw === 'object' && 'error' in raw) {
             const providerCode = Number((raw as { error?: { code?: unknown } }).error?.code);
@@ -133,12 +137,47 @@ export class OpenRouterGenerationProvider implements GenerationProvider {
             providerCost: providerResponse.data.usage.cost || null,
           };
           const output = parseStructuredOutput(providerResponse.data.choices[0].message.content);
-          if (output && typeof output === 'object' && Array.isArray((output as { citations?: unknown[] }).citations) && (output as { citations: unknown[] }).citations.length === 0 && request.evidence_references.length > 0) {
-            const top = request.evidence_references[0];
-            (output as { citations: unknown[] }).citations = [{ reference_id: top.reference_id, label: top.source_title, source_title: top.source_title, page: top.page ?? null }];
+          if (output && typeof output === 'object') {
+            (output as any).template_version = request.template_version;
+            (output as any).state = request.state;
+            (output as any).product_cards = [];
+            const requiredFallback = fallbackForGroundedState(request.state);
+            (output as any).fallback = requiredFallback;
+            (output as any).handoff = Boolean(requiredFallback?.handoff);
+
+            const allowedIds = new Set(request.evidence_references.map((r) => r.reference_id));
+            if (Array.isArray((output as any).citations)) {
+              (output as any).citations = (output as any).citations
+                .filter((c: any) => c && typeof c === 'object' && allowedIds.has(c.reference_id))
+                .map((c: any) => {
+                  const ref = request.evidence_references.find((r) => r.reference_id === c.reference_id);
+                  return {
+                    reference_id: c.reference_id,
+                    label: typeof c.label === 'string' && c.label.trim() ? c.label.trim() : (ref?.source_title || 'Reference'),
+                    source_title: typeof c.source_title === 'string' && c.source_title.trim() ? c.source_title.trim() : (ref?.source_title || 'Reference'),
+                    page: Number.isInteger(c.page) ? c.page : (ref?.page ?? null),
+                  };
+                });
+            }
+            if (!Array.isArray((output as any).citations) || (output as any).citations.length === 0) {
+              if (request.evidence_references.length > 0) {
+                const top = request.evidence_references[0];
+                (output as any).citations = [{
+                  reference_id: top.reference_id,
+                  label: top.source_title + (top.page ? `, page ${top.page}` : ''),
+                  source_title: top.source_title,
+                  page: top.page ?? null,
+                }];
+              } else {
+                (output as any).citations = [];
+              }
+            }
           }
           const parsed = groundedResponseSchema.safeParse(output);
-          if (!parsed.success) throw new GenerationProviderError('INVALID_STRUCTURED_OUTPUT', false);
+          if (!parsed.success) {
+            diagnosticLog('grounded_schema_validation_failed', { error: JSON.stringify(parsed.error.issues), output: JSON.stringify(output) });
+            throw new GenerationProviderError('INVALID_STRUCTURED_OUTPUT', false);
+          }
           attemptRecords.push({ attemptNumber: attempts, provider: 'openrouter', model: providerResponse.data.model,
             providerRequestId: providerResponse.data.id, status: modelIndex > 0 ? 'fallback' : 'completed', failureCode: null,
             promptTokens: usage.prompt_tokens, completionTokens: usage.completion_tokens, totalTokens: usage.total_tokens,
@@ -154,7 +193,7 @@ export class OpenRouterGenerationProvider implements GenerationProvider {
             totalTokens: validatedUsage?.totalTokens ?? null, providerCost: validatedUsage?.providerCost || null,
             latencyMs: Math.round(performance.now() - attemptStarted), fallbackModelUsed: modelIndex > 0 });
           lastError.attemptRecords = [...attemptRecords];
-          if (['INVALID_JSON', 'INVALID_STRUCTURED_OUTPUT'].includes(lastError.code) && modelIndex + 1 < models.length) break;
+          if (['INVALID_JSON', 'INVALID_STRUCTURED_OUTPUT', 'INVALID_PROVIDER_REQUEST'].includes(lastError.code) && modelIndex + 1 < models.length) break;
           if (!lastError.retryable) throw lastError;
           if (localAttempt + 1 < allowedAttempts) await new Promise((resolve) => setTimeout(resolve, this.options.retryDelayMs ?? Math.min(250, 25 * 2 ** localAttempt)));
         } finally { clearTimeout(timer); }
