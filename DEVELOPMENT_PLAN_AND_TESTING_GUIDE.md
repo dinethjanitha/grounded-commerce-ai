@@ -757,6 +757,22 @@ Build the complete Next.js admin dashboard where business owners manage knowledg
   4. Change widget color to `#FF5500` $\rightarrow$ verify preview updates.
   5. Check usage meter $\rightarrow$ verify test query counts towards usage.
 
+### Module 8 Revised Scope
+
+Module 8 now covers platform overview/service health; versioned plans, pricing, and entitlements; tenant operations; usage/quota/budget/provider-error/cost operations; tenant knowledge, assistant policy, sandbox, leads, conversations, inbox/handoff, widget, language, and WhatsApp workspaces; staff/audit/security/incident operations; and provider-neutral billing readiness. Payment collection is deferred. Platform pages must remain under `apps/dashboard/src/app/(platform-console)/platform` and tenant pages under `(console)`, using existing platform cookies, MFA, BFF/CSRF, role guards, and `PlatformShell`. PostgreSQL remains authoritative. Plans separate technical entitlements from commercial prices, subscriptions, and payments; new plan/price schema must be immutable, versioned, forced-RLS, least-privilege, effective-dated, currency-validated, and append-only for history. Each slice requires focused then cumulative acceptance for isolation, idempotency, audit immutability, health failures, accessibility, and existing tenant workflows.
+
+### Module 8.1 First Slice: Platform Overview and Service Health
+
+The first implementation adds the platform-authenticated `/api/v1/platform/overview` endpoint and matching BFF route. It returns aggregate tenant counts, 24-hour assistant request outcomes/latency, and sanitized status for API, retrieval, realtime, realtime outbox, and conversation lifecycle workers. The existing platform page renders these metrics with role guards, loading/error/degraded states, and bounded polling. No transcript content, prompts, provider bodies, credentials, or tenant secrets are returned. Focused verification: `npm.cmd run module8.1:verify --workspace=apps/api`.
+
+### Module 8.2 First Slice: Plans, Pricing, and Entitlements
+
+Added immutable migration `0062_platform_plan_catalog.sql` for platform-owned plan metadata and effective-dated monthly/annual price versions. The catalog is separate from `plan_entitlements`, which remains authoritative for technical limits and tenant authorization. Superadmins can create plans through the protected API; platform roles can read the catalog through `/platform/plans`; the existing platform console includes a Plans & Pricing page. Forced RLS, least-privilege grants, duplicate-tier rejection, currency/price/quota validation, and payment deferral are preserved. Focused verification: `npm.cmd run module8.2:verify --workspace=apps/api`.
+
+### Module 8.3 First Slice: Tenant Operations
+
+Tenant detail plan changes now load active plans from the versioned platform catalog through the authenticated BFF. Hardcoded tier choices were removed; archived plans cannot be assigned, and loading, failure, and no-alternative states are explicit. Existing suspend, reactivate, close, credential revocation, role guards, and append-only audit behavior remain authoritative.
+
 ---
 
 ## 💯 Sign-Off & Progression Rule

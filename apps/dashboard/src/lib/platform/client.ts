@@ -20,6 +20,11 @@ export interface PlatformTenantSummary {
 }
 export interface PlatformUsageSummary { from: string; to: string; breakdown: Array<{ tenant_id: string; tenant_name: string; usage_day: string; operation_type: string; provider: string; model: string | null; status: string; request_count: number | string; failure_count: number | string; fallback_count: number | string; prompt_tokens: number | string; completion_tokens: number | string; total_tokens: number | string; provider_cost_usd: string; average_latency_ms: string }> }
 export async function getPlatformUsageSummary(from?: string, to?: string, tenant_id?: string) { return (await dashboardApi.get<PlatformUsageSummary>('/platform/usage/summary', { params: { from, to, tenant_id } })).data; }
+export interface PlatformOverview { contract_version: 'platform-overview-v1'; generated_at: string; window: '24h'; tenants: { total: number; active: number; suspended: number; closed: number }; activity: { requests: number; completed: number; failed: number; average_latency_ms: number }; services: Array<{ name: string; status: 'ok' | 'degraded' | 'unknown'; detail: string }> }
+export async function getPlatformOverview() { return (await dashboardApi.get<PlatformOverview>('/platform/overview')).data; }
+export interface PlatformPlan { plan_tier: 'starter' | 'pro' | 'enterprise'; display_name: string; description: string; status: 'active'|'private'|'archived'; trial_days: number; features: Record<string, boolean>; display_order: number; max_users: number; max_api_keys: number; max_documents: number; storage_bytes: number; requests_per_minute: number; monthly_messages: number; currency: string | null; monthly_price: string | null; annual_price: string | null; effective_from: string | null }
+export async function getPlatformPlans() { return (await dashboardApi.get<{ plans: PlatformPlan[] }>('/platform/plans')).data.plans; }
+export async function createPlatformPlan(values: Record<string, unknown>) { return (await dashboardApi.post<{ plan: PlatformPlan }>('/platform/plans', values)).data.plan; }
 
 export interface PlatformTenantDetail extends PlatformTenantSummary {
   monthly_message_quota: number | string;

@@ -983,4 +983,20 @@ A verified or accepted product remains in the bounded encrypted sales context as
 
 The grounded contract keeps product evidence available for identity and citation traceability but requires policy-like evidence for warranty, return, refund, repair, support, shipping, and delivery claims. Support and warranty responses never display product cards, and the generation prompt avoids repeating unrelated price, stock, specifications, media, or purchase links. Finalization validates durations against policy/FAQ/article evidence and monetary claims against product evidence; unsupported durations and cross-class numeric claims fail closed, while bracketed citation markers are not treated as business numbers. Server-owned state, citations, tenant isolation, handoff, retention, and channel-neutral behavior remain unchanged.
 
+## 46. Module 8.1 Platform Overview and Service Health (2026-08-29)
+
+Added a platform-authenticated `/api/v1/platform/overview` contract and same-origin BFF route. It returns aggregate tenant totals, 24-hour request completion/failure/average latency, and sanitized health for API, retrieval, realtime, realtime outbox, and Module 5 lifecycle workers. The existing platform landing page uses React Query with 30-second refresh and safe loading/error/degraded states. No transcript content, prompts, provider bodies, credentials, or tenant secrets are exposed. Focused acceptance: `npm.cmd run module8.1:verify --workspace=apps/api`; cumulative Module 8 acceptance remains pending.
+
+### Module 8.2 First Slice: Plans, Pricing, and Entitlements
+
+Added immutable `0062_platform_plan_catalog.sql` with platform-only RLS commercial plan metadata and effective-dated price history. Technical limits remain in `plan_entitlements`; commercial catalog fields include display name, description, lifecycle visibility, trial days, feature flags, monthly/annual prices, currency, and ordering. Superadmin-only creation and platform-role list APIs plus the protected BFF route and existing platform-console Plans & Pricing page are implemented. Duplicate tiers are rejected, prices/quotas/currency are bounded, historical prices are not overwritten, and payment collection is deferred. Focused acceptance: `npm.cmd run module8.2:verify --workspace=apps/api`.
+
 Focused acceptance passed with `module4:grounded-live`, `response-quality:verify`, `agent-conversation:verify`, and the 60-fixture `chatbot-quality:verify`. No migration, secret, product-specific production rule, customer phrase list, or channel-specific implementation was added.
+
+### Module 8.3 First Slice: Tenant Operations
+
+Tenant plan assignment now reads active options from the versioned platform catalog through the protected BFF, rather than hardcoded tier names. Archived plans are excluded and loading, error, and empty states are explicit; existing lifecycle authorization, credential revocation, and audit guarantees remain unchanged.
+
+## 46. Module 8 Revised Delivery Checklist (2026-08-29)
+
+Deliver Module 8 one slice at a time: platform overview/service health; plans, pricing, and entitlements; tenant operations; usage/quota/budget/provider-error/cost operations; tenant knowledge, assistant policy, sandbox, leads, conversations, inbox/handoff, widget, language, and WhatsApp; staff/audit/security/incident operations; then provider-neutral billing readiness. Payment collection remains deferred. Use `(platform-console)/platform` for platform pages and `(console)` for tenant pages. Existing `starter`, `pro`, and `enterprise` rows are technical entitlements, not a commercial pricing catalog; commercial prices require immutable versioned data, effective dates, forced RLS, and append-only history.

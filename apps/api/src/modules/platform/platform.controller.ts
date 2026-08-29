@@ -98,6 +98,16 @@ platformRouter.get('/usage/summary', requirePlatformRole('superadmin', 'admin'),
     res.json(await PlatformService.usageBreakdown(req.platformAdmin!.platformAdminId, from, to, query.tenant_id));
   } catch (error) { fail(res, error); }
 });
+const planCatalogSchema = z.object({ plan_tier: z.string().trim().regex(/^[a-z][a-z0-9_-]{1,49}$/), display_name: z.string().trim().min(2).max(120), description: z.string().max(2000).default(''), status: z.enum(['active','private','archived']).default('active'), trial_days: z.number().int().min(0).max(365).default(0), display_order: z.number().int().min(0).max(10000).default(0), currency: z.string().regex(/^[A-Z]{3}$/), monthly_price: z.number().finite().min(0), annual_price: z.number().finite().min(0), max_users: z.number().int().min(1).max(100000), max_api_keys: z.number().int().min(1).max(100000), max_documents: z.number().int().min(1).max(1000000), storage_bytes: z.number().int().min(1), requests_per_minute: z.number().int().min(1).max(100000), monthly_messages: z.number().int().min(1).max(100000000), features: z.record(z.boolean()).default({}), reason: z.string().trim().min(3).max(1000) }).strict();
+platformRouter.get('/overview', requirePlatformRole('superadmin', 'admin', 'support'), async (req: PlatformRequest, res: Response) => {
+  try { res.json(await PlatformService.overview(req.platformAdmin!.platformAdminId)); } catch (error) { fail(res, error); }
+});
+platformRouter.get('/plans', requirePlatformRole('superadmin', 'admin', 'support'), async (req: PlatformRequest, res: Response) => {
+  try { res.json({ plans: await PlatformService.listPlans(req.platformAdmin!.platformAdminId) }); } catch (error) { fail(res, error); }
+});
+platformRouter.post('/plans', requirePlatformRole('superadmin'), async (req: PlatformRequest, res: Response) => {
+  try { res.status(201).json({ plan: await PlatformService.createPlan(planCatalogSchema.parse(req.body), context(req)) }); } catch (error) { fail(res, error); }
+});
 
 platformRouter.get('/administrators', requirePlatformRole('superadmin'), async (req: PlatformRequest, res: Response) => {
   try { res.json(await PlatformService.listAdministrators(req.platformAdmin!.platformAdminId, paginationSchema.parse(req.query))); } catch (error) { fail(res, error); }

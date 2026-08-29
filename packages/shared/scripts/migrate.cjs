@@ -172,7 +172,7 @@ async function migrate() {
       await sql.unsafe(
         `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE ` +
         'tenants, users, documents, conversations, messages, conversation_customers, conversation_identities, message_citations, conversation_summaries, conversation_events, tenant_assistant_profiles, conversation_agent_states, assistant_turn_decisions, conversion_events, api_keys, usage_logs, usage_request_ledger, refresh_tokens, auth_tokens, ' +
-        'plan_entitlements, tenant_invitations, platform_admins, platform_refresh_tokens, ' +
+        'plan_entitlements, platform_plan_catalog, platform_plan_prices, tenant_invitations, platform_admins, platform_refresh_tokens, ' +
         'platform_mfa_challenges, platform_admin_invitations, platform_admin_mfa_resets, ' +
         'platform_email_outbox, platform_auth_tokens, email_outbox, ' +
         'knowledge_items, knowledge_item_versions, knowledge_jobs, document_ingestion_jobs, tenant_assistant_behavior_policies, ' +

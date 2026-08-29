@@ -11,6 +11,10 @@ import { env } from '../../config/env.js';
 import { decryptSecret, encryptSecret } from '../../security/secret-encryption.js';
 import { generateTotpSecret, verifyTotpCode } from '../../security/totp.js';
 import { PlatformEmailService } from './platform-email.service.js';
+import { RetrievalService } from '../retrieval/retrieval.service.js';
+import { RealtimeHub } from '../realtime/realtime.hub.js';
+import { RealtimeOutboxWorker } from '../realtime/realtime-outbox.worker.js';
+import { Module5LifecycleWorker } from '../operations/module5-lifecycle.worker.js';
 
 interface PlatformAuditContext { adminId: string; ipAddress?: string; userAgent?: string; requestId?: string; }
 type PlatformSecurityContext = Omit<PlatformAuditContext, 'adminId'>;
@@ -736,5 +740,66 @@ export class PlatformService {
       SELECT * FROM platform_usage_breakdown(${from}, ${to}, ${tenantId || null})
     `);
     return { from: from.toISOString(), to: to.toISOString(), breakdown: rows };
+  }
+
+  static async overview(adminId: string) {
+    return this.platformQuery(adminId, async (sql) => {
+      const [tenants, activity, failures] = await Promise.all([
+        sql`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'active')::int AS active, COUNT(*) FILTER (WHERE status = 'suspended')::int AS suspended, COUNT(*) FILTER (WHERE status = 'closed')::int AS closed FROM tenants`,
+        sql`SELECT
+          (SELECT COUNT(*)::int FROM usage_request_ledger WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours') AS requests,
+          (SELECT COUNT(*)::int FROM usage_request_ledger WHERE status = 'completed' AND created_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours') AS completed,
+          (SELECT COUNT(*)::int FROM usage_request_ledger WHERE status = 'failed' AND created_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours') AS failed,
+          COALESCE((SELECT AVG(latency_ms) FROM usage_logs WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'), 0)::numeric AS average_latency_ms`,
+        sql`SELECT COUNT(*)::int AS count FROM usage_request_ledger WHERE status IN ('provider_error','invalid_output') AND created_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'`,
+      ]);
+      const row = tenants[0] || {}; const usage = activity[0] || {};
+      const retrieval = RetrievalService.health();
+      const realtime = RealtimeHub.health();
+      const outbox = RealtimeOutboxWorker.health();
+      const lifecycle = Module5LifecycleWorker.health();
+      const services = [
+        { name: 'API', status: 'ok', detail: 'Request handling is active' },
+        { name: 'Retrieval', status: retrieval.status === 'ok' ? 'ok' : 'degraded', detail: retrieval.circuit === 'open' ? 'Circuit breaker open' : 'Configured' },
+        { name: 'Realtime', status: realtime.status === 'ok' ? 'ok' : 'degraded', detail: `${realtime.active_connections} active connections` },
+        { name: 'Realtime outbox', status: outbox.terminal_failure_count > 0 ? 'degraded' : 'ok', detail: `${outbox.pending_count} pending events` },
+        { name: 'Conversation worker', status: lifecycle.failed_cycles > 0 ? 'degraded' : 'ok', detail: `${lifecycle.failed_cycles} failed cycles` },
+      ];
+      return { contract_version: 'platform-overview-v1', generated_at: new Date().toISOString(), window: '24h', tenants: { total: Number(row.total || 0), active: Number(row.active || 0), suspended: Number(row.suspended || 0), closed: Number(row.closed || 0) }, activity: { requests: Number(usage.requests || 0), completed: Number(usage.completed || 0), failed: Number(usage.failed || failures[0]?.count || 0), average_latency_ms: Number(usage.average_latency_ms || 0) }, services };
+    });
+  }
+
+  static async listPlans(adminId: string) {
+    return this.platformQuery(adminId, async (sql) => {
+      try {
+        return await sql`
+          SELECT c.plan_tier, c.display_name, c.description, c.status, c.trial_days, c.features, c.display_order,
+            e.max_users, e.max_api_keys, e.max_documents, e.storage_bytes, e.requests_per_minute, e.monthly_messages,
+            p.currency, p.monthly_price, p.annual_price, p.effective_from
+          FROM platform_plan_catalog c JOIN plan_entitlements e ON e.plan_tier = c.plan_tier
+          LEFT JOIN platform_plan_prices p ON p.plan_tier = c.plan_tier AND p.effective_to IS NULL
+          ORDER BY c.display_order, c.plan_tier
+        `;
+      } catch (error: any) {
+        // Allow existing installations to read technical plans while 0062 is pending.
+        const missingCatalog = error?.code === '42P01' || error?.code === '42501'
+          || /platform_plan_catalog|platform_plan_prices/i.test(String(error?.message || error));
+        if (!missingCatalog) throw error;
+        const rows: any[] = await sql`SELECT plan_tier, max_users, max_api_keys, max_documents, storage_bytes, requests_per_minute, monthly_messages, features FROM plan_entitlements ORDER BY plan_tier`;
+        return rows.map((row) => ({ ...row, display_name: row.plan_tier, description: '', status: 'active', trial_days: 0, display_order: 0, currency: null, monthly_price: null, annual_price: null, effective_from: null }));
+      }
+    });
+  }
+
+  static async createPlan(dto: any, context: PlatformAuditContext) {
+    return this.platformQuery(context.adminId, async (sql) => {
+      const existing = await sql`SELECT 1 FROM plan_entitlements WHERE plan_tier = ${dto.plan_tier}`;
+      if (existing.length) throw new Error('Plan tier already exists.');
+      await sql`INSERT INTO plan_entitlements (plan_tier,max_users,max_api_keys,max_documents,storage_bytes,requests_per_minute,monthly_messages,features) VALUES (${dto.plan_tier},${dto.max_users},${dto.max_api_keys},${dto.max_documents},${dto.storage_bytes},${dto.requests_per_minute},${dto.monthly_messages},${sql.json(dto.features)})`;
+      await sql`INSERT INTO platform_plan_catalog (plan_tier,display_name,description,status,trial_days,features,display_order) VALUES (${dto.plan_tier},${dto.display_name},${dto.description},${dto.status},${dto.trial_days},${sql.json(dto.features)},${dto.display_order})`;
+      await sql`INSERT INTO platform_plan_prices (plan_tier,currency,monthly_price,annual_price,created_by) VALUES (${dto.plan_tier},${dto.currency},${dto.monthly_price},${dto.annual_price},${context.adminId})`;
+      await this.auditStaff(sql, context, 'plan.created', 'plan', dto.plan_tier, null, { display_name: dto.display_name, status: dto.status, currency: dto.currency }, dto.reason);
+      return (await sql`SELECT plan_tier, display_name, status FROM platform_plan_catalog WHERE plan_tier = ${dto.plan_tier}`)[0];
+    });
   }
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, LoaderCircle, PauseCircle, PlayCircle, RefreshCw, X } from 'lucide-react';
 import { useState } from 'react';
 import { useForm, type UseFormRegisterReturn } from 'react-hook-form';
@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { getApiErrorMessage } from '@/lib/auth/client';
-import { changePlatformTenantPlan, changePlatformTenantStatus, type PlatformTenantDetail } from '@/lib/platform/client';
+import { changePlatformTenantPlan, changePlatformTenantStatus, getPlatformPlans, type PlatformTenantDetail } from '@/lib/platform/client';
 import {
   platformPlanChangeSchema, platformStatusChangeSchema,
   type PlatformPlanChangeValues, type PlatformStatusChangeValues,
@@ -58,14 +58,16 @@ export function PlatformTenantControls({ tenant }: { tenant: PlatformTenantDetai
 }
 
 function PlanDialog({ tenant, onClose, onChanged }: { tenant: PlatformTenantDetail; onClose: () => void; onChanged: () => Promise<void> }) {
-  const defaultPlan = tenant.plan_tier === 'starter' ? 'pro' : 'starter';
+  const plansQuery = useQuery({ queryKey: ['platform-plans', 'tenant-assignment'], queryFn: getPlatformPlans, staleTime: 60_000 });
+  const plans = (plansQuery.data || []).filter((plan) => plan.status === 'active' && plan.plan_tier !== tenant.plan_tier);
+  const defaultPlan = plans[0]?.plan_tier || tenant.plan_tier;
   const form = useForm<PlatformPlanChangeValues>({ resolver: zodResolver(platformPlanChangeSchema), defaultValues: { plan_tier: defaultPlan, reason: '' } });
-  const mutation = useMutation({
+  const mutation = useMutation<unknown, Error, PlatformPlanChangeValues>({
     mutationFn: (values: PlatformPlanChangeValues) => changePlatformTenantPlan(tenant.id, values),
     async onSuccess() { toast.success('Tenant plan updated.'); await onChanged(); },
     onError(error) { toast.error(getApiErrorMessage(error, 'Tenant plan could not be updated.')); },
   });
-  return <Modal title="Change tenant plan" description="This invalidates current tenant access tokens and requires users to sign in again." onClose={onClose}><form className="space-y-4" noValidate onSubmit={form.handleSubmit((values) => mutation.mutate(values))}><Field label="New plan" htmlFor="tenant_plan" error={form.formState.errors.plan_tier?.message}><select id="tenant_plan" className={selectClassName} {...form.register('plan_tier')}><option value="starter" disabled={tenant.plan_tier === 'starter'}>Starter</option><option value="pro" disabled={tenant.plan_tier === 'pro'}>Pro</option><option value="enterprise" disabled={tenant.plan_tier === 'enterprise'}>Enterprise</option></select></Field><ReasonField register={form.register('reason')} error={form.formState.errors.reason?.message} /><DialogActions pending={mutation.isPending} onClose={onClose} submitLabel="Change plan" /></form></Modal>;
+  return <Modal title="Change tenant plan" description="This invalidates current tenant access tokens and requires users to sign in again." onClose={onClose}><form className="space-y-4" noValidate onSubmit={form.handleSubmit((values) => mutation.mutate(values))}><Field label="New plan" htmlFor="tenant_plan" error={form.formState.errors.plan_tier?.message}><select id="tenant_plan" className={selectClassName} disabled={plansQuery.isLoading || plans.length === 0} {...form.register('plan_tier')}><option value={tenant.plan_tier}>Current plan ({tenant.plan_tier})</option>{plans.map((plan) => <option key={plan.plan_tier} value={plan.plan_tier}>{plan.display_name} ({plan.plan_tier})</option>)}</select>{plansQuery.isError && <p className="text-xs text-danger">Plans could not be loaded. Try again.</p>}{!plansQuery.isLoading && !plansQuery.isError && plans.length === 0 && <p className="text-xs text-muted-foreground">No other active plans are available.</p>}</Field><ReasonField register={form.register('reason')} error={form.formState.errors.reason?.message} /><DialogActions pending={mutation.isPending} onClose={onClose} submitLabel="Change plan" disabled={plans.length === 0} /></form></Modal>;
 }
 
 function StatusDialog({ tenant, target, onClose, onChanged }: { tenant: PlatformTenantDetail; target: StatusTarget; onClose: () => void; onChanged: () => Promise<void> }) {

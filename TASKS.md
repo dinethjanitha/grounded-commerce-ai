@@ -299,3 +299,11 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [ ] **Task 8.5**: Build Widget Customizer & Script Tag Generator (Change colors, logo, greeting text, copy script tag).
 - [ ] **Task 8.6**: Build API Usage & Cost Progress Bar Widget + Super-Admin Profit Margin Dashboard.
 - [ ] *Verification*: Perform complete end-to-end admin workflow test (Signup, Upload CSV, Test in Sandbox, Customizer, Usage Check).
+
+### Module 8 Revised Platform Operations Roadmap (2026-08-29)
+
+Expanded scope: 8.1 platform overview and service health; 8.2 versioned plans, pricing, and entitlements; 8.3 tenant operations; 8.4 usage, quota, budget, provider-error, retry, fallback, and cost operations; 8.5 tenant knowledge, FAQ, assistant policy, grounded inspector, and sandbox; 8.6 leads, conversations, inbox/handoff, widget, language, and WhatsApp; 8.7 staff, audit, security, and incident operations; and 8.8 provider-neutral billing readiness with payment collection deferred. Platform pages stay under `apps/dashboard/src/app/(platform-console)/platform`; tenant pages stay under `(console)`. New plan/price data requires immutable versioned forced-RLS migrations and append-only history.
+
+- [x] **Task 8.1 first slice**: Added platform-authenticated `/platform/overview` aggregate health contract and existing platform landing-page workspace with tenant counts, 24-hour request success/failure/latency metrics, retrieval/realtime/outbox/conversation-worker status, safe loading/error/degraded states, and 30-second refresh. No transcript content or secrets are exposed.
+- [x] **Task 8.2 first slice**: Added immutable `0062_platform_plan_catalog.sql` with platform-only RLS catalog and effective-dated price history, platform list/create plan APIs, protected BFF route, and existing platform-console Plans & Pricing page. Existing entitlement tiers remain authoritative for enforcement; payment collection is deferred.
+- [x] **Task 8.3 first slice**: Connected platform tenant plan operations to the versioned plan catalog. Tenant detail controls now load active plans through the protected platform plans contract instead of hardcoded tier names; unavailable, archived, and loading states are explicit, while tenant lifecycle actions remain audited and role-protected.

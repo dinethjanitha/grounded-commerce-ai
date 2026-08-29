@@ -61,6 +61,8 @@
     "chatbot-quality:verify": "npm run build && node scripts/verify-chatbot-quality.cjs",
     "chatbot-quality:live": "npm run build && node scripts/verify-chatbot-quality-live.cjs",
     "assistant-behavior:verify": "npm run build && node scripts/verify-assistant-behavior.cjs",
+    "module8.1:verify": "npm run build && node scripts/verify-module8-1.cjs",
+    "module8.2:verify": "npm run build && node scripts/verify-module8-2.cjs",
     "module5.12:acceptance": "npm run build && node scripts/verify-module5-12.cjs && node scripts/verify-module5-12-live.cjs"
   },
   "dependencies": {
