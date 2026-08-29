@@ -11,9 +11,11 @@ export interface ModelPricing {
 // Versioned snapshots based on the provider catalog checked for Module 4.4.
 // Rates are USD per one million tokens and are copied into each estimated row.
 export const MODEL_PRICING: readonly ModelPricing[] = [
+  { provider: 'openrouter', model: 'google/gemini-2.5-flash', version: 'openrouter-2026-08-04-v1', currency: 'USD', effectiveDate: '2026-08-04', inputRatePerMillion: '0.150000000000', outputRatePerMillion: '0.600000000000' },
   { provider: 'openrouter', model: 'google/gemini-2.5-flash-lite', version: 'openrouter-2026-08-04-v1', currency: 'USD', effectiveDate: '2026-08-04', inputRatePerMillion: '0.100000000000', outputRatePerMillion: '0.400000000000' },
   { provider: 'openrouter', model: 'google/gemini-2.5-pro', version: 'openrouter-2026-08-04-v1', currency: 'USD', effectiveDate: '2026-08-04', inputRatePerMillion: '1.250000000000', outputRatePerMillion: '10.000000000000' },
   { provider: 'openrouter', model: 'openai/gpt-oss-20b', version: 'openrouter-2026-08-04-v1', currency: 'USD', effectiveDate: '2026-08-04', inputRatePerMillion: '0.030000000000', outputRatePerMillion: '0.140000000000' },
+  { provider: 'openrouter', model: 'anthropic/claude-3.5-haiku', version: 'openrouter-2026-08-04-v1', currency: 'USD', effectiveDate: '2026-08-04', inputRatePerMillion: '0.800000000000', outputRatePerMillion: '4.000000000000' },
 ] as const;
 
 const SCALE = 1_000_000_000_000n;

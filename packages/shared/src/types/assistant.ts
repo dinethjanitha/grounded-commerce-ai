@@ -24,6 +24,22 @@ export const assistantNextActionSchema = z.enum([
   'compare_products', 'handle_objection', 'offer_cta', 'request_handoff', 'cancel_handoff', 'change_language', 'set_boundary', 'close_conversation',
 ]);
 export const assistantCapabilitySchema = z.enum(['knowledge_search', 'product_comparison', 'handoff_request']);
+export const assistantBehaviorModeSchema = z.enum(['hybrid', 'agent_led']);
+export const assistantBehaviorSurfaceSchema = z.enum(['agent', 'template', 'disabled']);
+const safeBehaviorInstructions = z.string().trim().max(2_000).refine((value) => {
+  if (!value) return true;
+  return !/<\/?[a-z][^>]*>|javascript:|data:text\/html|\b(?:system prompt|developer message|hidden reasoning|api key|password|secret)\b/i.test(value);
+}, 'Custom behavior instructions contain a prohibited value.');
+export const assistantBehaviorPolicySchema = z.object({
+  mode: assistantBehaviorModeSchema,
+  greeting: assistantBehaviorSurfaceSchema,
+  social: assistantBehaviorSurfaceSchema,
+  clarification: assistantBehaviorSurfaceSchema,
+  no_evidence: assistantBehaviorSurfaceSchema,
+  handoff: assistantBehaviorSurfaceSchema,
+  custom_instructions: safeBehaviorInstructions,
+}).strict();
+export type AssistantBehaviorPolicy = z.infer<typeof assistantBehaviorPolicySchema>;
 
 export const assistantPolicyMetadataSchema = z.object({
   policy_version: z.literal('assistant-policy-v1'),

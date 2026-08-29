@@ -10,6 +10,11 @@ import { RealtimeOutboxWorker } from './modules/realtime/realtime-outbox.worker.
 import { Module5LifecycleWorker } from './modules/operations/module5-lifecycle.worker.js';
 import { ConversationCache } from './modules/conversations/conversation.cache.js';
 import { closeDbClient } from '@ai-saas/shared';
+import { closeWhatsAppWebhookDedupe } from './modules/integrations/whatsapp/whatsapp-webhook-dedupe.service.js';
+import { HumanMessageService } from './modules/operations/human-message.service.js';
+import { WhatsAppOutboundService } from './modules/integrations/whatsapp/whatsapp-outbound.service.js';
+
+HumanMessageService.registerAdapter({ channel: 'whatsapp', deliver: (request) => WhatsAppOutboundService.deliverHuman(request) });
 
 async function startServer(): Promise<void> {
   await assertDatabaseRoleIsRlsSafe();
@@ -20,7 +25,7 @@ async function startServer(): Promise<void> {
   RealtimeHub.start(server);
   RealtimeOutboxWorker.start();
   Module5LifecycleWorker.start();
-  const shutdown=async()=>{EmailDeliveryWorker.stop();ConversationPurgeWorker.stop();RoutingWorker.stop();RealtimeOutboxWorker.stop();Module5LifecycleWorker.stop();await RealtimeHub.close();await ConversationCache.close();server.close(async()=>{await closeDbClient();process.exit(0);});setTimeout(()=>process.exit(1),10_000).unref();};
+  const shutdown=async()=>{EmailDeliveryWorker.stop();ConversationPurgeWorker.stop();RoutingWorker.stop();RealtimeOutboxWorker.stop();Module5LifecycleWorker.stop();await RealtimeHub.close();await ConversationCache.close();await closeWhatsAppWebhookDedupe();server.close(async()=>{await closeDbClient();process.exit(0);});setTimeout(()=>process.exit(1),10_000).unref();};
   process.once('SIGTERM',()=>void shutdown());process.once('SIGINT',()=>void shutdown());
   server.listen(env.PORT, () => {
     console.log(`🚀 Node.js Backend API running on port ${env.PORT} [${env.NODE_ENV}]`);

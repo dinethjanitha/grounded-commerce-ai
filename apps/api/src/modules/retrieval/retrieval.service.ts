@@ -15,8 +15,46 @@ export class RetrievalServiceError extends Error {
 }
 
 export class RetrievalService {
+  private static consecutiveFailures = 0;
+  private static circuitOpenedAt: number | null = null;
+  private static lastSuccessAt: number | null = null;
+  private static lastFailureCode: string | null = null;
+  private static readonly failureThreshold = 3;
+  private static readonly circuitCooldownMs = 10_000;
+
+  static health() {
+    const now = Date.now();
+    const open = this.circuitOpenedAt !== null && now - this.circuitOpenedAt < this.circuitCooldownMs;
+    return {
+      status: !env.RAG_INTERNAL_API_KEY ? 'unavailable' : open ? 'degraded' : 'ok',
+      circuit: open ? 'open' : 'closed',
+      consecutive_failures: this.consecutiveFailures,
+      last_success_at: this.lastSuccessAt ? new Date(this.lastSuccessAt).toISOString() : null,
+      last_failure_code: this.lastFailureCode,
+    } as const;
+  }
+
+  private static recordSuccess() {
+    this.consecutiveFailures = 0;
+    this.circuitOpenedAt = null;
+    this.lastSuccessAt = Date.now();
+    this.lastFailureCode = null;
+  }
+
+  private static recordFailure(error: RetrievalServiceError) {
+    if (!error.retryable) return;
+    this.consecutiveFailures += 1;
+    this.lastFailureCode = error.code;
+    if (this.consecutiveFailures >= this.failureThreshold) this.circuitOpenedAt = Date.now();
+  }
+
   static async search(tenantId: string, input: RetrievalSearchInput, requestId: string) {
     if (!env.RAG_INTERNAL_API_KEY) throw new RetrievalServiceError(503, 'Retrieval service is unavailable.', 'RAG_NOT_CONFIGURED');
+    const health = this.health();
+    if (health.circuit === 'open') {
+      diagnosticLog('retrieval_circuit_open', { tenant_id: tenantId, request_id: requestId, failure_code: health.last_failure_code, consecutive_failures: health.consecutive_failures });
+      throw new RetrievalServiceError(503, 'Retrieval service is temporarily unavailable.', 'RAG_CIRCUIT_OPEN', true);
+    }
     const maxAttempts = 2;
     let lastError: RetrievalServiceError | null = null;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
@@ -43,15 +81,18 @@ export class RetrievalService {
         if (!body || typeof body !== 'object' || !Array.isArray((body as Record<string, unknown>).results)) {
           throw new RetrievalServiceError(503, 'Retrieval returned an invalid response.', 'RAG_MALFORMED_RESPONSE', true);
         }
+        this.recordSuccess();
         return body;
       } catch (error) {
         const normalized = error instanceof RetrievalServiceError
           ? error
-          : new RetrievalServiceError(503, 'Retrieval service is unavailable.', 'RAG_REQUEST_FAILED', true);
+          : new RetrievalServiceError(503, error instanceof Error && error.name === 'AbortError' ? 'Retrieval request timed out.' : 'Retrieval service is unavailable.', error instanceof Error && error.name === 'AbortError' ? 'RAG_TIMEOUT' : 'RAG_REQUEST_FAILED', true);
         lastError = normalized;
+        this.recordFailure(normalized);
         diagnosticLog('retrieval_failed',{tenant_id:tenantId,request_id:requestId,attempt,latency_ms:Math.round(performance.now()-started),...diagnosticError(normalized),retrieval_code:normalized.code,retryable:normalized.retryable} as any);
         if (!normalized.retryable || attempt === maxAttempts) throw normalized;
-        await new Promise((resolve) => setTimeout(resolve, 100 * attempt));
+        const backoffMs = Math.min(1_000, 100 * (2 ** (attempt - 1)));
+        await new Promise((resolve) => setTimeout(resolve, backoffMs));
       } finally { clearTimeout(timer); }
     }
     throw lastError || new RetrievalServiceError(503, 'Retrieval service is unavailable.', 'RAG_REQUEST_FAILED', true);
@@ -85,8 +126,19 @@ export class RetrievalService {
         throw error;
       }
     }
+    const results = result.results || [];
+    const policyAnswer = input.answerType === 'warranty' || input.answerType === 'support';
+    const rankedResults = policyAnswer
+      ? results.map((item, index) => ({ item, index })).sort((left, right) => {
+        const sourceRank = (value: unknown) => {
+          const source = value && typeof value === 'object' ? String((value as Record<string, unknown>).chunk_type || '') : '';
+          return source === 'policy' ? 0 : source === 'faq' ? 1 : source === 'article' ? 2 : 3;
+        };
+        return sourceRank(left.item) - sourceRank(right.item) || left.index - right.index;
+      }).map(({ item }) => item)
+      : results;
     const { buildGroundedContract } = await import('@ai-saas/shared');
     return buildGroundedContract({ query: input.query, answerType: input.answerType, requestScope: input.requestScope, productMentions: input.productMentions, lookupMode, entityType, responseStyle: input.responseStyle, channel: input.channel, locale: input.locale, brandName: input.brandName,
-      conversationContext: input.conversationContext, conversationPlan: input.conversationPlan, tenantId, evidence: result.results || [] });
+      conversationContext: input.conversationContext, conversationPlan: input.conversationPlan, tenantId, evidence: rankedResults });
   }
 }

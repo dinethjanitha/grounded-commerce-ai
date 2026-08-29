@@ -12,6 +12,7 @@ import {
   documentImportIdSchema, documentChunkIdSchema, documentJobIdSchema, documentImportListQuerySchema,
   documentChunksQuerySchema, documentMetadataUpdateSchema, documentChunkCorrectionSchema, documentChunkDecisionSchema,
   assistantProfileSchema,
+  assistantBehaviorPolicySchema,
   agentProfileUpdateSchema, agentPresenceUpdateSchema, agentListQuerySchema,
 } from '@ai-saas/shared';
 import { authenticateJwt, AuthenticatedRequest, requireRoles } from '../../middleware/auth.middleware.js';
@@ -28,6 +29,8 @@ import { UsageService } from '../usage/usage.service.js';
 import { AssistantProfileService } from '../assistant/assistant-profile.service.js';
 import { z } from 'zod';
 import { AgentService } from './agent.service.js';
+import { AssistantBehaviorService } from '../assistant/assistant-behavior.service.js';
+import { WhatsAppConnectionService } from '../integrations/whatsapp/whatsapp-connection.service.js';
 
 export const publicTenantRouter = Router();
 export const tenantRouter = Router();
@@ -76,6 +79,14 @@ tenantRouter.patch('/assistant-profile', requireRoles('owner','admin'), async (r
   try { res.json({ profile: await AssistantProfileService.update(req.tenantId!,{userId:req.user!.userId,requestId:String(req.header('X-Request-ID')||'')},assistantProfileSchema.parse(req.body)) }); }
   catch (error) { sendError(res,error,'Assistant profile could not be updated.'); }
 });
+tenantRouter.get('/assistant-behavior', async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ policy: await AssistantBehaviorService.get(req.tenantId!) }); }
+  catch (error) { sendError(res, error, 'Assistant behavior could not be loaded.'); }
+});
+tenantRouter.put('/assistant-behavior', requireRoles('owner','admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ policy: await AssistantBehaviorService.update(req.tenantId!, { userId: req.user!.userId, requestId: String(req.header('X-Request-ID') || '') }, assistantBehaviorPolicySchema.parse(req.body)) }); }
+  catch (error) { sendError(res, error, 'Assistant behavior could not be updated.'); }
+});
 
 function knowledgeContext(req: AuthenticatedRequest) {
   return { actorId: req.user!.userId, ipAddress: req.ip, requestId: String(req.header('X-Request-ID') || '') };
@@ -111,6 +122,33 @@ const usageRangeSchema = z.object({
 const usageBudgetSchema = z.object({
   budget_usd: z.string().regex(/^\d+(?:\.\d{1,2})?$/).nullable(),
 }).strict();
+const whatsappConnectionSchema = z.object({
+  business_account_id: z.string().trim().min(1).max(128),
+  phone_number_id: z.string().trim().min(1).max(128),
+  access_token: z.string().trim().min(20).max(4096),
+  display_phone_number: z.string().trim().max(64).nullable().optional(),
+  verified_name: z.string().trim().max(200).nullable().optional(),
+  token_expires_at: z.string().datetime({ offset: true }).nullable().optional(),
+}).strict();
+const whatsappConnectionUpdateSchema = whatsappConnectionSchema.partial().extend({ status: z.enum(['active','pending','disconnected','error']).optional() }).strict();
+const whatsappConnectionIdSchema = z.object({ id: z.string().uuid() });
+
+tenantRouter.get('/whatsapp-connections', async (req: AuthenticatedRequest, res: Response) => {
+  try { res.json({ connections: await WhatsAppConnectionService.list(req.tenantId!) }); }
+  catch (error) { sendError(res, error, 'WhatsApp connections could not be loaded.'); }
+});
+tenantRouter.post('/whatsapp-connections', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { res.status(201).json({ connection: await WhatsAppConnectionService.create(req.tenantId!, whatsappConnectionSchema.parse(req.body), auditContext(req)) }); }
+  catch (error) { sendError(res, error, 'WhatsApp connection could not be created.'); }
+});
+tenantRouter.patch('/whatsapp-connections/:id', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { const id = whatsappConnectionIdSchema.parse(req.params).id; res.json({ connection: await WhatsAppConnectionService.update(req.tenantId!, id, whatsappConnectionUpdateSchema.parse(req.body), auditContext(req)) }); }
+  catch (error) { sendError(res, error, 'WhatsApp connection could not be updated.'); }
+});
+tenantRouter.post('/whatsapp-connections/:id/disconnect', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try { const id = whatsappConnectionIdSchema.parse(req.params).id; res.json({ connection: await WhatsAppConnectionService.disconnect(req.tenantId!, id, auditContext(req)) }); }
+  catch (error) { sendError(res, error, 'WhatsApp connection could not be disconnected.'); }
+});
 
 tenantRouter.post('/retrieval/search', async (req: AuthenticatedRequest, res: Response) => {
   try {

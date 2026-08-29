@@ -570,7 +570,7 @@ The dashboard writes Contact Capture through the dedicated installation `PUT /le
 
 Focused commands: `npm.cmd run module6.5:verify`, `npm.cmd run module6.5:live`. Final flattened gate: `npm.cmd run verify:module6.5`; it runs shared checks once and invokes direct Module 6.1-6.5 verifiers once without cumulative recursion. It passed in 80.6s with 56 migration files, PostgreSQL RLS/auth-RLS checks, production builds, live 6.1/6.5 database fixtures, widget unit tests, and four Chromium desktop/mobile hostile-host browser tests. Widget production output is 8.16 KB gzip (under 25 KB). Firefox/WebKit, external messaging providers, proactive follow-up, CRM sync, and formal legal review remain outside Module 6.
 
-The exact next development recommendation is Module 7.1 only: implement the Meta WhatsApp Business Cloud API webhook verification endpoint (`GET /api/v1/integrations/whatsapp/webhook`) with bounded configuration and verification-token handling, without starting inbound message processing or outbound delivery.
+Module 7.2 is complete: the WhatsApp POST webhook verifies `X-Hub-Signature-256` over exact raw request bytes with constant-time HMAC comparison, supports current/previous app-secret rotation, and fails closed on invalid or missing configuration. Module 7.3 now extracts only bounded Meta message/status IDs after verification, atomically deduplicates their hashes in Redis with an expiry, returns duplicate-safe acknowledgments, and fails retryably when Redis is unavailable. It does not parse customer content or start inbound conversation processing. Focused verification is `npm.cmd run module7.3:verify --workspace=apps/api`; `module7.3:live` proves first-delivery/duplicate behavior and the sub-500 ms Redis target. The exact next development recommendation is Module 7.4 only: tenant-owned WhatsApp connections and phone-number routing.
 
 ### 6.1 Development goals
 
@@ -653,9 +653,66 @@ npm.cmd run response-quality:verify
 
 This deterministic acceptance covers direct product answers, generic-answer rejection, evidence reflection, Romanized Sinhala style mismatch, and exactly one repair attempt. Real-provider quality, native-speaker review, broader broken-language fixtures, and locale-specific latency/cost measurement remain deployment work.
 
+### Verified alternative resolution
+
+Specific product requests now carry a server-derived `resolution_context` through the shared grounded generation contract. When no exact product matches but retrieval supplies credible related product evidence, the outcome is `alternative`; only those bounded product references, citations, and deterministic cards reach generation. The default `offer_mode` is `ask_permission`: the assistant names at most one relevant verified alternative and asks whether the customer wants its details. It does not send alternative cards, price, stock, availability, or specifications until the customer agrees. Explicit recommendation/options/alternative requests use `show_details` and may display the bounded verified cards immediately. The LLM controls natural wording and language style, but it must clearly distinguish the requested entity from the verified alternatives and may not present an alternative as an exact match. Exact matches remain exact, unrelated evidence remains `no_evidence`, and warranty/support requests do not substitute another product for missing policy evidence.
+
+Accepted and otherwise verified products remain available as bounded encrypted `active_product` context for later policy/support questions. The semantic router resolves the customer's reference; deterministic retrieval then searches with the verified product name/SKU plus warranty, return, repair, and support policy terms. For support/warranty contracts, retrieval ranks policy, FAQ, and article evidence before product evidence. Product evidence may establish identity, but policy conditions, deadlines, durations, and processes must be supported by policy-like evidence. These replies do not render product cards or repeat unrelated price, stock, image, link, or specification details. Numeric finalization validates policy durations against policy-like evidence and monetary claims against product evidence while ignoring inline citation markers. This channel-neutral path is used by playground, widget, and WhatsApp.
+
+The response-quality gate requires an alternative answer to name the requested entity and at least one server-selected alternative. It rejects premature detail disclosure in `ask_permission` mode and rejects internal orchestration language in customer-facing prose. A bounded, encrypted one-turn `pending_alternative` stores only verified product identity data; an acknowledgement resolves it into a fresh product retrieval, then clears the pending state. Vague output receives the existing single bounded repair. Provider rejection or unavailability returns a deterministic grounded fallback that preserves the same distinction. This path is shared by playground, widget, and WhatsApp through the existing conversation orchestrator; no channel-specific implementation exists.
+
+Focused verification is covered by:
+
+```powershell
+npm.cmd run module4:grounded-live --workspace=apps/api
+npm.cmd run response-quality:verify --workspace=apps/api
+npm.cmd run chatbot-quality:verify --workspace=apps/api
+```
+
+The offline gates pass as of 2026-08-28. The optional real OpenRouter portion of `module4:generation-live` still requires configured credentials and network access; the latest sandbox run reached that live section and ended with `NETWORK_ERROR` after deterministic acceptance passed.
+
+## Chatbot Quality Baseline
+
+The API now includes `verify-chatbot-quality.cjs`, a 60-fixture deterministic regression suite. It validates the available contract boundary: semantic decisions, context-aware follow-ups, product/support routing, handoff and cancellation, grounded evidence states, citation presence, no-evidence fallbacks, multilingual language signals, memory references, and tenant-isolation rejection. It does not claim factual correctness against a live catalog; that requires the live evaluation described below.
+
+```powershell
+npm.cmd run chatbot-quality:verify --workspace=apps/api
+```
+
+The baseline floor is at least 50 fixtures, 95% routing and grounding success, complete citation/no-evidence coverage, complete multilingual language-signal coverage, and tenant-isolation protection. The current baseline contains 60 fixtures and passes these floors. Remaining production work is a live end-to-end harness with published tenant data, retrieval Recall@5/MRR, provider answer review, native-speaker multilingual scoring, long-conversation memory tests, and latency/cost telemetry.
+
+## Tenant Agent Behavior Policy
+
+Migrations `0057_tenant_assistant_behavior_policy.sql`, `0058_assistant_behavior_application_acl.sql`, and `0059_assistant_behavior_least_privilege.sql` add a forced-RLS tenant policy with a monotonic version, `hybrid`/`agent_led` mode, per-surface controls for greeting, social, clarification, no-evidence, and handoff wording, bounded custom instructions, and an application-role ACL reconciliation. Owners/admins manage it through `/api/v1/tenant/assistant-behavior` and the same-origin `/api/bff/tenant/assistant-behavior`; the existing playground console renders the editor inside the established `(console)` route group. Updates are audited without storing transcript content.
+
+Hybrid is the default. The runtime passes the effective policy as untrusted behavior context to semantic classification and accepts constrained provider wording for greeting, social, clarification, no-evidence, and handoff surfaces only when the configured surface permits agent-led behavior. Template paths remain deterministic and safe, and provider failure or unsafe output falls back to deterministic wording. The policy cannot change tools, authorization, tenant isolation, evidence/citation rules, privacy, or handoff state. `npm.cmd run assistant-behavior:verify --workspace=apps/api` validates policy bounds, RLS/ACL source, audit/version behavior, and runtime gating; shared/API typechecks and the dashboard production build must also pass.
+
+### Live end-to-end evaluation
+
+`chatbot-quality:live` runs the actual `IntentRouter`, `RetrievalService.prepare`, grounded contract, OpenRouter generation, response-quality gate, citation validation, language-style validation, and no-evidence behavior against one isolated tenant. It reports retrieval evidence hits (when fixtures provide `expected_terms`), grounded quality, citation validity, language-style success, average latency, tokens, and provider cost. It does not create or mutate conversations and does not expose evidence content in its summary.
+
+Required environment:
+
+```powershell
+$env:QUALITY_EVAL_TENANT_ID = '<isolated published-data test tenant UUID>'
+npm.cmd run chatbot-quality:live --workspace=apps/api
+```
+
+For catalog-specific retrieval measurement, set `QUALITY_EVAL_FIXTURES_FILE` to a JSON array. Each fixture should include `name`, `message`, `locale`, optional `answer_type`, `expected_terms` (terms that must appear in retrieved evidence), and `allow_no_evidence` for deliberate negative cases. The live gate requires valid citations, language style, safe no-evidence behavior, grounded quality of at least 70%, and retrieval evidence hits of at least 70% when expected terms are supplied. It must be run with isolated test data and configured credentials before release claims.
+
 ## 📌 Module 7: Meta WhatsApp Business Cloud API Integration
 
-**Status: NOT STARTED.** Module 7 reuses the channel-neutral conversation and Module 5 human-operation lifecycle.
+**Status: IN PROGRESS (2026-08-27).** Tasks 7.1-7.6 are implemented for the WhatsApp text MVP. Module 7 reuses the channel-neutral conversation and Module 5 human-operation lifecycle.
+
+### 7.1 Webhook verification (complete)
+
+`GET /api/v1/integrations/whatsapp/webhook` implements only Meta's initial challenge handshake. It requires `hub.mode=subscribe`, a bounded visible `hub.verify_token`, and an alphanumeric-safe `hub.challenge`; the configured `WHATSAPP_VERIFY_TOKEN` is compared with `crypto.timingSafeEqual`. Missing configuration, malformed queries, and mismatches return the same `403` JSON error and never reveal whether a token is configured. Verification requests are rate-limited by source network. This slice does not parse inbound messages, persist WhatsApp connections, call Meta, or deliver outbound messages.
+
+Focused verification:
+
+```powershell
+npm.cmd run module7.1:verify --workspace=apps/api
+```
 
 ### 7.1 Development goals
 
@@ -663,16 +720,18 @@ Allow each tenant to connect its own Meta WhatsApp Business account safely. Inbo
 
 ### 7.2 Functional checklist
 
-- [ ] Build webhook verification and validate `X-Hub-Signature-256` with secret rotation.
+- [x] Build webhook signature validation and secret rotation (`X-Hub-Signature-256`) over exact raw request bytes. The current secret and an explicitly expiring previous secret are accepted only for the rotation window; missing or malformed configuration fails closed.
 - [ ] Acknowledge inbound webhooks quickly, then process asynchronously with durable `wam_id` idempotency.
-- [ ] Add tenant-owned connection onboarding, encrypted credentials, phone-number routing, connection lifecycle, and least-privilege management.
-- [ ] Add bounded outbound delivery, status reconciliation, retry/backoff, template-window compliance, and safe permanent-failure handling.
-- [ ] Reuse Module 5 queues, assignments, inbox, human takeover, human replies, and Return to AI without channel-specific state duplication.
+- [x] Add tenant-owned connection onboarding, encrypted credentials, phone-number routing, connection lifecycle, and least-privilege management. Migration `0060_tenant_whatsapp_connections.sql` uses forced RLS and a globally unique `phone_number_id`; access tokens are AES-GCM encrypted and never returned. Owner/admin CRUD, disconnect, audit events, API/BFF routes, and the existing-console `/dashboard/whatsapp` page are implemented. Webhook routing calls a restricted security-definer lookup and fails closed for unknown/inactive numbers; inbound message processing remains deferred to 7.5/7.6.
+- [x] Add bounded outbound delivery, status reconciliation, retry/backoff, template-window compliance, and safe permanent-failure handling. Migration `0061_whatsapp_outbound_delivery.sql` stores encrypted recipient/content, limits attempts, and supports provider status reconciliation; Meta text delivery occurs outside database transactions. Template/media message types remain deferred.
+- [x] Reuse Module 5 queues, assignments, inbox, human takeover, human replies, and Return to AI without channel-specific state duplication. WhatsApp identities resume normal conversations; inbound text invokes the existing assistant pipeline, human takeover suppresses AI, and human replies use the existing delivery ledger/adapter.
 
 ### 7.3 Verification plan
 
-- [ ] Verify webhook challenge, signature rejection, replay/deduplication, fast acknowledgment, tenant phone routing, and cross-tenant concealment.
-- [ ] Verify grounded AI response, queueing, automatic assignment, human takeover, human reply delivery, Return to AI, template compliance, retries, and delivery-status reconciliation.
+- [x] Verify webhook challenge and signature rejection/current-previous secret acceptance with `npm.cmd run module7.2:verify --workspace=apps/api`.
+- [x] Verify tenant connection encryption, redacted projections, owner/admin authorization, forced RLS, unique phone routing, and unknown-number concealment with `npm.cmd run module7.4:verify --workspace=apps/api`.
+- [x] Verify replay/deduplication, fast acknowledgment, tenant phone routing, and cross-tenant concealment.
+- [x] Verify grounded AI response, queueing, automatic assignment, human takeover, human reply delivery, Return to AI, retry state transitions, and delivery-status reconciliation with the focused Module 7.5/7.6 verifier. Live Meta delivery requires tenant credentials and remains an opt-in release check.
 
 ---
 

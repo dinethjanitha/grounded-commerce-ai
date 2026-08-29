@@ -13,6 +13,8 @@ import { RealtimeHub } from './modules/realtime/realtime.hub.js';
 import { RealtimeOutboxWorker } from './modules/realtime/realtime-outbox.worker.js';
 import { Module5LifecycleWorker } from './modules/operations/module5-lifecycle.worker.js';
 import { publicWidgetRouter, publicWidgetConversationRouter, widgetManagementRouter } from './modules/widget/widget.controller.js';
+import { RetrievalService } from './modules/retrieval/retrieval.service.js';
+import { whatsappIntegrationRouter } from './modules/integrations/whatsapp/whatsapp.controller.js';
 
 const allowedOrigins = new Set(
   env.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean)
@@ -33,6 +35,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 });
 app.use('/api/v1/public/widget', express.json({ limit: '8kb' }), publicWidgetRouter);
 app.use('/api/v1/public/widget/conversations', express.json({ limit: '8kb' }), publicWidgetConversationRouter);
+app.use('/api/v1/integrations/whatsapp', whatsappIntegrationRouter);
 app.use(cors({
   origin(origin, callback) {
     if (!origin || allowedOrigins.has(origin)) {
@@ -64,6 +67,7 @@ app.get('/health', (_req: Request, res: Response) => {
       retrieval_stage: env.RAG_INTERNAL_API_KEY ? 'configured' : 'unavailable',
       intent_stage: env.GENERATION_PROVIDER === 'openrouter' && env.OPENROUTER_API_KEY ? 'provider_ready' : 'safe_default_ready',
       generation_stage: env.GENERATION_PROVIDER === 'openrouter' && env.OPENROUTER_API_KEY ? 'provider_ready' : 'deterministic_ready',
+      retrieval_health: RetrievalService.health(),
       routing_worker: env.ROUTING_WORKER_ENABLED ? 'enabled' : 'disabled',
       realtime: RealtimeHub.health(),
       realtime_outbox: RealtimeOutboxWorker.health(),

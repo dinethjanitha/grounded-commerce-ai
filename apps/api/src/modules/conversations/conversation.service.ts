@@ -56,6 +56,26 @@ export class ConversationService {
     });
   }
 
+  static async createWhatsApp(tenantId: string, connectionId: string, customerNumber: string, displayName: string | null, locale: string, requestId: string) {
+    return withTenantContext(tenantId, async (sql: any) => {
+      const retention = new Date(Date.now() + env.CONVERSATION_RETENTION_DAYS * 86_400_000);
+      const hash = crypto.createHmac('sha256', process.env.JWT_SECRET || 'whatsapp-identity').update(customerNumber).digest('hex');
+      const [existing] = await sql`SELECT i.id AS identity_id, i.customer_id FROM conversation_identities i WHERE i.tenant_id=${tenantId} AND i.channel='whatsapp' AND i.external_lookup_hash=${hash}`;
+      let identity = existing;
+      if (!identity) {
+        const [customer] = await sql`INSERT INTO conversation_customers (tenant_id,display_name,locale,retention_expires_at) VALUES (${tenantId},${displayName},${locale},${retention}) RETURNING id`;
+        [identity] = await sql`INSERT INTO conversation_identities (tenant_id,customer_id,channel,external_lookup_hash,retention_expires_at) VALUES (${tenantId},${customer.id},'whatsapp',${hash},${retention}) RETURNING id AS identity_id,customer_id`;
+      } else {
+        await sql`UPDATE conversation_customers SET display_name=COALESCE(${displayName},display_name),locale=${locale},retention_expires_at=${retention},updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${tenantId} AND id=${identity.customer_id}`;
+      }
+      const [open] = await sql`SELECT * FROM conversations WHERE tenant_id=${tenantId} AND channel='whatsapp' AND identity_id=${identity.identity_id} AND lifecycle_status='open' ORDER BY updated_at DESC LIMIT 1 FOR UPDATE`;
+      if (open) return mapConversation(open);
+      const [row] = await sql`INSERT INTO conversations (tenant_id,channel,customer_identifier,customer_name,customer_id,identity_id,whatsapp_connection_id,whatsapp_recipient_ciphertext,lifecycle_status,handling_mode,status,locale,retention_expires_at) VALUES (${tenantId},'whatsapp','redacted',${displayName},${identity.customer_id},${identity.identity_id},${connectionId},${encryptConversationValue(customerNumber)},'open','bot_active','bot_active',${locale},${retention}) RETURNING *`;
+      await addEvent(sql,tenantId,row.id,'conversation_created',null,null,null,'open',retention,{channel:'whatsapp',request_id:requestId.slice(0,100)});
+      return mapConversation(row);
+    });
+  }
+
   static async customerMessages(tenantId: string, conversationId: string, input: { before_sequence?: number; limit: number }) {
     const result = await this.messages(tenantId, conversationId, input);
     return { messages: result.messages.filter((m: any) => ['customer','assistant','human'].includes(m.role)).map((m: any) => ({
@@ -164,7 +184,7 @@ export class ConversationService {
     return withTenantContext(tenantId, async (sql: any) => {
       const [conversation] = await sql`SELECT * FROM conversations WHERE id=${conversationId} FOR UPDATE`;
       if (!conversation || conversation.deletion_requested_at) throw new ConversationError('CONVERSATION_NOT_FOUND', 404);
-      if (!['playground','web'].includes(conversation.channel)) throw new ConversationError('CHANNEL_NOT_AVAILABLE', 409);
+      if (!['playground','web','whatsapp'].includes(conversation.channel)) throw new ConversationError('CHANNEL_NOT_AVAILABLE', 409);
       const [existing] = await sql`SELECT id,conversation_id,sequence_number,message_status FROM messages WHERE operation_id=${operationId} AND role='customer'`;
       if (existing) {
         if (existing.conversation_id && existing.conversation_id !== conversationId) throw new ConversationError('DUPLICATE_OPERATION', 409);
@@ -286,6 +306,10 @@ export class ConversationService {
       for(const citation of response?.citations||[]){const reference=byReference.get(citation.reference_id);if(!reference)continue;await sql`INSERT INTO message_citations
         (tenant_id,message_id,reference_id,knowledge_item_id,revision_id,chunk_id,label,source_title,page,retention_expires_at)
         VALUES (${tenantId},${message.id},${citation.reference_id},${reference.knowledge_item_id},${reference.revision_id},${reference.chunk_id},${citation.label},${citation.source_title},${citation.page},${retention})`;}
+      if (conversation.channel === 'whatsapp' && conversation.whatsapp_connection_id) {
+        await sql`INSERT INTO whatsapp_outbound_deliveries (tenant_id,connection_id,conversation_id,message_id,recipient_ciphertext,content_ciphertext,retention_expires_at)
+          VALUES (${tenantId},${conversation.whatsapp_connection_id},${conversationId},${message.id},${conversation.whatsapp_recipient_ciphertext},${encryptConversationValue(turn.message)},${retention})`;
+      }
       await sql`UPDATE messages SET message_status='completed',usage_request_ledger_id=${ledgerId} WHERE id=${customerMessageId}`;
       await sql`UPDATE conversations SET next_sequence=next_sequence+1,active_operation_id=NULL,active_generation_started_at=NULL,generation_status='completed',
         handling_mode=${conversation.handling_mode},status=${conversation.handling_mode},last_message_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=${conversationId}`;

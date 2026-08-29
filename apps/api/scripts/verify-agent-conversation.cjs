@@ -89,6 +89,21 @@ assert.equal(warranty.answer_type, 'warranty');
 
 const query = planRetrievalQuery('is this prodcut have warrenty?', 'support', context, 'warranty', [], 'specific', 'Does the AeroBuds Pro have a warranty?');
 assert.match(query, /^AeroBuds Pro NS-AUDIO-100 warranty guarantee repair returns support policy Does the AeroBuds Pro have a warranty\?$/);
+const acceptedAlternativeContext = {
+  authority: 'customer_context_only',
+  active_product: { knowledge_item_id: '10000000-0000-4000-8000-000000000009', name: 'iPhone 15', sku: 'IPH-15' },
+};
+const returnQuery = planRetrievalQuery(
+  'Can I return this product?',
+  'support',
+  acceptedAlternativeContext,
+  'support',
+  [],
+  'specific',
+  'What is the return policy for the selected product?',
+);
+assert.match(returnQuery, /^iPhone 15 IPH-15 warranty guarantee repair returns support policy /);
+assert.match(returnQuery, /return policy for the selected product\?$/);
 const allQuery = planRetrievalQuery('tell me everything', 'product_search', context, 'product_details', [], 'all');
 assert.match(allQuery, /^AeroBuds Pro NS-AUDIO-100 product details specifications features/);
 assert.match(allQuery, /warranty materials dimensions compatibility included items full information/);
@@ -169,6 +184,7 @@ assert.match(routerSource, /canonical_query/);
 assert.match(orchestratorSource, /customer_name:customerContext\.customer_name/);
 assert.match(orchestratorSource, /previous_semantic_state:customerContext\.semantic_state/);
 assert.match(orchestratorSource, /conversationPlan:\{conversation_goal:routed\.decision\.conversation_goal/);
+assert.match(orchestratorSource, /lookupMode:routed\.decision\.lookup_mode,entityType:routed\.decision\.entity_type/);
 assert.match(routerSource, /conversation_goal describes the customer outcome/);
 assert.match(routerSource, /FACTUAL_REQUEST_OVERRIDES_SOCIAL/);
 assert.match(routerSource, /inferModelMention/);
@@ -178,12 +194,17 @@ assert.match(retrievalSource, /RAG_MALFORMED_RESPONSE/);
 assert.match(retrievalSource, /retrieval_language_filter_fallback/);
 assert.match(orchestratorSource, /repairMojibake/);
 assert.match(orchestratorSource, /const safeResponse=executed\.result\.response\|\|prepared\.preview/);
-assert.match(orchestratorSource, /const fallbackMessage=grounded\.fallback\?\.message/);
+assert.match(orchestratorSource, /message=grounded\.answer\|\|grounded\.fallback\?\.message/);
 assert.match(orchestratorSource, /semantic_state:\{intent:routed\.decision\.intent/);
 assert.match(orchestratorSource, /HandoffService\.cancel\(input\.tenantId,input\.conversationId,input\.operationId,null\)/);
 assert.ok((orchestratorSource.match(/grounded=null;references=\[\];/g) || []).length >= 2, 'all no-evidence orchestration branches must clear grounded data');
 
 async function verifyConversationRouting(){
+  const pendingAlternative={authority:'customer_context_only',pending_alternative:{requested_entity:'iPhone 15',alternatives:[{knowledge_item_id:'10000000-0000-4000-8000-000000000003',name:'iPhone 12',sku:'IPH-12'}]}};
+  const acceptedAlternative=resolveConversationDecision('yes, show me that',providerDecision({intent:'social',speech_act:'acknowledgement',answer_type:'general',casual_reply:'Sure.'}),pendingAlternative);
+  assert.equal(acceptedAlternative.intent,'product_search');
+  assert.deepEqual(acceptedAlternative.product_mentions,['iPhone 12','IPH-12']);
+  assert.equal(acceptedAlternative.reason_code,'ALTERNATIVE_OFFER_ACCEPTED');
   const provider={classify:async(message)=>{const lower=message.toLowerCase();if(lower.includes('viewstand'))return{decision:providerDecision({intent:'product_search',answer_type:'price',scope:'specific',speech_act:'question',product_mentions:['viewstand foldable'],canonical_query:'What is the price of ViewStand Foldable?'}),attempts:[]};if(lower.includes('iphone')||lower.includes('i phones'))return{decision:providerDecision({intent:'product_search',answer_type:'price',scope:'specific',speech_act:'question',product_mentions:[lower.includes('12')?'iphone 12':'iphone'],canonical_query:'What is the price of the iPhone?'}),attempts:[]};return{decision:providerDecision({intent:'human_request',answer_type:message.includes('order')?'support':'general',speech_act:'question',casual_reply:message.includes('help me')||message.includes('how are you')?'Of course. What can I help you with?':null}),attempts:[]};}};
   const router=new IntentRouter(provider);
   const help=await router.route('you can help me?','en',{});assert.equal(help.decision.intent,'social');assert.equal(help.decision.casual_reply,'Of course. What can I help you with?');
@@ -201,6 +222,10 @@ async function verifyConversationRouting(){
   const recommendation=await router.route('Recommend a laptop for travel.','en',{});assert.equal(recommendation.decision.intent,'product_search');
   const support=await router.route('How long is standard shipping?','en',{});assert.equal(support.decision.intent,'support');
   const explicit=await router.route('connect me to a human agent','en',{});assert.equal(explicit.decision.intent,'human_request');
+  const teamRequest=await router.route('yes i want connect with team','en',{});assert.equal(teamRequest.decision.intent,'human_request');
+  const acceptedOffer=await router.route('sure','en',{recent_turns:[{role:'assistant',content:'Would you like me to connect you with the team?'},{role:'customer',content:'sure'}]});assert.equal(acceptedOffer.decision.intent,'human_request');
+  const semanticHandoffRouter=new IntentRouter({classify:async()=>({decision:providerDecision({intent:'human_request',confidence:.94,speech_act:'handoff',answer_type:'handoff',conversation_goal:'speak_to_human',recommended_action:'request_handoff'}),attempts:[]})});
+  const semanticHandoff=await semanticHandoffRouter.route('i need someone from your team','en',{});assert.equal(semanticHandoff.decision.intent,'human_request');
   const cancelled=await router.route('i not need human help','en',{});assert.equal(cancelled.decision.intent,'cancel_handoff');assert.equal(AgentPolicy.decide(cancelled.decision,'handoff').kind,'action');
   const rejected=await router.route('please help with my order','en',{});assert.equal(rejected.decision.intent,'support');
   const correction=await router.route('this not iphone 12','en',{});assert.equal(correction.decision.intent,'product_search');
@@ -220,6 +245,10 @@ async function verifyConversationRouting(){
   assert.equal(factualHelp.decision.answer_type,'product_details');
   assert.deepEqual(factualHelp.decision.product_mentions,['iphone 14']);
   assert.equal(factualHelp.decision.reason_code,'FACTUAL_REQUEST_OVERRIDES_SOCIAL');
+  const staleSupportRouter=new IntentRouter({classify:async()=>({decision:providerDecision({intent:'support',confidence:.96,speech_act:'question',answer_type:'support',product_mentions:['AirPods Pro'],canonical_query:'What support is available?'}),attempts:[]})});
+  const freshDetails=await staleSupportRouter.route('give me more details about AirPods Pro','en',{previous_semantic_state:{intent:'support',answer_type:'warranty'}});
+  assert.equal(freshDetails.decision.intent,'product_search','A stale support context overrode a current product-details request.');
+  assert.equal(freshDetails.decision.answer_type,'product_details');
   const closureRouter=new IntentRouter({classify:async(message)=>({decision:providerDecision({intent:'support',confidence:.96,speech_act:message.includes('hari')?'acknowledgement':'decline',answer_type:'support',casual_reply:message.includes('hari')?'Hari hari. Thawa udawwak onam kiyanna.':'Hari, awulak naha.'}),attempts:[]})});
   assert.equal((await closureRouter.route('hari hari ok','si-Latn',{})).decision.intent,'social');
   assert.equal((await closureRouter.route('na danata echcharai','si-Latn',{})).decision.intent,'goodbye');

@@ -13,6 +13,7 @@ import { AgentPolicy } from './agent-policy.js';
 import { IntentRouter, type IntentRoutingResult } from './intent-router.js';
 import { SalesStateService, type AgentCustomerContext } from './sales-state.service.js';
 import { diagnosticLog } from '../../utils/diagnostic-log.js';
+import { AssistantBehaviorService } from './assistant-behavior.service.js';
 
 const uuid = z.string().uuid();
 
@@ -20,6 +21,7 @@ type RuntimeState = {
   input: AgentOrchestratorInput;
   options: AgentOrchestratorOptions;
   customerContext: AgentCustomerContext | null;
+  behavior: Awaited<ReturnType<typeof AssistantBehaviorService.get>> | null;
   stage: SalesStage | null;
   routing: IntentRoutingResult | null;
   plan: AgentPlan | null;
@@ -31,6 +33,7 @@ const RuntimeState = Annotation.Root({
   input: Annotation<AgentOrchestratorInput>(),
   options: Annotation<AgentOrchestratorOptions>(),
   customerContext: Annotation<AgentCustomerContext | null>(),
+  behavior: Annotation<Awaited<ReturnType<typeof AssistantBehaviorService.get>> | null>(),
   stage: Annotation<SalesStage | null>(),
   routing: Annotation<IntentRoutingResult | null>(),
   plan: Annotation<AgentPlan | null>(),
@@ -117,11 +120,12 @@ const graph = new StateGraph(RuntimeState)
     return {};
   })
   .addNode('load_context', async (state: RuntimeState) => {
-    const [customerContext, stage] = await Promise.all([
+    const [customerContext, stage, behavior] = await Promise.all([
       SalesStateService.getContext(state.input.tenantId, state.input.conversationId),
       SalesStateService.get(state.input.tenantId, state.input.conversationId),
+      AssistantBehaviorService.get(state.input.tenantId),
     ]);
-    return { customerContext, stage };
+    return { customerContext, stage, behavior };
   })
   .addNode('semantic_understanding', async (state: RuntimeState) => {
     const customerContext = state.customerContext || { authority: 'customer_context_only' as const };
@@ -132,7 +136,9 @@ const graph = new StateGraph(RuntimeState)
       customer_name: customerContext.customer_name || null,
       verified_active_product: customerContext.active_product || null,
       last_request: customerContext.request_focus || null,
+      pending_alternative: customerContext.pending_alternative || null,
       previous_semantic_state: customerContext.semantic_state || null,
+      tenant_behavior_policy: state.behavior,
     });
     diagnosticLog('agent_semantic_route',{tenant_id:state.input.tenantId,conversation_id:state.input.conversationId,operation_id:state.input.operationId,request_id:state.input.requestId,intent:routing.decision.intent,speech_act:routing.decision.speech_act,conversation_goal:routing.decision.conversation_goal,recommended_action:routing.decision.recommended_action,missing_information_count:routing.decision.missing_information.length,has_casual_reply:Boolean(routing.decision.casual_reply),confidence:routing.decision.confidence,route:routing.decision.route,reason_code:routing.decision.reason_code,answer_type:routing.decision.answer_type,scope:routing.decision.scope,classifier_attempts:routing.attempts.length});
     return { routing };
@@ -173,6 +179,7 @@ export async function runLangGraphAgent(input: AgentOrchestratorInput, options: 
     input,
     options,
     customerContext: null,
+    behavior: null,
     stage: null,
     routing: null,
     plan: null,

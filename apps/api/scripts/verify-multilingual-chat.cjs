@@ -57,7 +57,7 @@ async function main(){
   assert.equal(repaired.citations.length,1);
   assert.equal(repaired.fallback.message,'Danata current details check karanna bari una. Tikakin aye try karanna.');
   assert.doesNotMatch(orchestratorSource,/OyÄ|Oyā/);
-  assert.match(orchestratorSource,/planRetrievalQuery\(input\.message,routed\.decision\.intent,customerContext,routed\.decision\.answer_type,routed\.decision\.product_mentions,routed\.decision\.scope,routed\.decision\.canonical_query\)/);
+  assert.match(orchestratorSource,/planRetrievalQuery\(input\.message,routed\.decision\.intent,customerContext,routed\.decision\.answer_type,routed\.decision\.product_mentions,routed\.decision\.scope,routed\.decision\.canonical_query,routed\.decision\.lookup_mode,routed\.decision\.entity_type\)/);
   assert.match(orchestratorSource,/if\(operationalOutcome==='generation_failure'\)\{kind='clarification';grounded=null;references=\[\];message=localized\[style\]\.unavailable;\}/);
   assert.match(orchestratorSource,/detected\.confidence>=0\.7/);
   assert.doesNotMatch(widgetWorkspaceSource,/public_config:\{\.\.\.item\.public_config/);

@@ -175,7 +175,7 @@ async function migrate() {
         'plan_entitlements, tenant_invitations, platform_admins, platform_refresh_tokens, ' +
         'platform_mfa_challenges, platform_admin_invitations, platform_admin_mfa_resets, ' +
         'platform_email_outbox, platform_auth_tokens, email_outbox, ' +
-        'knowledge_items, knowledge_item_versions, knowledge_jobs, document_ingestion_jobs, ' +
+        'knowledge_items, knowledge_item_versions, knowledge_jobs, document_ingestion_jobs, tenant_assistant_behavior_policies, ' +
         'catalog_imports, catalog_import_rows, catalog_product_sources, ' +
         'faq_imports, faq_import_pairs, faq_sources, ' +
         'document_imports, document_import_chunks, document_knowledge_sources, ' +
@@ -202,7 +202,7 @@ async function migrate() {
       await sql.unsafe(`REVOKE DELETE ON TABLE operational_analytics_episodes FROM ${roleIdentifier}`);
       await sql.unsafe(`REVOKE DELETE ON TABLE widget_installations, widget_anonymous_sessions FROM ${roleIdentifier}`);
       await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE widget_lead_config_versions, widget_lead_operations, widget_lead_lifecycle_events FROM ${roleIdentifier}`);
-      await sql.unsafe(`REVOKE DELETE ON TABLE tenant_assistant_profiles, conversation_agent_states, assistant_turn_decisions, conversion_events FROM ${roleIdentifier}`);
+      await sql.unsafe(`REVOKE DELETE ON TABLE tenant_assistant_profiles, tenant_assistant_behavior_policies, conversation_agent_states, assistant_turn_decisions, conversion_events FROM ${roleIdentifier}`);
       await sql.unsafe(`REVOKE UPDATE ON TABLE assistant_turn_decisions, conversion_events FROM ${roleIdentifier}`);
       await sql.unsafe(`GRANT SELECT, INSERT, UPDATE ON TABLE document_ingestion_jobs TO ${roleIdentifier}`);
       await sql.unsafe(`REVOKE DELETE ON TABLE document_ingestion_jobs FROM ${roleIdentifier}`);

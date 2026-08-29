@@ -38,7 +38,7 @@ export class AssistantProfileService {
           response_length=EXCLUDED.response_length,welcome_enabled=EXCLUDED.welcome_enabled,welcome_message=EXCLUDED.welcome_message,goodbye_enabled=EXCLUDED.goodbye_enabled,
           goodbye_message=EXCLUDED.goodbye_message,default_locale=EXCLUDED.default_locale,supported_locales=EXCLUDED.supported_locales,sales_objective=EXCLUDED.sales_objective,
           cta_wording=EXCLUDED.cta_wording,handoff_wording=EXCLUDED.handoff_wording,enabled_capabilities=EXCLUDED.enabled_capabilities,updated_by=EXCLUDED.updated_by,updated_at=CURRENT_TIMESTAMP RETURNING *`;
-      await sql`INSERT INTO audit_logs (tenant_id,actor_type,actor_id,action,target_type,target_id,old_state,new_state,request_id)
+      await sql`INSERT INTO audit_logs (tenant_id,actor_type,actor_id,action,target_type,target_id,previous_state,new_state,request_id)
         VALUES (${tenantId},'tenant_user',${actor.userId},'assistant_profile.updated','tenant',${tenantId},
           ${sql.json(previous ? { tone:previous.tone,response_length:previous.response_length,sales_objective:previous.sales_objective } : {})},
           ${sql.json({ tone:profile.tone,response_length:profile.response_length,sales_objective:profile.sales_objective,capabilities:profile.enabled_capabilities })},${actor.requestId.slice(0,100)||null})`;
