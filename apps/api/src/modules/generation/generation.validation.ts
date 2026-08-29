@@ -21,7 +21,7 @@ function availabilityState(value: string) {
   return null;
 }
 
-function deterministicProductSummary(preview: GroundedResponse, answerType: GroundedGenerationRequest['answer_type']) {
+function deterministicProductSummary(preview: GroundedResponse, answerType: GroundedGenerationRequest['answer_type'], resolutionContext?: GroundedGenerationRequest['resolution_context']) {
   const cards = preview.product_cards.slice(0, 10);
   if (answerType === 'warranty' || answerType === 'support') {
     const names = cards.map((card) => card.name).filter(Boolean);
@@ -39,17 +39,26 @@ function deterministicProductSummary(preview: GroundedResponse, answerType: Grou
     ].filter((value): value is string => Boolean(value));
     return `${card.name}${fields.length ? `\n${fields.map((field) => `- ${field}`).join('\n')}` : ''}`;
   });
+  if (resolutionContext?.outcome === 'alternative' && resolutionContext.requested_entities.length) {
+    const requested = resolutionContext.requested_entities.join(', ');
+    return `I couldn't find ${requested} in the current catalog, but I found these other options:\n\n${lines.join('\n\n')}`;
+  }
   return cards.length === 1
     ? `Here are the verified details for ${cards[0].name}:\n${lines[0].split('\n').slice(1).join('\n') || '- Verified product information is available in the product card.'}`
     : `Here are the verified products I found:\n\n${lines.join('\n\n')}`;
 }
 
-export function safeGenerationFallback(preview: GroundedResponse, reason: 'PROVIDER_UNAVAILABLE' | 'INVALID_GENERATED_OUTPUT' = 'INVALID_GENERATED_OUTPUT', answerType: GroundedGenerationRequest['answer_type'] = 'product_details'): GroundedResponse {
+export function safeGenerationFallback(preview: GroundedResponse, reason: 'PROVIDER_UNAVAILABLE' | 'INVALID_GENERATED_OUTPUT' = 'INVALID_GENERATED_OUTPUT', answerType: GroundedGenerationRequest['answer_type'] = 'product_details', resolutionContext?: GroundedGenerationRequest['resolution_context']): GroundedResponse {
   if (['no_evidence', 'conflicting_evidence', 'human_handoff'].includes(preview.state)) return preview;
-  const message = reason === 'PROVIDER_UNAVAILABLE'
-    ? PROVIDER_UNAVAILABLE_MESSAGE
-    : preview.product_cards.length
-      ? deterministicProductSummary(preview, answerType)
+  const alternativeOffer = resolutionContext?.outcome === 'alternative' && resolutionContext.offer_mode === 'ask_permission' && resolutionContext.alternative_options.length
+    ? `I couldn't find ${resolutionContext.requested_entities.join(', ')} in the current catalog, but ${resolutionContext.alternative_options[0].name} could be a good option. Would you like to hear more about it?`
+    : null;
+  const message = alternativeOffer
+      ? alternativeOffer
+      : reason === 'PROVIDER_UNAVAILABLE'
+        ? PROVIDER_UNAVAILABLE_MESSAGE
+      : preview.product_cards.length
+      ? deterministicProductSummary(preview, answerType, resolutionContext)
       : INVALID_GENERATED_OUTPUT_MESSAGE;
   return groundedResponseSchema.parse({
     ...preview,

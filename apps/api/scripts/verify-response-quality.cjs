@@ -39,6 +39,18 @@ function contract(query = 'What does KEY-100 cost?', locale = 'en') {
   });
 }
 
+function alternativeContract() {
+  return buildGroundedContract({
+    query: 'Do you have iPhone 15?', answerType: 'availability', productMentions: ['iPhone 15'], locale: 'en', channel: 'web', tenantId: ids.tenant,
+    conversationPlan: { conversation_goal: 'get_information', requested_information: ['availability'], missing_information: [], recommended_action: 'search_knowledge', language_style: 'english' },
+    evidence: [{
+      tenant_id: ids.tenant, lifecycle_status: 'published', status: 'published', knowledge_item_id: ids.item, revision_id: ids.revision,
+      chunk_id: 'product:iphone12', chunk_type: 'product', title: 'iPhone 12', content: 'iPhone 12 is in stock for 599.00 USD.', hierarchy: [], source_location: {},
+      product: { name: 'iPhone 12', sku: 'IPH-12', price: '599.00', currency: 'USD', availability: 'in stock', product_url: 'https://example.com/iphone12' },
+    }],
+  });
+}
+
 function output(prepared, answer) {
   return { ...prepared.preview, answer, product_cards: [], citations: prepared.preview.citations, fallback: null, handoff: false };
 }
@@ -68,6 +80,19 @@ async function main() {
   assert.ok(wrongLanguage.failure_codes.includes('LANGUAGE_STYLE_MISMATCH'));
   const translated = evaluateResponseQuality(romanized.request, output(romanized, 'Meka KEY-100 eke mila 89.99 USD.'));
   assert.equal(translated.decision, 'pass');
+
+  const alternative = alternativeContract();
+  const alternativeOutput = (answer) => ({ ...alternative.preview, answer, product_cards: alternative.preview.product_cards, citations: alternative.preview.citations, fallback: null, handoff: false });
+  const vagueAlternative = evaluateResponseQuality(alternative.request, alternativeOutput('I found verified information relevant to your question.'));
+  assert.equal(vagueAlternative.decision, 'repair');
+  assert.ok(vagueAlternative.failure_codes.includes('ALTERNATIVE_REQUEST_NOT_ACKNOWLEDGED'));
+  assert.ok(vagueAlternative.failure_codes.includes('ALTERNATIVE_NOT_OFFERED'));
+  const clearAlternative = evaluateResponseQuality(alternative.request, alternativeOutput("I couldn't find an exact verified catalog match for iPhone 15, but iPhone 12 is currently in stock."));
+  assert.equal(clearAlternative.decision, 'repair');
+  assert.ok(clearAlternative.failure_codes.includes('ALTERNATIVE_OFFER_TOO_DETAILED'));
+  assert.ok(clearAlternative.failure_codes.includes('INTERNAL_LANGUAGE_EXPOSED'));
+  const permissionAlternative = evaluateResponseQuality(alternative.request, alternativeOutput("I couldn't find iPhone 15 in the current catalog, but I do have iPhone 12 as another option. Would you like to hear more about it?"));
+  assert.equal(permissionAlternative.decision, 'pass');
 
   let calls = 0;
   const repaired = await executePreparedResponse(prepared, {

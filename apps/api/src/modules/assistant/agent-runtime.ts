@@ -136,6 +136,7 @@ const graph = new StateGraph(RuntimeState)
       customer_name: customerContext.customer_name || null,
       verified_active_product: customerContext.active_product || null,
       last_request: customerContext.request_focus || null,
+      pending_alternative: customerContext.pending_alternative || null,
       previous_semantic_state: customerContext.semantic_state || null,
       tenant_behavior_policy: state.behavior,
     });

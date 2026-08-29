@@ -653,6 +653,22 @@ npm.cmd run response-quality:verify
 
 This deterministic acceptance covers direct product answers, generic-answer rejection, evidence reflection, Romanized Sinhala style mismatch, and exactly one repair attempt. Real-provider quality, native-speaker review, broader broken-language fixtures, and locale-specific latency/cost measurement remain deployment work.
 
+### Verified alternative resolution
+
+Specific product requests now carry a server-derived `resolution_context` through the shared grounded generation contract. When no exact product matches but retrieval supplies credible related product evidence, the outcome is `alternative`; only those bounded product references, citations, and deterministic cards reach generation. The default `offer_mode` is `ask_permission`: the assistant names at most one relevant verified alternative and asks whether the customer wants its details. It does not send alternative cards, price, stock, availability, or specifications until the customer agrees. Explicit recommendation/options/alternative requests use `show_details` and may display the bounded verified cards immediately. The LLM controls natural wording and language style, but it must clearly distinguish the requested entity from the verified alternatives and may not present an alternative as an exact match. Exact matches remain exact, unrelated evidence remains `no_evidence`, and warranty/support requests do not substitute another product for missing policy evidence.
+
+The response-quality gate requires an alternative answer to name the requested entity and at least one server-selected alternative. It rejects premature detail disclosure in `ask_permission` mode and rejects internal orchestration language in customer-facing prose. A bounded, encrypted one-turn `pending_alternative` stores only verified product identity data; an acknowledgement resolves it into a fresh product retrieval, then clears the pending state. Vague output receives the existing single bounded repair. Provider rejection or unavailability returns a deterministic grounded fallback that preserves the same distinction. This path is shared by playground, widget, and WhatsApp through the existing conversation orchestrator; no channel-specific implementation exists.
+
+Focused verification is covered by:
+
+```powershell
+npm.cmd run module4:grounded-live --workspace=apps/api
+npm.cmd run response-quality:verify --workspace=apps/api
+npm.cmd run chatbot-quality:verify --workspace=apps/api
+```
+
+The offline gates pass as of 2026-08-28. The optional real OpenRouter portion of `module4:generation-live` still requires configured credentials and network access; the latest sandbox run reached that live section and ended with `NETWORK_ERROR` after deterministic acceptance passed.
+
 ## Chatbot Quality Baseline
 
 The API now includes `verify-chatbot-quality.cjs`, a 60-fixture deterministic regression suite. It validates the available contract boundary: semantic decisions, context-aware follow-ups, product/support routing, handoff and cancellation, grounded evidence states, citation presence, no-evidence fallbacks, multilingual language signals, memory references, and tenant-isolation rejection. It does not claim factual correctness against a live catalog; that requires the live evaluation described below.

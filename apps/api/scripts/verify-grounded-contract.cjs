@@ -36,6 +36,23 @@ const directProduct = shared.buildGroundedContract({ query: 'Give me product det
   { ...evidence[0], chunk_id: 'product:aerolite', title: 'AeroBuds Lite', product: { name: 'AeroBuds Lite', sku: 'NS-AUDIO-110', price: '59.99', currency: 'USD' } },
 ] });
 assert.deepEqual(directProduct.preview.product_cards.map((card) => card.name), ['AeroBuds Pro']);
+const alternativeProduct = shared.buildGroundedContract({ query: 'Do you have iPhone 15?', productMentions: ['iPhone 15'], answerType: 'availability', locale: 'en', channel: 'web', evidence: [
+  { ...evidence[0], chunk_id: 'product:iphone12', title: 'iPhone 12', rerank_score: 0.82, content: 'iPhone 12 is in stock for 599.00 USD.', product: { name: 'iPhone 12', sku: 'IPH-12', price: '599.00', currency: 'USD', availability: 'in stock', product_url: 'https://example.com/p/iphone12' } },
+  { ...evidence[0], chunk_id: 'product:keyboard', title: 'Keyboard', rerank_score: 0.12 },
+] });
+assert.equal(alternativeProduct.preview.state, 'supported');
+assert.equal(alternativeProduct.request.resolution_context.outcome, 'alternative');
+assert.equal(alternativeProduct.request.resolution_context.exact_match, false);
+assert.equal(alternativeProduct.request.resolution_context.offer_mode, 'ask_permission');
+assert.deepEqual(alternativeProduct.request.resolution_context.alternative_reference_ids, ['e1']);
+assert.deepEqual(alternativeProduct.request.resolution_context.alternative_options.map((option) => option.name), ['iPhone 12']);
+assert.equal(alternativeProduct.preview.product_cards.length, 0);
+assert.equal(alternativeProduct.preview.citations[0].reference_id, 'e1');
+const explicitAlternative = shared.buildGroundedContract({ query: 'show me alternatives to iPhone 15', productMentions: ['iPhone 15'], lookupMode: 'recommendation', answerType: 'product_details', locale: 'en', channel: 'web', evidence: [
+  { ...evidence[0], chunk_id: 'product:iphone12', title: 'iPhone 12', rerank_score: 0.82, content: 'iPhone 12 is in stock for 599.00 USD.', product: { name: 'iPhone 12', sku: 'IPH-12', price: '599.00', currency: 'USD', availability: 'in stock', product_url: 'https://example.com/p/iphone12' } },
+] });
+assert.equal(explicitAlternative.request.resolution_context.offer_mode, 'show_details');
+assert.deepEqual(explicitAlternative.preview.product_cards.map((card) => card.name), ['iPhone 12']);
 const explicitProductMismatch = shared.buildGroundedContract({ query: 'this is not iPhone 12', productMentions: ['iPhone 12'], locale: 'en', channel: 'web', evidence: [evidence[0]] });
 assert.equal(explicitProductMismatch.preview.state, 'no_evidence');
 assert.equal(explicitProductMismatch.preview.product_cards.length, 0);

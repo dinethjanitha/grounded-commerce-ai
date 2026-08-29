@@ -29,6 +29,11 @@ export type ConversationSemanticState = {
   language_style: AssistantLanguageStyle;
 };
 
+export type PendingAlternative = {
+  requested_entity: string;
+  alternatives: Array<{ knowledge_item_id: string; name: string; sku: string | null }>;
+};
+
 export type AgentCustomerContext = {
   authority: 'customer_context_only';
   customer_name?: string;
@@ -36,6 +41,7 @@ export type AgentCustomerContext = {
   active_product?: VerifiedActiveProduct;
   request_focus?: ConversationRequestFocus;
   semantic_state?: ConversationSemanticState;
+  pending_alternative?: PendingAlternative | null;
 };
 
 function safeContext(value: unknown):AgentCustomerContext {
@@ -54,6 +60,20 @@ function safeContext(value: unknown):AgentCustomerContext {
     ? {answer_type:assistantAnswerTypeSchema.parse(focus.answer_type),scope:assistantRequestScopeSchema.parse(focus.scope),product:focus.product&&typeof focus.product==='object'?safeContext({active_product:focus.product}).active_product||null:null,clarification_count:typeof focus.clarification_count==='number'?Math.max(0,Math.min(5,Math.floor(focus.clarification_count))):0,last_clarification:typeof focus.last_clarification==='string'?focus.last_clarification.slice(0,500):null}
     : undefined;
   const semantic=raw.semantic_state&&typeof raw.semantic_state==='object'?raw.semantic_state as Record<string,unknown>:null;
+  const pendingRaw=raw.pending_alternative;
+  let pendingAlternative:PendingAlternative|null|undefined;
+  if(pendingRaw===null) pendingAlternative=null;
+  else if(pendingRaw&&typeof pendingRaw==='object'){
+    const pending=pendingRaw as Record<string,unknown>;
+    const requested=typeof pending.requested_entity==='string'&&pending.requested_entity.trim()?pending.requested_entity.trim().slice(0,200):null;
+    const alternatives=Array.isArray(pending.alternatives)?pending.alternatives.map((item)=>{
+      if(!item||typeof item!=='object')return null;
+      const value=item as Record<string,unknown>;
+      if(typeof value.knowledge_item_id!=='string'||!/^[0-9a-f-]{36}$/i.test(value.knowledge_item_id)||typeof value.name!=='string'||!value.name.trim())return null;
+      return {knowledge_item_id:value.knowledge_item_id,name:value.name.trim().slice(0,500),sku:typeof value.sku==='string'?value.sku.slice(0,120):null};
+    }).filter((item):item is NonNullable<typeof item>=>Boolean(item)).slice(0,3):[];
+    if(requested&&alternatives.length)pendingAlternative={requested_entity:requested,alternatives};
+  }
   let semanticState:ConversationSemanticState|undefined;
   if(semantic){
     const intent=assistantIntentSchema.safeParse(semantic.intent);
@@ -68,7 +88,7 @@ function safeContext(value: unknown):AgentCustomerContext {
       semanticState={intent:intent.data,speech_act:speechAct.data,answer_type:answerType.data,scope:scope.data,canonical_query:typeof semantic.canonical_query==='string'?semantic.canonical_query.slice(0,2_000):null,locale:locale.data,conversation_goal:goal.data,requested_information:Array.isArray(semantic.requested_information)?semantic.requested_information.filter((value):value is string=>typeof value==='string').map((value)=>value.slice(0,120)).slice(0,8):[],missing_information:Array.isArray(semantic.missing_information)?semantic.missing_information.filter((value):value is string=>typeof value==='string').map((value)=>value.slice(0,120)).slice(0,8):[],recommended_action:recommendedAction.data,language_style:languageStyle.data};
     }
   }
-  return {authority:'customer_context_only',...(customerName?{customer_name:customerName}:{}),...(preferences?.length?{preferences}:{}),...(activeProduct?{active_product:activeProduct}:{}),...(requestFocus?{request_focus:requestFocus}:{}),...(semanticState?{semantic_state:semanticState}:{})};
+  return {authority:'customer_context_only',...(customerName?{customer_name:customerName}:{}),...(preferences?.length?{preferences}:{}),...(activeProduct?{active_product:activeProduct}:{}),...(requestFocus?{request_focus:requestFocus}:{}),...(semanticState?{semantic_state:semanticState}:{}),...(pendingRaw!==undefined?{pending_alternative:pendingAlternative||null}:{})};
 }
 
 function decodeContext(ciphertext:unknown,version:unknown):AgentCustomerContext {
@@ -92,7 +112,8 @@ export class SalesStateService {
       const current=decodeContext(row?.customer_context_ciphertext,row?.encryption_version);
       const incoming=safeContext({authority:'customer_context_only',...(input.customerContext||{})});
       const preferences=[...(current.preferences||[]),...(incoming.preferences||[])].filter((value,index,all)=>all.indexOf(value)===index).slice(-10);
-      const merged:AgentCustomerContext={authority:'customer_context_only',...(incoming.customer_name||current.customer_name?{customer_name:incoming.customer_name||current.customer_name}:{}),...(preferences.length?{preferences}:{}),...(incoming.active_product||current.active_product?{active_product:incoming.active_product||current.active_product}:{}),...(incoming.request_focus||current.request_focus?{request_focus:incoming.request_focus||current.request_focus}:{}),...(incoming.semantic_state||current.semantic_state?{semantic_state:incoming.semantic_state||current.semantic_state}:{})};
+      const pendingAlternative=incoming.pending_alternative!==undefined?incoming.pending_alternative:current.pending_alternative;
+      const merged:AgentCustomerContext={authority:'customer_context_only',...(incoming.customer_name||current.customer_name?{customer_name:incoming.customer_name||current.customer_name}:{}),...(preferences.length?{preferences}:{}),...(incoming.active_product||current.active_product?{active_product:incoming.active_product||current.active_product}:{}),...(incoming.request_focus||current.request_focus?{request_focus:incoming.request_focus||current.request_focus}:{}),...(incoming.semantic_state||current.semantic_state?{semantic_state:incoming.semantic_state||current.semantic_state}:{}),...(pendingAlternative?{pending_alternative:pendingAlternative}:incoming.pending_alternative===null?{pending_alternative:null}:{})};
       const encrypted=encryptConversationValue(JSON.stringify(merged));
       await sql`INSERT INTO conversation_agent_states (tenant_id,conversation_id,sales_stage,last_intent,last_confidence,next_action,customer_context_ciphertext,encryption_version,retention_expires_at)
         VALUES (${tenantId},${conversationId},${input.stage},${input.intent},${input.confidence},${input.nextAction},${encrypted},1,${retention})

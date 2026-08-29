@@ -169,6 +169,7 @@ assert.match(routerSource, /canonical_query/);
 assert.match(orchestratorSource, /customer_name:customerContext\.customer_name/);
 assert.match(orchestratorSource, /previous_semantic_state:customerContext\.semantic_state/);
 assert.match(orchestratorSource, /conversationPlan:\{conversation_goal:routed\.decision\.conversation_goal/);
+assert.match(orchestratorSource, /lookupMode:routed\.decision\.lookup_mode,entityType:routed\.decision\.entity_type/);
 assert.match(routerSource, /conversation_goal describes the customer outcome/);
 assert.match(routerSource, /FACTUAL_REQUEST_OVERRIDES_SOCIAL/);
 assert.match(routerSource, /inferModelMention/);
@@ -178,12 +179,17 @@ assert.match(retrievalSource, /RAG_MALFORMED_RESPONSE/);
 assert.match(retrievalSource, /retrieval_language_filter_fallback/);
 assert.match(orchestratorSource, /repairMojibake/);
 assert.match(orchestratorSource, /const safeResponse=executed\.result\.response\|\|prepared\.preview/);
-assert.match(orchestratorSource, /const fallbackMessage=grounded\.fallback\?\.message/);
+assert.match(orchestratorSource, /message=grounded\.answer\|\|grounded\.fallback\?\.message/);
 assert.match(orchestratorSource, /semantic_state:\{intent:routed\.decision\.intent/);
 assert.match(orchestratorSource, /HandoffService\.cancel\(input\.tenantId,input\.conversationId,input\.operationId,null\)/);
 assert.ok((orchestratorSource.match(/grounded=null;references=\[\];/g) || []).length >= 2, 'all no-evidence orchestration branches must clear grounded data');
 
 async function verifyConversationRouting(){
+  const pendingAlternative={authority:'customer_context_only',pending_alternative:{requested_entity:'iPhone 15',alternatives:[{knowledge_item_id:'10000000-0000-4000-8000-000000000003',name:'iPhone 12',sku:'IPH-12'}]}};
+  const acceptedAlternative=resolveConversationDecision('yes, show me that',providerDecision({intent:'social',speech_act:'acknowledgement',answer_type:'general',casual_reply:'Sure.'}),pendingAlternative);
+  assert.equal(acceptedAlternative.intent,'product_search');
+  assert.deepEqual(acceptedAlternative.product_mentions,['iPhone 12','IPH-12']);
+  assert.equal(acceptedAlternative.reason_code,'ALTERNATIVE_OFFER_ACCEPTED');
   const provider={classify:async(message)=>{const lower=message.toLowerCase();if(lower.includes('viewstand'))return{decision:providerDecision({intent:'product_search',answer_type:'price',scope:'specific',speech_act:'question',product_mentions:['viewstand foldable'],canonical_query:'What is the price of ViewStand Foldable?'}),attempts:[]};if(lower.includes('iphone')||lower.includes('i phones'))return{decision:providerDecision({intent:'product_search',answer_type:'price',scope:'specific',speech_act:'question',product_mentions:[lower.includes('12')?'iphone 12':'iphone'],canonical_query:'What is the price of the iPhone?'}),attempts:[]};return{decision:providerDecision({intent:'human_request',answer_type:message.includes('order')?'support':'general',speech_act:'question',casual_reply:message.includes('help me')||message.includes('how are you')?'Of course. What can I help you with?':null}),attempts:[]};}};
   const router=new IntentRouter(provider);
   const help=await router.route('you can help me?','en',{});assert.equal(help.decision.intent,'social');assert.equal(help.decision.casual_reply,'Of course. What can I help you with?');
