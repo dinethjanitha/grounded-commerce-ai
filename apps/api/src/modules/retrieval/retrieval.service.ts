@@ -126,8 +126,19 @@ export class RetrievalService {
         throw error;
       }
     }
+    const results = result.results || [];
+    const policyAnswer = input.answerType === 'warranty' || input.answerType === 'support';
+    const rankedResults = policyAnswer
+      ? results.map((item, index) => ({ item, index })).sort((left, right) => {
+        const sourceRank = (value: unknown) => {
+          const source = value && typeof value === 'object' ? String((value as Record<string, unknown>).chunk_type || '') : '';
+          return source === 'policy' ? 0 : source === 'faq' ? 1 : source === 'article' ? 2 : 3;
+        };
+        return sourceRank(left.item) - sourceRank(right.item) || left.index - right.index;
+      }).map(({ item }) => item)
+      : results;
     const { buildGroundedContract } = await import('@ai-saas/shared');
     return buildGroundedContract({ query: input.query, answerType: input.answerType, requestScope: input.requestScope, productMentions: input.productMentions, lookupMode, entityType, responseStyle: input.responseStyle, channel: input.channel, locale: input.locale, brandName: input.brandName,
-      conversationContext: input.conversationContext, conversationPlan: input.conversationPlan, tenantId, evidence: result.results || [] });
+      conversationContext: input.conversationContext, conversationPlan: input.conversationPlan, tenantId, evidence: rankedResults });
   }
 }

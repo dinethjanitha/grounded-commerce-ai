@@ -89,6 +89,21 @@ assert.equal(warranty.answer_type, 'warranty');
 
 const query = planRetrievalQuery('is this prodcut have warrenty?', 'support', context, 'warranty', [], 'specific', 'Does the AeroBuds Pro have a warranty?');
 assert.match(query, /^AeroBuds Pro NS-AUDIO-100 warranty guarantee repair returns support policy Does the AeroBuds Pro have a warranty\?$/);
+const acceptedAlternativeContext = {
+  authority: 'customer_context_only',
+  active_product: { knowledge_item_id: '10000000-0000-4000-8000-000000000009', name: 'iPhone 15', sku: 'IPH-15' },
+};
+const returnQuery = planRetrievalQuery(
+  'Can I return this product?',
+  'support',
+  acceptedAlternativeContext,
+  'support',
+  [],
+  'specific',
+  'What is the return policy for the selected product?',
+);
+assert.match(returnQuery, /^iPhone 15 IPH-15 warranty guarantee repair returns support policy /);
+assert.match(returnQuery, /return policy for the selected product\?$/);
 const allQuery = planRetrievalQuery('tell me everything', 'product_search', context, 'product_details', [], 'all');
 assert.match(allQuery, /^AeroBuds Pro NS-AUDIO-100 product details specifications features/);
 assert.match(allQuery, /warranty materials dimensions compatibility included items full information/);

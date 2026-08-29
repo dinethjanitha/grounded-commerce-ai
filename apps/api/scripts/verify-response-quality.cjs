@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { buildGroundedContract } = require('@ai-saas/shared');
 const { evaluateResponseQuality } = require('../dist/modules/generation/response-quality.js');
 const { executePreparedResponse } = require('../dist/modules/generation/generation.service.js');
+const { finalizeGeneratedResponse } = require('../dist/modules/generation/generation.validation.js');
 
 const ids = {
   tenant: '11111111-1111-4111-8111-111111111111',
@@ -51,6 +52,24 @@ function alternativeContract() {
   });
 }
 
+function policyContract() {
+  return buildGroundedContract({
+    query: 'Can I return this product?', answerType: 'support', productMentions: ['iPhone 15'], locale: 'en', channel: 'web', tenantId: ids.tenant,
+    conversationPlan: { conversation_goal: 'get_support', requested_information: ['return policy'], missing_information: [], recommended_action: 'search_knowledge', language_style: 'english' },
+    evidence: [
+      {
+        tenant_id: ids.tenant, lifecycle_status: 'published', status: 'published', knowledge_item_id: ids.item, revision_id: ids.revision,
+        chunk_id: 'product:iphone15', chunk_type: 'product', title: 'iPhone 15', content: 'iPhone 15 product record.', hierarchy: [], source_location: {},
+        product: { name: 'iPhone 15', sku: 'IPH-15' },
+      },
+      {
+        tenant_id: ids.tenant, lifecycle_status: 'published', status: 'published', knowledge_item_id: '44444444-4444-4444-8444-444444444444', revision_id: '55555555-5555-4555-8555-555555555555',
+        chunk_id: 'policy:returns', chunk_type: 'policy', title: 'Return policy', content: 'Unused products can be returned within 30 calendar days with proof of purchase. A return handling fee is 20 USD.', hierarchy: [], source_location: {},
+      },
+    ],
+  });
+}
+
 function output(prepared, answer) {
   return { ...prepared.preview, answer, product_cards: [], citations: prepared.preview.citations, fallback: null, handoff: false };
 }
@@ -94,6 +113,20 @@ async function main() {
   const permissionAlternative = evaluateResponseQuality(alternative.request, alternativeOutput("I couldn't find iPhone 15 in the current catalog, but I do have iPhone 12 as another option. Would you like to hear more about it?"));
   assert.equal(permissionAlternative.decision, 'pass');
 
+  const policy = policyContract();
+  const policyOutput = (answer) => ({ ...policy.preview, answer, product_cards: [], citations: policy.preview.citations, fallback: null, handoff: false });
+  const supportedPolicy = finalizeGeneratedResponse(policyOutput('Yes, you can return the iPhone 15 within 30 calendar days with proof of purchase [2].'), policy.request, policy.preview);
+  assert.equal(supportedPolicy.state, 'supported');
+  assert.equal(supportedPolicy.product_cards.length, 0);
+  assert.throws(
+    () => finalizeGeneratedResponse(policyOutput('Yes, you can return the iPhone 15 within 45 calendar days.'), policy.request, policy.preview),
+    /UNSUPPORTED_NUMERIC_CLAIM/,
+  );
+  assert.throws(
+    () => finalizeGeneratedResponse(policyOutput('The return handling fee for the iPhone 15 is 20 USD.'), policy.request, policy.preview),
+    /UNSUPPORTED_NUMERIC_CLAIM/,
+  );
+
   let calls = 0;
   const repaired = await executePreparedResponse(prepared, {
     generate: async (request, route, options) => {
@@ -116,7 +149,7 @@ async function main() {
   assert.equal(deterministicFallback.result.generation.reason, 'OUTPUT_QUALITY_REJECTED');
   assert.equal(deterministicFallback.attempts.length, 1);
 
-  console.log('Response quality acceptance passed: goal alignment, evidence reflection, language style, and one bounded repair.');
+  console.log('Response quality acceptance passed: goal alignment, evidence reflection, policy validation, language style, and one bounded repair.');
 }
 
 main().catch((error) => { console.error(error); process.exit(1); });

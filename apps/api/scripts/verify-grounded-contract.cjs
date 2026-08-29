@@ -31,6 +31,23 @@ const faqWithProductShape = shared.buildGroundedContract({ query: 'Does AeroBuds
 }] });
 assert.equal(faqWithProductShape.request.evidence_references[0].source_type, 'faq');
 assert.equal(faqWithProductShape.preview.product_cards.length, 0);
+const productReturnPolicy = shared.buildGroundedContract({
+  query: 'Can I return this product?', answerType: 'support', productMentions: ['iPhone 15'], locale: 'en', channel: 'web', evidence: [
+    {
+      ...evidence[0], chunk_id: 'product:iphone15', title: 'iPhone 15', content: 'iPhone 15 product record.',
+      product: { name: 'iPhone 15', sku: 'IPH-15' },
+    },
+    {
+      ...evidence[0], chunk_id: 'policy:returns', chunk_type: 'policy', title: 'Return policy',
+      content: 'Unused products can be returned within 30 calendar days with proof of purchase.', product: undefined,
+    },
+  ],
+});
+assert.equal(productReturnPolicy.preview.state, 'supported');
+assert.equal(productReturnPolicy.preview.product_cards.length, 0);
+assert.ok(productReturnPolicy.preview.citations.some((citation) => citation.source_title === 'Return policy'));
+assert.ok(productReturnPolicy.request.evidence_references.some((reference) => reference.source_type === 'product'));
+assert.ok(productReturnPolicy.request.evidence_references.some((reference) => reference.source_type === 'policy'));
 const directProduct = shared.buildGroundedContract({ query: 'Give me product details about this AeroBuds Pro', locale: 'en', channel: 'web', evidence: [
   { ...evidence[0], chunk_id: 'product:aeropro', title: 'AeroBuds Pro', product: { name: 'AeroBuds Pro', sku: 'NS-AUDIO-100', price: '79.99', currency: 'USD' } },
   { ...evidence[0], chunk_id: 'product:aerolite', title: 'AeroBuds Lite', product: { name: 'AeroBuds Lite', sku: 'NS-AUDIO-110', price: '59.99', currency: 'USD' } },

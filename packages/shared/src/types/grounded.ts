@@ -243,12 +243,17 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
   const responseEvidence = explicitProductMismatch && !isAlternativeResolution ? [] : selectedEvidence.slice(0, 3);
   const invalidProduct = deduplicatedProductCards.some((card) => card.warnings.length > 0);
   const humanRequested = /\b(human|person|agent|representative|team member)\b/i.test(input.query);
-  const state = humanRequested ? 'human_handoff' : responseEvidence.length === 0 ? 'no_evidence' : conflict ? 'conflicting_evidence' : invalidProduct || (requiresSupportEvidence && !hasSupportEvidence) ? 'partially_supported' : 'supported';
+  const state = humanRequested ? 'human_handoff' : responseEvidence.length === 0 ? 'no_evidence' : conflict ? 'conflicting_evidence' : (!requiresSupportEvidence && invalidProduct) || (requiresSupportEvidence && !hasSupportEvidence) ? 'partially_supported' : 'supported';
   const fallback = state === 'partially_supported' && requiresSupportEvidence && !hasSupportEvidence
     ? { code: 'PRODUCT_DETAILS_INCOMPLETE' as const, message: `I could not verify the requested support or warranty information${deduplicatedProductCards.length === 1 ? ` for ${deduplicatedProductCards[0].name}` : ''} from the published sources. I do not want to guess. Would you like me to connect you with the team?`, handoff: false }
     : fallbackForGroundedState(state, state === 'no_evidence' ? noEvidenceMessage(input.locale, input.productMentions, effectiveLookupMode) : undefined);
   const citations = responseEvidence.map((x) => ({ reference_id: x.ref.reference_id, label: `${x.ref.source_title}${x.ref.page ? `, page ${x.ref.page}` : ''}`, source_title: x.ref.source_title, page: x.ref.page }));
-  const preview = groundedResponseSchema.parse({ template_version: '4.3.0', state, answer: fallback ? fallback.message : '', product_cards: conflict || state === 'human_handoff' || state === 'no_evidence' ? [] : deduplicatedProductCards.slice(0, 3), citations, fallback, handoff: Boolean(fallback?.handoff) });
+  // Policy/support answers use product evidence for identity and grounding,
+  // but product cards would distract from the customer's actual question and
+  // can be mistaken for proof of a return or warranty policy.
+  const cardsAllowed = !requiresSupportEvidence;
+  const visibleProductCards = conflict || state === 'human_handoff' || state === 'no_evidence' || !cardsAllowed ? [] : deduplicatedProductCards.slice(0, 3);
+  const preview = groundedResponseSchema.parse({ template_version: '4.3.0', state, answer: fallback ? fallback.message : '', product_cards: visibleProductCards, citations, fallback, handoff: Boolean(fallback?.handoff) });
   const brandName = String(input.brandName || '').replace(/[<>\u0000-\u001f]/g, '').slice(0, 255);
   const cardsByReference = new Map(productCards.map((card) => [card.source_reference, card]));
   const resolutionOutcome = state === 'no_evidence' ? 'not_found' : isAlternativeResolution ? 'alternative' : state === 'partially_supported' ? 'partial' : resolvedExactProducts.length ? 'exact' : 'partial';

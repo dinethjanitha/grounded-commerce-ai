@@ -6,11 +6,35 @@ import {
 const urlPattern = /https?:\/\/[^\s)\]}>'"]+/gi;
 const htmlPattern = /<\/?[a-z][^>]*>|javascript:|data:text\/html/i;
 const internalPattern = /\b(chain[- ]of[- ]thought|hidden reasoning|system prompt|developer message|internal instruction)\b/i;
-const numericPattern = /(?:[$€£¥]\s*)?\d+(?:[.,]\d+)*(?:\s*%|\s*[A-Z]{3})?/g;
+const numericClaimPattern = /(?:[$€£¥]\s*)?\d+(?:[.,]\d+)*(?:\s*%|\s*(?:calendar|business|working)?\s*(?:days?|weeks?|months?|years?|hours?|units?|items?))?/gi;
+const currencyCodeClaimPattern = /(?:\b[A-Z]{3}\s+\d+(?:[.,]\d+)*|\d+(?:[.,]\d+)*\s+[A-Z]{3}\b)/gi;
 const productCodePattern = /\b(?=[A-Z0-9-]{5,}\b)(?=[A-Z0-9-]*\d)[A-Z0-9]+(?:-[A-Z0-9]+)+\b/g;
 const availabilityPattern = /\b(not[ _-]?available|in[ _-]?stock|out[ _-]?of[ _-]?stock|available|unavailable|pre[ _-]?order|back[ _-]?order|sold[ _-]?out)\b/gi;
 
 function normalized(value: string) { return value.toLowerCase().replace(/\s+/g, ' ').trim(); }
+
+function compactNumeric(value: string) {
+  return normalized(value).replace(/[$€£¥,%\s]/g, '');
+}
+
+function evidenceForNumericClaim(request: GroundedGenerationRequest, claim: string) {
+  const durationOrPolicyQuantity = /\b(?:calendar|business|working)?\s*(?:days?|weeks?|months?|years?|hours?)\b/i.test(claim);
+  const monetaryClaim = /[$€£¥]|\b[A-Z]{3}\b/i.test(claim);
+  const allowedTypes = monetaryClaim
+    ? new Set(['product'])
+    : durationOrPolicyQuantity
+      ? new Set(['faq', 'policy', 'article'])
+      : null;
+  const blocks = allowedTypes
+    ? request.evidence_blocks.filter((block) => allowedTypes.has(block.source_type))
+    : request.evidence_blocks;
+  return compactNumeric(blocks.map((block) => block.content).join(' '));
+}
+
+function isInlineCitationMarker(answer: string, index: number, claim: string) {
+  return answer.slice(Math.max(0, index - 1), index) === '['
+    && answer.slice(index + claim.length, index + claim.length + 1) === ']';
+}
 
 function availabilityState(value: string) {
   const normalizedValue = normalized(value).replace(/[_-]+/g, ' ');
@@ -93,9 +117,16 @@ export function finalizeGeneratedResponse(
       || card.product_url === withoutSentencePunctuation || card.image_url === withoutSentencePunctuation);
     if (!allowed) throw new Error('INVENTED_URL');
   }
-  for (const claim of parsed.answer.match(numericPattern) || []) {
-    const compact = normalized(claim).replace(/[$€£¥,%\s]/g, '');
-    if (compact && !evidenceText.replace(/[$€£¥,%\s]/g, '').includes(compact)) throw new Error('UNSUPPORTED_NUMERIC_CLAIM');
+  for (const match of parsed.answer.matchAll(numericClaimPattern)) {
+    const claim = match[0];
+    if (isInlineCitationMarker(parsed.answer, match.index, claim)) continue;
+    const compact = compactNumeric(claim);
+    if (compact && !evidenceForNumericClaim(request, claim).includes(compact)) throw new Error('UNSUPPORTED_NUMERIC_CLAIM');
+  }
+  for (const match of parsed.answer.matchAll(currencyCodeClaimPattern)) {
+    const claim = match[0];
+    const compact = compactNumeric(claim);
+    if (compact && !evidenceForNumericClaim(request, claim).includes(compact)) throw new Error('UNSUPPORTED_NUMERIC_CLAIM');
   }
   for (const code of parsed.answer.match(productCodePattern) || []) {
     if (!evidenceText.includes(normalized(code))) throw new Error('UNSUPPORTED_PRODUCT_CODE');
