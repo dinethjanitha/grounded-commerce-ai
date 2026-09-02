@@ -254,7 +254,7 @@ export class PlatformService {
 
   private static async auditStaff(
     sql: any, context: PlatformAuditContext, action: string, targetType: string,
-    targetId: string, previous: unknown, next: unknown, reason: string,
+    targetId: string | null, previous: unknown, next: unknown, reason: string,
   ) {
     await sql`SELECT platform_write_staff_audit(
       ${action}, ${targetType}, ${targetId}, ${sql.json(previous)}, ${sql.json(next)},
@@ -745,12 +745,8 @@ export class PlatformService {
   static async overview(adminId: string) {
     return this.platformQuery(adminId, async (sql) => {
       const [tenants, activity, failures] = await Promise.all([
-        sql`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'active')::int AS active, COUNT(*) FILTER (WHERE status = 'suspended')::int AS suspended, COUNT(*) FILTER (WHERE status = 'closed')::int AS closed FROM tenants`,
-        sql`SELECT
-          (SELECT COUNT(*)::int FROM usage_request_ledger WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours') AS requests,
-          (SELECT COUNT(*)::int FROM usage_request_ledger WHERE status = 'completed' AND created_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours') AS completed,
-          (SELECT COUNT(*)::int FROM usage_request_ledger WHERE status = 'failed' AND created_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours') AS failed,
-          COALESCE((SELECT AVG(latency_ms) FROM usage_logs WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'), 0)::numeric AS average_latency_ms`,
+        sql`SELECT * FROM platform_overview_tenant_counts()`,
+        sql`SELECT * FROM platform_overview_activity()`,
         sql`SELECT COUNT(*)::int AS count FROM usage_request_ledger WHERE status IN ('provider_error','invalid_output') AND created_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'`,
       ]);
       const row = tenants[0] || {}; const usage = activity[0] || {};
@@ -767,6 +763,10 @@ export class PlatformService {
       ];
       return { contract_version: 'platform-overview-v1', generated_at: new Date().toISOString(), window: '24h', tenants: { total: Number(row.total || 0), active: Number(row.active || 0), suspended: Number(row.suspended || 0), closed: Number(row.closed || 0) }, activity: { requests: Number(usage.requests || 0), completed: Number(usage.completed || 0), failed: Number(usage.failed || failures[0]?.count || 0), average_latency_ms: Number(usage.average_latency_ms || 0) }, services };
     });
+  }
+
+  static async failedRequests(adminId: string) {
+    return this.platformQuery(adminId, (sql) => sql`SELECT * FROM platform_failed_request_inspector(50)`);
   }
 
   static async listPlans(adminId: string) {
@@ -798,8 +798,50 @@ export class PlatformService {
       await sql`INSERT INTO plan_entitlements (plan_tier,max_users,max_api_keys,max_documents,storage_bytes,requests_per_minute,monthly_messages,features) VALUES (${dto.plan_tier},${dto.max_users},${dto.max_api_keys},${dto.max_documents},${dto.storage_bytes},${dto.requests_per_minute},${dto.monthly_messages},${sql.json(dto.features)})`;
       await sql`INSERT INTO platform_plan_catalog (plan_tier,display_name,description,status,trial_days,features,display_order) VALUES (${dto.plan_tier},${dto.display_name},${dto.description},${dto.status},${dto.trial_days},${sql.json(dto.features)},${dto.display_order})`;
       await sql`INSERT INTO platform_plan_prices (plan_tier,currency,monthly_price,annual_price,created_by) VALUES (${dto.plan_tier},${dto.currency},${dto.monthly_price},${dto.annual_price},${context.adminId})`;
-      await this.auditStaff(sql, context, 'plan.created', 'plan', dto.plan_tier, null, { display_name: dto.display_name, status: dto.status, currency: dto.currency }, dto.reason);
+      await this.auditStaff(sql, context, 'plan.created', 'plan', null, null, { plan_tier: dto.plan_tier, display_name: dto.display_name, status: dto.status, currency: dto.currency }, dto.reason);
       return (await sql`SELECT plan_tier, display_name, status FROM platform_plan_catalog WHERE plan_tier = ${dto.plan_tier}`)[0];
+    });
+  }
+
+  static async getTenantSubscription(adminId: string, tenantId: string) {
+    return this.platformQuery(adminId, async (sql) => (await sql`SELECT id, tenant_id, plan_tier, status, trial_started_at, trial_ends_at, trial_reason, created_at, updated_at FROM tenant_subscriptions WHERE tenant_id=${tenantId} AND status IN ('trialing','active') ORDER BY created_at DESC LIMIT 1`)[0] || null);
+  }
+
+  static async grantTenantTrial(tenantId: string, dto: { plan_tier: string; days: number; reason: string }, context: PlatformAuditContext) {
+    return this.platformQuery(context.adminId, async (sql) => {
+      const plan = await sql`SELECT plan_tier FROM plan_entitlements WHERE plan_tier=${dto.plan_tier}`;
+      if (!plan.length) throw new Error('Plan tier was not found.');
+      await sql`UPDATE tenant_subscriptions SET status='canceled', updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${tenantId} AND status IN ('trialing','active')`;
+      const rows = await sql`INSERT INTO tenant_subscriptions (tenant_id,plan_tier,status,trial_started_at,trial_ends_at,granted_by,trial_reason) VALUES (${tenantId},${dto.plan_tier},'trialing',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP + (${dto.days} || ' days')::interval,${context.adminId},${dto.reason}) RETURNING id,tenant_id,plan_tier,status,trial_started_at,trial_ends_at,trial_reason`;
+      await this.auditTenant(tenantId, context, 'tenant.trial_granted', null, rows[0], dto.reason);
+      return rows[0];
+    });
+  }
+
+  static async extendTenantTrial(tenantId: string, days: number, reason: string, context: PlatformAuditContext) {
+    return this.platformQuery(context.adminId, async (sql) => {
+      const rows = await sql`UPDATE tenant_subscriptions SET trial_ends_at = GREATEST(trial_ends_at, CURRENT_TIMESTAMP) + (${days} || ' days')::interval, updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${tenantId} AND status='trialing' RETURNING id,tenant_id,plan_tier,status,trial_started_at,trial_ends_at,trial_reason`;
+      if (!rows.length) throw new Error('An active trial was not found.');
+      await this.auditTenant(tenantId, context, 'tenant.trial_extended', null, rows[0], reason);
+      return rows[0];
+    });
+  }
+
+  static async endTenantTrial(tenantId: string, reason: string, context: PlatformAuditContext) {
+    return this.platformQuery(context.adminId, async (sql) => {
+      const rows = await sql`UPDATE tenant_subscriptions SET status='canceled', updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${tenantId} AND status='trialing' RETURNING id,tenant_id,plan_tier,status,trial_started_at,trial_ends_at,trial_reason`;
+      if (!rows.length) throw new Error('An active trial was not found.');
+      await this.auditTenant(tenantId, context, 'tenant.trial_ended', null, rows[0], reason);
+      return rows[0];
+    });
+  }
+
+  static async convertTenantTrial(tenantId: string, reason: string, context: PlatformAuditContext) {
+    return this.platformQuery(context.adminId, async (sql) => {
+      const rows = await sql`UPDATE tenant_subscriptions SET status='active', current_period_start=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${tenantId} AND status='trialing' RETURNING id,tenant_id,plan_tier,status,trial_started_at,trial_ends_at,trial_reason`;
+      if (!rows.length) throw new Error('An active trial was not found.');
+      await this.auditTenant(tenantId, context, 'tenant.trial_converted', null, rows[0], reason);
+      return rows[0];
     });
   }
 }

@@ -1,9 +1,10 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { Activity, AlertTriangle, Building2, CheckCircle2, Clock3, LoaderCircle, Server } from 'lucide-react';
+import { Activity, AlertTriangle, Building2, CheckCircle2, Clock3, LoaderCircle, Server, Search } from 'lucide-react';
+import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { getPlatformOverview } from '@/lib/platform/client';
+import { getPlatformFailures, getPlatformOverview } from '@/lib/platform/client';
 import { getApiErrorMessage } from '@/lib/auth/client';
 
 export function PlatformOverviewWorkspace() {
@@ -17,7 +18,7 @@ export function PlatformOverviewWorkspace() {
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <Metric icon={Building2} label="Total tenants" value={data.tenants.total.toLocaleString()} detail={`${data.tenants.active} active`} />
       <Metric icon={Activity} label="Requests (24h)" value={data.activity.requests.toLocaleString()} detail={`${successRate}% completed`} />
-      <Metric icon={AlertTriangle} label="Failed requests" value={data.activity.failed.toLocaleString()} detail={data.activity.failed ? 'Needs investigation' : 'No failures recorded'} warning={data.activity.failed > 0} />
+      <Card><CardContent className="flex items-center gap-3 p-4"><span className={`grid size-9 place-items-center rounded-md ${data.activity.failed ? 'bg-warning-soft text-warning' : 'bg-primary-soft text-primary'}`}><AlertTriangle className="size-4.5" /></span><div><p className="text-[0.6875rem] text-muted-foreground">Failed requests</p><p className="mt-0.5 text-xl font-semibold">{data.activity.failed.toLocaleString()}</p>{data.activity.failed ? <Link href="/platform/failures" className="mt-1 inline-flex items-center gap-1 text-[0.6875rem] font-semibold text-primary hover:underline"><Search className="size-3" /> View failures</Link> : <p className="mt-1 text-[0.6875rem] text-muted-foreground">No failures recorded</p>}</div></CardContent></Card>
       <Metric icon={Clock3} label="Average latency" value={`${Math.round(data.activity.average_latency_ms)} ms`} detail="Last 24 hours" />
     </div>
     <Card><CardHeader className="border-b"><CardTitle className="flex items-center gap-2"><Server className="size-4" /> Service health</CardTitle></CardHeader><CardContent className="grid gap-2 p-4 sm:grid-cols-2 lg:grid-cols-3">{data.services.map((service) => <div key={service.name} className="flex items-center justify-between rounded-md border p-3"><div><p className="text-xs font-semibold">{service.name}</p><p className="mt-1 text-[0.6875rem] text-muted-foreground">{service.detail}</p></div>{service.status === 'ok' ? <CheckCircle2 className="size-4 text-success" aria-label="Healthy" /> : <AlertTriangle className="size-4 text-warning" aria-label="Degraded" />}</div>)}</CardContent></Card>

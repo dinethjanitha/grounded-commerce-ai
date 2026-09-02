@@ -12,7 +12,7 @@ export interface PlatformTenantSummary {
   name: string;
   domain: string;
   vertical: 'ecommerce' | 'hospitality' | 'services';
-  plan_tier: 'starter' | 'pro' | 'enterprise';
+  plan_tier: string;
   status: 'active' | 'suspended' | 'closed';
   user_count: number | string;
   created_at: string;
@@ -22,7 +22,9 @@ export interface PlatformUsageSummary { from: string; to: string; breakdown: Arr
 export async function getPlatformUsageSummary(from?: string, to?: string, tenant_id?: string) { return (await dashboardApi.get<PlatformUsageSummary>('/platform/usage/summary', { params: { from, to, tenant_id } })).data; }
 export interface PlatformOverview { contract_version: 'platform-overview-v1'; generated_at: string; window: '24h'; tenants: { total: number; active: number; suspended: number; closed: number }; activity: { requests: number; completed: number; failed: number; average_latency_ms: number }; services: Array<{ name: string; status: 'ok' | 'degraded' | 'unknown'; detail: string }> }
 export async function getPlatformOverview() { return (await dashboardApi.get<PlatformOverview>('/platform/overview')).data; }
-export interface PlatformPlan { plan_tier: 'starter' | 'pro' | 'enterprise'; display_name: string; description: string; status: 'active'|'private'|'archived'; trial_days: number; features: Record<string, boolean>; display_order: number; max_users: number; max_api_keys: number; max_documents: number; storage_bytes: number; requests_per_minute: number; monthly_messages: number; currency: string | null; monthly_price: string | null; annual_price: string | null; effective_from: string | null }
+export interface PlatformFailure { operation_id: string; tenant_id: string; status: string; error_code: string | null; provider: string | null; model: string | null; latency_ms: number | null; created_at: string }
+export async function getPlatformFailures() { return (await dashboardApi.get<{ failures: PlatformFailure[] }>('/platform/failures')).data.failures; }
+export interface PlatformPlan { plan_tier: string; display_name: string; description: string; status: 'active'|'private'|'archived'; trial_days: number; features: Record<string, boolean>; display_order: number; max_users: number; max_api_keys: number; max_documents: number; storage_bytes: number; requests_per_minute: number; monthly_messages: number; currency: string | null; monthly_price: string | null; annual_price: string | null; effective_from: string | null }
 export async function getPlatformPlans() { return (await dashboardApi.get<{ plans: PlatformPlan[] }>('/platform/plans')).data.plans; }
 export async function createPlatformPlan(values: Record<string, unknown>) { return (await dashboardApi.post<{ plan: PlatformPlan }>('/platform/plans', values)).data.plan; }
 
@@ -165,6 +167,12 @@ export async function getPlatformTenant(tenantId: string) {
 export async function changePlatformTenantPlan(tenantId: string, values: PlatformPlanChangeValues) {
   return (await dashboardApi.post<{ tenant: { id: string; plan_tier: PlatformTenantDetail['plan_tier']; auth_version: number } }>(`/platform/tenants/${encodeURIComponent(tenantId)}/plan`, values)).data.tenant;
 }
+export interface PlatformTenantTrial { id: string; tenant_id: string; plan_tier: string; status: 'trialing'|'active'|'expired'|'canceled'; trial_started_at: string | null; trial_ends_at: string | null; trial_reason: string | null }
+export async function getPlatformTenantTrial(tenantId: string) { return (await dashboardApi.get<{ subscription: PlatformTenantTrial | null }>(`/platform/tenants/${tenantId}/trial`)).data.subscription; }
+export async function grantPlatformTenantTrial(tenantId: string, values: { plan_tier: string; days: number; reason: string }) { return (await dashboardApi.post<{ subscription: PlatformTenantTrial }>(`/platform/tenants/${tenantId}/trial`, values)).data.subscription; }
+export async function extendPlatformTenantTrial(tenantId: string, values: { days?: number; reason: string }) { return (await dashboardApi.post<{ subscription: PlatformTenantTrial }>(`/platform/tenants/${tenantId}/trial/extend`, values)).data.subscription; }
+export async function endPlatformTenantTrial(tenantId: string, reason: string) { return (await dashboardApi.post<{ subscription: PlatformTenantTrial }>(`/platform/tenants/${tenantId}/trial/end`, { reason })).data.subscription; }
+export async function convertPlatformTenantTrial(tenantId: string, reason: string) { return (await dashboardApi.post<{ subscription: PlatformTenantTrial }>(`/platform/tenants/${tenantId}/trial/convert`, { reason })).data.subscription; }
 
 export async function changePlatformTenantStatus(tenantId: string, status: PlatformTenantDetail['status'], values: PlatformStatusChangeValues) {
   return (await dashboardApi.post<{ tenant: { id: string; status: PlatformTenantDetail['status']; auth_version: number } }>(`/platform/tenants/${encodeURIComponent(tenantId)}/status`, { status, reason: values.reason })).data.tenant;

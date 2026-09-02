@@ -16,7 +16,7 @@ export type PlatformMfaFormValues = z.infer<typeof platformMfaFormSchema>;
 const lifecycleReason = z.string().trim().min(3, 'Provide an administrative reason with at least 3 characters.').max(1000, 'Keep the reason under 1,000 characters.');
 
 export const platformPlanChangeSchema = z.object({
-  plan_tier: z.enum(['starter', 'pro', 'enterprise']),
+  plan_tier: z.string().trim().toLowerCase().regex(/^[a-z][a-z0-9_-]{1,49}$/, 'Use a valid plan key.'),
   reason: lifecycleReason,
 });
 export type PlatformPlanChangeValues = z.infer<typeof platformPlanChangeSchema>;

@@ -307,7 +307,7 @@ export const platformTenantStatusSchema = z.object({
 export type PlatformTenantStatusDto = z.infer<typeof platformTenantStatusSchema>;
 
 export const platformTenantPlanSchema = z.object({
-  plan_tier: z.enum(['starter', 'pro', 'enterprise']),
+  plan_tier: z.string().trim().toLowerCase().regex(/^[a-z][a-z0-9_-]{1,49}$/, 'Use a valid plan key.'),
   reason: z.string().trim().min(3).max(1000),
 });
 export type PlatformTenantPlanDto = z.infer<typeof platformTenantPlanSchema>;

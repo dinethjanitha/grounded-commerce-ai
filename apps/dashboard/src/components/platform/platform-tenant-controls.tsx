@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { getApiErrorMessage } from '@/lib/auth/client';
-import { changePlatformTenantPlan, changePlatformTenantStatus, getPlatformPlans, type PlatformTenantDetail } from '@/lib/platform/client';
+import { changePlatformTenantPlan, changePlatformTenantStatus, convertPlatformTenantTrial, endPlatformTenantTrial, extendPlatformTenantTrial, getPlatformPlans, getPlatformTenantTrial, grantPlatformTenantTrial, type PlatformTenantDetail } from '@/lib/platform/client';
 import {
   platformPlanChangeSchema, platformStatusChangeSchema,
   type PlatformPlanChangeValues, type PlatformStatusChangeValues,
@@ -24,6 +24,8 @@ export function PlatformTenantControls({ tenant }: { tenant: PlatformTenantDetai
   const queryClient = useQueryClient();
   const [planOpen, setPlanOpen] = useState(false);
   const [statusTarget, setStatusTarget] = useState<StatusTarget | null>(null);
+  const trialQuery = useQuery({ queryKey: ['platform-tenant-trial', tenant.id], queryFn: () => getPlatformTenantTrial(tenant.id) });
+  const [trialOpen, setTrialOpen] = useState(false);
   const refresh = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['platform-tenant', tenant.id] }),
@@ -50,12 +52,18 @@ export function PlatformTenantControls({ tenant }: { tenant: PlatformTenantDetai
             {tenant.status === 'closed' && <p className="rounded-md bg-danger-soft px-3 py-2 text-xs font-semibold text-danger">Tenant permanently closed</p>}
           </div>
         </div>
+        <div className="flex flex-col justify-between gap-3 border-t pt-5 sm:flex-row sm:items-center"><div><p className="text-xs font-semibold">Trial access</p><p className="mt-1 text-[0.6875rem] leading-5 text-muted-foreground">{trialQuery.data?.status === 'trialing' && trialQuery.data.trial_ends_at ? `${trialQuery.data.plan_tier} trial ends ${new Date(trialQuery.data.trial_ends_at).toLocaleDateString()}.` : 'No active trial for this tenant.'}</p></div><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={tenant.status === 'closed'} onClick={() => setTrialOpen(true)}><RefreshCw className="size-4" /> Grant trial</Button>{trialQuery.data?.status === 'trialing' && <TrialActions tenantId={tenant.id} onChanged={async () => { await refresh(); await trialQuery.refetch(); }} />}</div></div>
       </CardContent>
       {planOpen && <PlanDialog tenant={tenant} onClose={() => setPlanOpen(false)} onChanged={async () => { setPlanOpen(false); await refresh(); }} />}
       {statusTarget && <StatusDialog tenant={tenant} target={statusTarget} onClose={() => setStatusTarget(null)} onChanged={async () => { setStatusTarget(null); await refresh(); }} />}
+      {trialOpen && <TrialDialog tenant={tenant} onClose={() => setTrialOpen(false)} onChanged={async () => { setTrialOpen(false); await refresh(); }} />}
     </Card>
   );
 }
+
+function TrialActions({ tenantId, onChanged }: { tenantId: string; onChanged: () => Promise<void> }) { const [pending, setPending] = useState(false); const act = async (kind: 'extend'|'end'|'convert') => { const reason = window.prompt('Administrative reason (required)')?.trim(); if (!reason || reason.length < 3) return; setPending(true); try { if (kind === 'extend') await extendPlatformTenantTrial(tenantId, { days: 7, reason }); else if (kind === 'end') await endPlatformTenantTrial(tenantId, reason); else await convertPlatformTenantTrial(tenantId, reason); toast.success(kind === 'extend' ? 'Trial extended.' : kind === 'end' ? 'Trial ended.' : 'Trial converted to active.'); await onChanged(); } catch (error) { toast.error(getApiErrorMessage(error, 'Trial action failed.')); } finally { setPending(false); } }; return <><Button size="sm" variant="ghost" disabled={pending} onClick={() => act('extend')}>Extend 7 days</Button><Button size="sm" variant="ghost" disabled={pending} onClick={() => act('convert')}>Convert</Button><Button size="sm" variant="destructive" disabled={pending} onClick={() => act('end')}>End trial</Button></>; }
+
+function TrialDialog({ tenant, onClose, onChanged }: { tenant: PlatformTenantDetail; onClose: () => void; onChanged: () => Promise<void> }) { const [plan, setPlan] = useState<string>(tenant.plan_tier); const [days, setDays] = useState('14'); const [reason, setReason] = useState(''); const mutation = useMutation({ mutationFn: () => grantPlatformTenantTrial(tenant.id, { plan_tier: plan, days: Number(days), reason }), onSuccess: onChanged, onError: (error) => toast.error(getApiErrorMessage(error, 'Trial could not be granted.')) }); return <Modal title="Grant tenant trial" description="The tenant receives the selected plan entitlements until the trial expires." onClose={onClose}><form className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (reason.trim().length >= 3) mutation.mutate(); }}><Field label="Plan tier" htmlFor="trial_plan"><select id="trial_plan" className={selectClassName} value={plan} onChange={(e) => setPlan(e.target.value)}><option value="starter">Starter</option><option value="pro">Pro</option><option value="enterprise">Enterprise</option></select></Field><Field label="Trial days" htmlFor="trial_days"><Input id="trial_days" type="number" min={1} max={365} value={days} onChange={(e) => setDays(e.target.value)} /></Field><Field label="Administrative reason" htmlFor="trial_reason"><textarea id="trial_reason" required rows={3} className="w-full rounded-md border bg-surface p-2" value={reason} onChange={(e) => setReason(e.target.value)} /></Field><DialogActions pending={mutation.isPending} onClose={onClose} submitLabel="Grant trial" /></form></Modal>; }
 
 function PlanDialog({ tenant, onClose, onChanged }: { tenant: PlatformTenantDetail; onClose: () => void; onChanged: () => Promise<void> }) {
   const plansQuery = useQuery({ queryKey: ['platform-plans', 'tenant-assignment'], queryFn: getPlatformPlans, staleTime: 60_000 });
