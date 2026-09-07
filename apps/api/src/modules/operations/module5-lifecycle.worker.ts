@@ -7,7 +7,7 @@ import { WhatsAppOutboundService } from '../integrations/whatsapp/whatsapp-outbo
 export class Module5LifecycleWorker {
   private static timer: NodeJS.Timeout | null = null;
   private static running = false;
-  private static healthState = { last_run_at:null as string|null,recovered_assignments:0,repaired_workloads:0,delivery_attempts:0,failed_cycles:0 };
+  private static healthState = { last_run_at:null as string|null,recovered_assignments:0,repaired_workloads:0,delivery_attempts:0,expired_trials:0,failed_cycles:0 };
 
   static start() {
     if (!env.MODULE5_LIFECYCLE_WORKER_ENABLED || this.timer) return;
@@ -31,7 +31,8 @@ export class Module5LifecycleWorker {
       for(const tenant of reconcileTenants){const result=await Module5LifecycleService.reconcileTenant(tenant.id,batch);recovered+=result.recovered_assignments;repaired+=result.repaired_workloads;}
       for(const tenant of deliveryTenants)delivered+=await HumanMessageService.processDue(tenant.id,batch);
       delivered += await WhatsAppOutboundService.processDue(batch);
-      this.healthState={...this.healthState,last_run_at:new Date().toISOString(),recovered_assignments:recovered,repaired_workloads:repaired,delivery_attempts:delivered};
+      const expired = await sql`SELECT * FROM expire_tenant_trials(${batch})`;
+      this.healthState={...this.healthState,last_run_at:new Date().toISOString(),recovered_assignments:recovered,repaired_workloads:repaired,delivery_attempts:delivered,expired_trials:expired.length};
       return this.healthState;
     } finally { this.running=false; }
   }

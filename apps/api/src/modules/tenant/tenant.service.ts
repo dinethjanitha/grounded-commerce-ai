@@ -82,11 +82,13 @@ export class TenantService {
       const rows = await sql`
         SELECT p.plan_tier, p.max_users, p.max_api_keys, p.max_documents,
           p.storage_bytes, p.requests_per_minute, p.monthly_messages, p.features,
+          s.status AS subscription_status, s.trial_started_at, s.trial_ends_at,
           (SELECT COUNT(*) FROM users u WHERE u.tenant_id = ${tenantId} AND u.is_active) AS current_users,
           (SELECT COUNT(*) FROM api_keys k WHERE k.tenant_id = ${tenantId} AND k.is_active AND k.revoked_at IS NULL) AS current_api_keys,
           (SELECT COUNT(*) FROM documents d WHERE d.tenant_id = ${tenantId}) AS current_documents,
           COALESCE((SELECT SUM(d.file_size_bytes) FROM documents d WHERE d.tenant_id = ${tenantId}), 0) AS current_storage_bytes
         FROM tenants t JOIN plan_entitlements p ON p.plan_tier = t.plan_tier
+        LEFT JOIN LATERAL (SELECT status, trial_started_at, trial_ends_at FROM tenant_subscriptions WHERE tenant_id=t.id ORDER BY created_at DESC LIMIT 1) s ON TRUE
         WHERE t.id = ${tenantId}
       `;
       return rows[0];

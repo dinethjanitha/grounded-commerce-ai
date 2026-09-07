@@ -1,5 +1,6 @@
 import { decryptSecret, encryptSecret } from '../../../security/secret-encryption.js';
 import { getDbClient, withTenantContext } from '@ai-saas/shared';
+import { EntitlementService } from '../../entitlements/entitlement.service.js';
 
 export type WhatsAppConnectionInput = {
   business_account_id: string; phone_number_id: string; access_token: string;
@@ -30,6 +31,7 @@ export class WhatsAppConnectionService {
   }
 
   static async create(tenantId: string, input: WhatsAppConnectionInput, ctx: AuditContext) {
+    await EntitlementService.requireFeature(tenantId, 'whatsapp');
     return withTenantContext(tenantId, async (sql: any) => {
       const existing = await sql`SELECT id FROM tenant_whatsapp_connections WHERE phone_number_id=${input.phone_number_id}`;
       if (existing.length) { const e: any = new Error('This WhatsApp phone number is already connected.'); e.statusCode = 409; throw e; }

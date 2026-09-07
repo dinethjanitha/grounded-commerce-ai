@@ -97,6 +97,8 @@ export function CompanyWorkspace({ canManage }: { canManage: boolean }) {
             <DetailRow label="Workspace status" value={formatLabel(tenant.status)} />
             <DetailRow label="Requests per minute" value={formatNumber(entitlements.requests_per_minute)} />
             <DetailRow label="Monthly messages" value={formatNumber(entitlements.monthly_messages)} />
+            <DetailRow label="Subscription" value={formatLabel(entitlements.subscription_status || 'active')} />
+            {entitlements.subscription_status === 'trialing' && entitlements.trial_ends_at && <DetailRow label="Trial ends" value={new Date(entitlements.trial_ends_at).toLocaleDateString()} />}
             <DetailRow label="Created" value={new Date(tenant.created_at).toLocaleDateString()} />
           </CardContent>
         </Card>

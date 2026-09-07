@@ -33,11 +33,16 @@ export class UsageService {
   static async reserve(tenantId: string, operationId: string, correlationRequestId: string): Promise<UsageReservation> {
     return withTenantContext(tenantId, async (sql: any) => {
       const [tenant] = await sql`
-        SELECT t.monthly_message_quota, t.settings, p.monthly_messages
+        SELECT t.monthly_message_quota, t.settings, p.monthly_messages, t.status AS tenant_status,
+          s.status AS subscription_status, s.trial_ends_at
         FROM tenants t JOIN plan_entitlements p ON p.plan_tier = t.plan_tier
+        LEFT JOIN LATERAL (SELECT status, trial_ends_at FROM tenant_subscriptions WHERE tenant_id=t.id ORDER BY created_at DESC LIMIT 1) s ON TRUE
         WHERE t.id = ${tenantId} FOR UPDATE OF t
       `;
       if (!tenant) throw new UsageMeteringError('TENANT_NOT_AVAILABLE', 403);
+      if (tenant.tenant_status !== 'active') throw new UsageMeteringError('TENANT_SUSPENDED', 403);
+      if (tenant.subscription_status === 'trialing' && tenant.trial_ends_at && new Date(tenant.trial_ends_at).getTime() <= Date.now()) throw new UsageMeteringError('TRIAL_EXPIRED', 402);
+      if (tenant.subscription_status === 'expired' || tenant.subscription_status === 'canceled') throw new UsageMeteringError('SUBSCRIPTION_INACTIVE', 402);
       const existing = await sql`SELECT id, status FROM usage_request_ledger WHERE operation_id = ${operationId}`;
       if (existing.length) throw new UsageMeteringError('DUPLICATE_OPERATION', 409);
 

@@ -140,6 +140,9 @@ export interface TenantProfile {
 
 export interface TenantEntitlements {
   plan_tier: string;
+  subscription_status?: 'trialing' | 'active' | 'expired' | 'canceled' | null;
+  trial_started_at?: string | null;
+  trial_ends_at?: string | null;
   max_users: number | string;
   max_api_keys: number | string;
   max_documents: number | string;
