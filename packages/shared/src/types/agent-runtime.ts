@@ -19,6 +19,15 @@ export const agentStepKindSchema = z.enum([
 ]);
 export const agentStepStatusSchema = z.enum(['started', 'completed', 'failed', 'denied', 'timeout', 'cancelled']);
 export const agentToolRiskSchema = z.enum(['read_public', 'read_customer', 'write_reversible', 'write_sensitive']);
+export const agentRetrievalOutcomeSchema = z.object({
+  contract_version: z.literal(agentRuntimeContractVersion),
+  outcome: z.enum(['exact', 'alternative', 'partial', 'not_found', 'conflict', 'unavailable']),
+  requested_entities: z.array(z.string().trim().min(1).max(200)).max(5),
+  evidence_reference_ids: z.array(z.string().regex(/^[A-Za-z0-9_.:-]{1,120}$/)).max(30),
+  alternative_reference_ids: z.array(z.string().regex(/^[A-Za-z0-9_.:-]{1,120}$/)).max(10),
+  exact_match: z.boolean(),
+  error_code: z.string().regex(/^[A-Z0-9_]{2,80}$/).nullable(),
+}).strict();
 
 const boundedKey = z.string().regex(/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/);
 
@@ -197,6 +206,7 @@ export type AgentContextSection = z.infer<typeof agentContextSectionSchema>;
 export type AgentContextEnvelope = z.infer<typeof agentContextEnvelopeSchema>;
 export type AgentDecision = z.infer<typeof agentDecisionSchema>;
 export type AgentToolDefinition = z.infer<typeof agentToolDefinitionSchema>;
+export type AgentRetrievalOutcome = z.infer<typeof agentRetrievalOutcomeSchema>;
 export type AgentToolRequestV1 = z.infer<typeof agentToolRequestV1Schema>;
 export type AgentToolResultV1 = z.infer<typeof agentToolResultV1Schema>;
 export type AgentObservation = z.infer<typeof agentObservationSchema>;

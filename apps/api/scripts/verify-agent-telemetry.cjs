@@ -1,0 +1,13 @@
+const assert = require('node:assert/strict');
+const { AgentRunTelemetry } = require('../dist/modules/assistant/telemetry/agent-run-telemetry.js');
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const telemetry = new AgentRunTelemetry({ runId: id(1), tenantId: id(2), conversationId: id(3), operationId: id(4), requestId: 'req-1', mode: 'agent_v2' });
+telemetry.record({ step_id: id(5), step_number: 1, kind: 'decision', status: 'completed', provider: 'openrouter', model: 'test', purpose: 'planning', prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, cost_usd: '0.010000000000', cost_status: 'actual', latency_ms: 12, error_code: null });
+telemetry.record({ step_id: id(6), step_number: 2, kind: 'tool', status: 'completed', provider: null, model: null, purpose: null, prompt_tokens: null, completion_tokens: null, total_tokens: null, cost_usd: '0.000000000000', cost_status: 'not_applicable', latency_ms: 3, error_code: null });
+const summary = telemetry.costSummary();
+assert.equal(summary.provider_call_count, 1);
+assert.equal(summary.tool_call_count, 1);
+assert.equal(summary.actual_usd, '0.010000000000');
+assert.equal(summary.not_applicable_count, 1);
+assert.equal(telemetry.list().length, 2);
+console.log('Agent run telemetry verified: bounded steps, cost classification, provider/tool correlation, and summaries.');

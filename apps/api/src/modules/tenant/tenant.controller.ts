@@ -31,6 +31,7 @@ import { z } from 'zod';
 import { AgentService } from './agent.service.js';
 import { AssistantBehaviorService } from '../assistant/assistant-behavior.service.js';
 import { WhatsAppConnectionService } from '../integrations/whatsapp/whatsapp-connection.service.js';
+import { env } from '../../config/env.js';
 
 export const publicTenantRouter = Router();
 export const tenantRouter = Router();
@@ -57,6 +58,10 @@ publicTenantRouter.post('/invitations/accept', publicAuthRateLimiter, async (req
 });
 
 tenantRouter.use(authenticateJwt, tenantRateLimiter);
+
+tenantRouter.get('/assistant/runtime', async (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ contract_version: 'agent-runtime-v1', mode: env.AGENT_RUNTIME, production_enabled: false, capabilities: { bounded_graph: true, typed_tool_gateway: true, retrieval_resolution: true, natural_composition: true, step_telemetry: true }, limits: { max_tool_iterations: 3, max_graph_steps: 24, max_response_repairs: 1 }, rollout: 'opt_in_foundation' });
+});
 
 tenantRouter.get('/', async (req: AuthenticatedRequest, res: Response) => {
   res.json({ tenant: await TenantService.getTenant(req.tenantId!) });

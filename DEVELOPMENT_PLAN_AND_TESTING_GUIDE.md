@@ -778,7 +778,7 @@ Tenant detail plan changes now load active plans from the versioned platform cat
 
 ## 📌 Module 9: Policy-Governed Agentic Runtime, Quality and AI Economics
 
-**Status: FOUNDATION IMPLEMENTED (2026-09-08)** — Tasks 9.1-9.4 are complete as compatibility foundations. The new contracts, context envelope, and model gateway are not enabled for production traffic; `AGENT_RUNTIME=legacy|langgraph` remains unchanged until later slices pass their gates.
+**Status: FOUNDATION IMPLEMENTED (2026-09-08)** — Tasks 9.1-9.6 are complete as compatibility foundations. The new contracts, context envelope, model gateway, bounded graph, and policy-governed tool gateway are not enabled for production traffic; `AGENT_RUNTIME=legacy|langgraph` remains unchanged until persistence, telemetry, hardening, and rollout gates pass.
 
 ### 9.1 Development goals: versioned agent contracts
 
@@ -808,6 +808,24 @@ The API assistant module now has small boundaries for domain errors/types, conte
 - **9.10 Operations UI**: Add tenant runtime/tool/budget/quality controls under `(console)/dashboard` and sanitized platform AI operations/cost views under `(platform-console)/platform`, reusing existing BFF, shells, role guards, React Query and UI patterns.
 - **9.11 Hardening**: Add RLS, least-privilege grants, append-only telemetry, prompt-injection isolation, cancellation, stale-run recovery, retention propagation, confirmation expiry, idempotency, rate limits, and provider-failure handling.
 - **9.12 Evaluation and rollout**: Expand multilingual, broken-language, follow-up, RAG, handoff, action, injection, failure, cost and latency fixtures; run offline, provider-backed, shadow, canary and rollback acceptance before default activation.
+
+### 9.9-9.10 telemetry and operations UI (implemented 2026-09-08)
+
+`AgentRunTelemetry` provides a bounded, typed per-run step collector and cost summary. Each step carries the run correlation contract and separates actual, estimated, unavailable, and not-applicable costs while counting provider/tool calls; persistence remains with the existing usage ledger to avoid double counting. The tenant playground now includes an authenticated runtime status workspace through the existing `(console)` route and BFF, showing safe capabilities and limits while production traffic remains protected. Existing tenant usage/budget and `(platform-console)/platform` usage/cost workspaces remain authoritative for operations.
+
+Focused verification: `npm.cmd run agent-telemetry:verify --workspace=apps/api` plus shared/API typechecks and `git diff --check`.
+
+### 9.5-9.6 bounded runtime and tool gateway (implemented 2026-09-08)
+
+The opt-in bounded graph executes `decide → authorize → execute → observe → compose → verify`, validates each state with `agent-runtime-v1`, limits tool iterations to three, and uses a 24-step recursion ceiling. `AgentToolGateway` registers versioned knowledge, catalog, comparison, and handoff capabilities and enforces channel, conversation-state, entitlement, confirmation-metadata, and write-idempotency checks before delegating to the existing domain `ToolRegistry`. No production channel is switched to the new graph yet.
+
+Run `npm.cmd run bounded-agent-tools:verify --workspace=apps/api` to verify conditional transitions, bounded tool execution, typed results, authorization denial, metadata mismatch rejection, and write idempotency. Shared build, API typecheck, and `git diff --check` also pass for this slice.
+
+### 9.7-9.8 retrieval resolution and response composition (implemented 2026-09-08)
+
+Retrieval now has an agent-compatible resolution boundary that classifies results as `exact`, `alternative`, `partial`, `not_found`, `conflict`, or `unavailable`. It returns only bounded outcome metadata and server-owned evidence reference IDs; the existing tenant-filtered retrieval response remains authoritative. `AgentResponseComposer` uses the current grounded generation/validation pipeline for natural customer-facing wording, preserving deterministic evidence, citation, URL, numeric, product-card, language, and fallback checks with a single repair attempt.
+
+Run `npm.cmd run agent-rag-resolution:verify --workspace=apps/api` to verify exact, alternative, not-found, conflict, and unavailable outcomes. This slice is compatibility-only and does not switch production channels to the new graph.
 
 ### 9.1-9.4 verification
 

@@ -30,6 +30,8 @@ export async function getAssistantProfile(){return (await dashboardApi.get<{prof
 export async function updateAssistantProfile(profile:AssistantProfile){return (await dashboardApi.patch<{profile:AssistantProfile}>('/tenant/assistant-profile',profile)).data.profile;}
 export interface AssistantBehaviorPolicy {mode:'hybrid'|'agent_led';greeting:'agent'|'template'|'disabled';social:'agent'|'template'|'disabled';clarification:'agent'|'template'|'disabled';no_evidence:'agent'|'template'|'disabled';handoff:'agent'|'template'|'disabled';custom_instructions:string}
 export async function getAssistantBehavior(){return (await dashboardApi.get<{policy:AssistantBehaviorPolicy}>('/tenant/assistant-behavior')).data.policy;}
+export interface AssistantRuntimeStatus { contract_version: 'agent-runtime-v1'; mode: 'legacy' | 'langgraph'; production_enabled: boolean; capabilities: Record<string, boolean>; limits: { max_tool_iterations: number; max_graph_steps: number; max_response_repairs: number }; rollout: string }
+export async function getAssistantRuntimeStatus() { return (await dashboardApi.get<AssistantRuntimeStatus>('/tenant/assistant/runtime')).data; }
 export async function updateAssistantBehavior(policy:AssistantBehaviorPolicy){return (await dashboardApi.put<{policy:AssistantBehaviorPolicy}>('/tenant/assistant-behavior',policy)).data.policy;}
 
 export async function listPlaygroundConversations(){return (await dashboardApi.get<{conversations:PlaygroundConversation[];next_cursor:string|null}>('/tenant/conversations',{params:{limit:50}})).data;}
