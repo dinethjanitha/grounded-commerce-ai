@@ -35,8 +35,8 @@ export class UsageService {
       const [tenant] = await sql`
         SELECT t.monthly_message_quota, t.settings, p.monthly_messages, t.status AS tenant_status,
           s.status AS subscription_status, s.trial_ends_at
-        FROM tenants t JOIN plan_entitlements p ON p.plan_tier = t.plan_tier
-        LEFT JOIN LATERAL (SELECT status, trial_ends_at FROM tenant_subscriptions WHERE tenant_id=t.id ORDER BY created_at DESC LIMIT 1) s ON TRUE
+        FROM tenants t LEFT JOIN LATERAL (SELECT plan_tier, status, trial_ends_at FROM tenant_subscriptions WHERE tenant_id=t.id ORDER BY created_at DESC LIMIT 1) s ON TRUE
+        JOIN plan_entitlements p ON p.plan_tier=COALESCE(s.plan_tier,t.plan_tier)
         WHERE t.id = ${tenantId} FOR UPDATE OF t
       `;
       if (!tenant) throw new UsageMeteringError('TENANT_NOT_AVAILABLE', 403);

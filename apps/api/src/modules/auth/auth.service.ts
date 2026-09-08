@@ -320,7 +320,7 @@ export class AuthService {
       const limits = await sql`
         SELECT p.max_api_keys,
           (SELECT COUNT(*) FROM api_keys k WHERE k.tenant_id = ${tenantId} AND k.is_active AND k.revoked_at IS NULL) AS current_count
-        FROM tenants t JOIN plan_entitlements p ON p.plan_tier = t.plan_tier
+        FROM tenants t LEFT JOIN LATERAL (SELECT plan_tier FROM tenant_subscriptions WHERE tenant_id=t.id AND status IN ('trialing','active') ORDER BY created_at DESC LIMIT 1) s ON TRUE JOIN plan_entitlements p ON p.plan_tier=COALESCE(s.plan_tier,t.plan_tier)
         WHERE t.id = ${tenantId}
       `;
       if (!limits[0] || Number(limits[0].current_count) >= Number(limits[0].max_api_keys)) {

@@ -80,15 +80,15 @@ export class TenantService {
   static async getEntitlements(tenantId: string) {
     return withTenantContext(tenantId, async (sql) => {
       const rows = await sql`
-        SELECT p.plan_tier, p.max_users, p.max_api_keys, p.max_documents,
+        SELECT COALESCE(s.plan_tier,t.plan_tier) AS plan_tier, p.max_users, p.max_api_keys, p.max_documents,
           p.storage_bytes, p.requests_per_minute, p.monthly_messages, p.features,
           s.status AS subscription_status, s.trial_started_at, s.trial_ends_at,
           (SELECT COUNT(*) FROM users u WHERE u.tenant_id = ${tenantId} AND u.is_active) AS current_users,
           (SELECT COUNT(*) FROM api_keys k WHERE k.tenant_id = ${tenantId} AND k.is_active AND k.revoked_at IS NULL) AS current_api_keys,
           (SELECT COUNT(*) FROM documents d WHERE d.tenant_id = ${tenantId}) AS current_documents,
           COALESCE((SELECT SUM(d.file_size_bytes) FROM documents d WHERE d.tenant_id = ${tenantId}), 0) AS current_storage_bytes
-        FROM tenants t JOIN plan_entitlements p ON p.plan_tier = t.plan_tier
-        LEFT JOIN LATERAL (SELECT status, trial_started_at, trial_ends_at FROM tenant_subscriptions WHERE tenant_id=t.id ORDER BY created_at DESC LIMIT 1) s ON TRUE
+        FROM tenants t LEFT JOIN LATERAL (SELECT plan_tier, status, trial_started_at, trial_ends_at FROM tenant_subscriptions WHERE tenant_id=t.id ORDER BY created_at DESC LIMIT 1) s ON TRUE
+        JOIN plan_entitlements p ON p.plan_tier=COALESCE(s.plan_tier,t.plan_tier)
         WHERE t.id = ${tenantId}
       `;
       return rows[0];
@@ -130,7 +130,7 @@ export class TenantService {
         SELECT p.max_users,
           (SELECT COUNT(*) FROM users u WHERE u.tenant_id = ${tenantId} AND u.is_active) +
           (SELECT COUNT(*) FROM tenant_invitations i WHERE i.tenant_id = ${tenantId} AND i.status = 'pending' AND i.expires_at > CURRENT_TIMESTAMP) AS reserved_users
-        FROM tenants t JOIN plan_entitlements p ON p.plan_tier = t.plan_tier WHERE t.id = ${tenantId}
+        FROM tenants t LEFT JOIN LATERAL (SELECT plan_tier FROM tenant_subscriptions WHERE tenant_id=t.id ORDER BY created_at DESC LIMIT 1) s ON TRUE JOIN plan_entitlements p ON p.plan_tier=COALESCE(s.plan_tier,t.plan_tier) WHERE t.id = ${tenantId}
       `;
       if (!limits[0] || Number(limits[0].reserved_users) >= Number(limits[0].max_users)) {
         throw new Error('The company user limit has been reached.');

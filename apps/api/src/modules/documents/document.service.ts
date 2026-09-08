@@ -65,7 +65,7 @@ export class DocumentService {
       const [quota] = await sql`SELECT p.max_documents, p.storage_bytes,
         (SELECT COUNT(*) FROM documents d WHERE d.tenant_id=${tenantId})::int AS current_documents,
         (SELECT COALESCE(SUM(d.file_size_bytes),0) FROM documents d WHERE d.tenant_id=${tenantId})::bigint AS current_storage_bytes
-        FROM tenants t JOIN plan_entitlements p ON p.plan_tier=t.plan_tier WHERE t.id=${tenantId} FOR UPDATE OF t`;
+        FROM tenants t LEFT JOIN LATERAL (SELECT plan_tier FROM tenant_subscriptions WHERE tenant_id=t.id AND status IN ('trialing','active') ORDER BY created_at DESC LIMIT 1) s ON TRUE JOIN plan_entitlements p ON p.plan_tier=COALESCE(s.plan_tier,t.plan_tier) WHERE t.id=${tenantId} FOR UPDATE OF t`;
       if (!quota || Number(quota.current_documents) >= Number(quota.max_documents)) throw new Error('Document limit reached for this plan.');
       if (Number(quota.current_storage_bytes) + input.size_bytes > Number(quota.storage_bytes)) throw new Error('Storage limit reached for this plan.');
       const id = crypto.randomUUID();
