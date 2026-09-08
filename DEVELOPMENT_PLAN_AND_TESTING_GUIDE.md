@@ -778,7 +778,7 @@ Tenant detail plan changes now load active plans from the versioned platform cat
 
 ## 📌 Module 9: Policy-Governed Agentic Runtime, Quality and AI Economics
 
-**Status: FOUNDATION IMPLEMENTED (2026-09-08)** — Tasks 9.1 and 9.2 are complete. The new contracts and package boundaries are compatibility-only; `AGENT_RUNTIME=legacy|langgraph` traffic remains unchanged until later slices pass their gates.
+**Status: FOUNDATION IMPLEMENTED (2026-09-08)** — Tasks 9.1-9.4 are complete as compatibility foundations. The new contracts, context envelope, and model gateway are not enabled for production traffic; `AGENT_RUNTIME=legacy|langgraph` remains unchanged until later slices pass their gates.
 
 ### 9.1 Development goals: versioned agent contracts
 
@@ -787,6 +787,14 @@ The shared package now owns `agent-runtime-v1` schemas for runtime modes, decisi
 ### 9.2 Development goals: assistant runtime boundaries
 
 The API assistant module now has small boundaries for domain errors/types, context budgets, model purposes, tool authorization, tool metadata, response validation, safe telemetry, and runtime execution. `AgentRuntimeService` is a compatibility facade over the existing LangGraph executor; it does not switch production traffic. `ToolAuthorizationService` checks channel, conversation state, and injected entitlement decisions, while tool handlers receive immutable execution context. Existing repositories, retrieval, usage, handoff, and controller services remain authoritative and are not duplicated.
+
+### 9.3 Development goals: durable authority-labelled context
+
+`AgentContextBuilderService` composes the existing encrypted `ConversationContextService` and `SalesStateService` into a bounded `agent-runtime-v1` envelope. It limits summary/turn content by token and turn budgets and labels sections as `untrusted_data` (conversation memory), `context_only` (customer/entity/policy context), or `authoritative` (platform safety constraints). This envelope is reference material for future agent nodes; it cannot establish current prices, availability, policies, URLs, account state, or action success. The existing durable summaries, sales state, retention, and tenant RLS boundaries remain authoritative.
+
+### 9.4 Development goals: provider-neutral model gateway
+
+`AgentModelGateway` wraps the existing classifier and grounded-generation provider interfaces behind purpose-based calls for planning, conversation, grounded composition, and repair. `AgentModelRoutingPolicy` reuses the current grounded route decision and provides bounded complexity routing for future planning. The gateway enforces maximum calls and per-call timeouts and returns purpose/route/call-number metadata for later usage correlation. It does not persist usage, bypass entitlements, authorize tools, or change provider configuration. Budget checks, circuit breakers, failover, and usage-ledger integration remain future runtime slices.
 
 ### 9.3-9.12 planned implementation
 
@@ -801,9 +809,9 @@ The API assistant module now has small boundaries for domain errors/types, conte
 - **9.11 Hardening**: Add RLS, least-privilege grants, append-only telemetry, prompt-injection isolation, cancellation, stale-run recovery, retention propagation, confirmation expiry, idempotency, rate limits, and provider-failure handling.
 - **9.12 Evaluation and rollout**: Expand multilingual, broken-language, follow-up, RAG, handoff, action, injection, failure, cost and latency fixtures; run offline, provider-backed, shadow, canary and rollback acceptance before default activation.
 
-### 9.1-9.2 verification
+### 9.1-9.4 verification
 
-Run `npm.cmd run agent-runtime-foundation:verify --workspace=apps/api`. It builds shared/API code and verifies contract parsing, invalid decision rejection, bounded context selection, duplicate tool registration rejection, channel/state authorization, and compatibility-facade execution. `npm.cmd run build --workspace=packages/shared`, `npm.cmd run build --workspace=apps/api`, and `git diff --check` pass. Dashboard typecheck was attempted but is blocked by a pre-existing generated `.next/dev/types/link.d.ts` syntax error; no dashboard source changed in this slice. No migration or secret was added. The existing `agent-runtime:verify` regression remains required.
+Run `npm.cmd run agent-runtime-foundation:verify --workspace=apps/api` and `npm.cmd run agent-context-model:verify --workspace=apps/api`. They build shared/API code and verify contract parsing, invalid decision rejection, authority-labelled context budgeting, duplicate tool registration rejection, channel/state authorization, provider-purpose routing, timeout/call limits, and compatibility-facade execution. `npm.cmd run build --workspace=packages/shared`, `npm.cmd run typecheck --workspace=apps/api`, and `git diff --check` pass. Dashboard typecheck remains blocked by the pre-existing generated `.next/dev/types/link.d.ts` syntax error; no dashboard source changed in this slice. The pre-existing `agent-runtime:verify` remains a separate regression gate; it was not required to change this compatibility slice. No migration or secret was added.
 
 ### Module 9 engineering constraints
 

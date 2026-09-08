@@ -9,6 +9,7 @@ import { assistantToolNameSchema, assistantLanguageStyleSchema } from './assista
 export const agentRuntimeContractVersion = 'agent-runtime-v1' as const;
 
 export const agentRuntimeModeSchema = z.enum(['legacy', 'agent_v2_shadow', 'agent_v2_canary', 'agent_v2']);
+export const agentContextAuthoritySchema = z.enum(['authoritative', 'context_only', 'untrusted_data']);
 export const agentDecisionActionSchema = z.enum([
   'respond', 'clarify', 'use_tool', 'request_handoff', 'confirm_action', 'finish',
 ]);
@@ -30,6 +31,23 @@ export const agentJsonValueSchema: z.ZodType<AgentJsonValue> = z.lazy(() => z.un
 
 const agentJsonObjectSchema = z.record(boundedKey, agentJsonValueSchema)
   .refine((value) => Object.keys(value).length <= 50, 'Object has too many keys.');
+
+export const agentContextSectionSchema = z.object({
+  authority: agentContextAuthoritySchema,
+  source: z.string().regex(/^[a-z][a-z0-9_.-]{0,63}$/),
+  data: agentJsonValueSchema,
+}).strict();
+
+export const agentContextEnvelopeSchema = z.object({
+  contract_version: z.literal(agentRuntimeContractVersion),
+  memory: agentContextSectionSchema,
+  customer_context: agentContextSectionSchema,
+  verified_entities: agentContextSectionSchema,
+  tenant_policy: agentContextSectionSchema,
+  platform_constraints: agentContextSectionSchema,
+  token_estimate: z.number().int().nonnegative().max(20_000),
+  cache_status: z.enum(['hit', 'miss', 'supplied']).optional(),
+}).strict();
 
 export const agentToolDefinitionSchema = z.object({
   contract_version: z.literal(agentRuntimeContractVersion),
@@ -174,6 +192,9 @@ export const agentCostSummarySchema = z.object({
 }).strict();
 
 export type AgentRuntimeMode = z.infer<typeof agentRuntimeModeSchema>;
+export type AgentContextAuthority = z.infer<typeof agentContextAuthoritySchema>;
+export type AgentContextSection = z.infer<typeof agentContextSectionSchema>;
+export type AgentContextEnvelope = z.infer<typeof agentContextEnvelopeSchema>;
 export type AgentDecision = z.infer<typeof agentDecisionSchema>;
 export type AgentToolDefinition = z.infer<typeof agentToolDefinitionSchema>;
 export type AgentToolRequestV1 = z.infer<typeof agentToolRequestV1Schema>;
