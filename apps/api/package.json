@@ -49,6 +49,7 @@
     "agent-conversation:verify": "npm run build && node scripts/verify-agent-conversation.cjs",
     "response-quality:verify": "npm run build && node scripts/verify-response-quality.cjs",
     "agent-runtime:verify": "npm run build && node scripts/verify-agent-runtime.cjs",
+    "agent-runtime-foundation:verify": "npm run build && node scripts/verify-agent-runtime-foundation.cjs",
     "retrieval-resilience:verify": "npm run build && node scripts/verify-retrieval-resilience.cjs",
     "semantic-routing:verify": "npm run build && node scripts/verify-semantic-routing.cjs",
     "semantic-routing:live": "npm run build && node scripts/verify-semantic-routing-live.cjs",
