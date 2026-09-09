@@ -778,7 +778,9 @@ Tenant detail plan changes now load active plans from the versioned platform cat
 
 ## 📌 Module 9: Policy-Governed Agentic Runtime, Quality and AI Economics
 
-**Status: FOUNDATION IMPLEMENTED (2026-09-08)** — Tasks 9.1-9.6 are complete as compatibility foundations. The new contracts, context envelope, model gateway, bounded graph, and policy-governed tool gateway are not enabled for production traffic; `AGENT_RUNTIME=legacy|langgraph` remains unchanged until persistence, telemetry, hardening, and rollout gates pass.
+**Status: FOUNDATION IMPLEMENTED (2026-09-08)** — Tasks 9.0-9.12 are implemented as compatibility and release-readiness foundations. The new contracts, context envelope, model gateway, bounded graph, policy-governed tools, telemetry, security helpers, and rollout gates are not enabled for production traffic; `AGENT_RUNTIME=legacy|langgraph` remains unchanged until migration application, live persistence, provider-backed evaluation, and canary gates pass.
+
+Task 9.0 is complete: ADR `docs/adr/0009-bounded-agent-runtime-rollout.md` records the architecture boundary, release floors, baseline evidence, staged modes, and configuration-only rollback to `legacy`.
 
 ### 9.1 Development goals: versioned agent contracts
 
@@ -826,6 +828,16 @@ Run `npm.cmd run bounded-agent-tools:verify --workspace=apps/api` to verify cond
 Retrieval now has an agent-compatible resolution boundary that classifies results as `exact`, `alternative`, `partial`, `not_found`, `conflict`, or `unavailable`. It returns only bounded outcome metadata and server-owned evidence reference IDs; the existing tenant-filtered retrieval response remains authoritative. `AgentResponseComposer` uses the current grounded generation/validation pipeline for natural customer-facing wording, preserving deterministic evidence, citation, URL, numeric, product-card, language, and fallback checks with a single repair attempt.
 
 Run `npm.cmd run agent-rag-resolution:verify --workspace=apps/api` to verify exact, alternative, not-found, conflict, and unavailable outcomes. This slice is compatibility-only and does not switch production channels to the new graph.
+
+### 9.11-9.12 security, lifecycle and rollout (implemented 2026-09-08)
+
+Migration `0069_agent_runtime_telemetry.sql` adds forced-RLS, append-only run/step metadata with retention fields, least-privilege grants, and bounded stale-run recovery. Runtime helpers isolate prompt-injection text, sanitize nested tool output, enforce confirmation expiry, expose cancellation checks, and generate idempotency keys. `evaluateAgentRollout` enforces fixture, quality, safety, recovery, latency, and cost floors and returns `legacy` whenever a gate fails. Full provider-backed, shadow, canary, retention, and lifecycle acceptance remains required before activation.
+
+Focused verification: `npm.cmd run agent-security-rollout:verify --workspace=apps/api` plus `npm.cmd run agent-telemetry:verify --workspace=apps/api`, shared/API typechecks, and `git diff --check`.
+
+Migration verification: `npm.cmd run agent-runtime-migration:verify --workspace=apps/api` checks the SQL contract, while `npm.cmd run agent-runtime-migration:live --workspace=apps/api` confirms migration `0069_agent_runtime_telemetry.sql`, both telemetry tables, forced RLS, tenant policies, append-only trigger, and least-privilege grants in PostgreSQL. Migration 0069 is applied in the development database; never edit an applied migration. The migration runner's global privilege reconciliation now includes the telemetry tables (runs INSERT/UPDATE, steps INSERT only), preventing shadow persistence failures. Telemetry persistence and shadow execution remain disabled until the non-mutating v2 runner is wired and evaluated.
+
+The first shadow slice is now wired behind `AGENT_RUNTIME_SHADOW_ENABLED` and `AGENT_RUNTIME_SHADOW_SAMPLE_RATE`. It performs a sampled, non-customer-facing semantic decision probe, persists only bounded run/step telemetry, and records intent/action agreement with the authoritative runtime. It does not execute tools, request handoff, write sales state, or compose a customer reply. Keep the flag disabled until provider-backed shadow evaluation is configured. Focused check: `npm.cmd run agent-shadow:verify --workspace=apps/api`.
 
 ### 9.1-9.4 verification
 

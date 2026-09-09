@@ -2,12 +2,18 @@ import type { AssistantAnswerType, AssistantIntentDecision, AssistantRequestScop
 import type { AgentCustomerContext } from './sales-state.service.js';
 
 function clean(value:string){return value.replace(/[\r\n\u0000-\u001f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,1_200);}
+function normalizeCatalogEntity(value:string){
+  return value.replace(/\bi\s+phones\b/gi,'iphones').replace(/\bi\s+phone\b/gi,'iphone').replace(/\s+/g,' ').trim();
+}
 function productIdentity(context:AgentCustomerContext){const product=context.active_product;if(!product)return null;return [product.name,product.sku].filter((value):value is string=>Boolean(value)).join(' ');}
 function includesIdentity(message:string,context:AgentCustomerContext){const product=context.active_product;if(!product)return false;const normalized=message.toLocaleLowerCase();return [product.name,product.sku].filter((value):value is string=>Boolean(value)).some(value=>normalized.includes(value.toLocaleLowerCase()));}
 
 export function planRetrievalQuery(message:string,intent:AssistantIntentDecision['intent'],context:AgentCustomerContext,answerType:AssistantAnswerType='general',productMentions:string[]=[],scope:AssistantRequestScope='summary',canonicalQuery?:string|null,lookupMode:AssistantIntentDecision['lookup_mode']='specific',entityType:AssistantIntentDecision['entity_type']='unknown'):string {
   const input=clean(canonicalQuery||message)||clean(message);const identity=productIdentity(context);
-  if(lookupMode==='collection' && productMentions.length) return clean(`${productMentions[0]} ${entityType} products catalog available options ${input}`);
+  if(lookupMode==='collection' && productMentions.length) {
+    const entity=normalizeCatalogEntity(productMentions[0]);
+    return clean(`${entity} ${entityType} products available catalog options ${input}`);
+  }
   if(!identity)return input;
   if(productMentions.length&&!productMentions.some(mention=>identity.toLocaleLowerCase().includes(mention.toLocaleLowerCase())))return input;
   if(answerType==='warranty'||intent==='support')return clean(`${identity} warranty guarantee repair returns support policy ${input}`);

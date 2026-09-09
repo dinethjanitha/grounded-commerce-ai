@@ -185,6 +185,7 @@ assert.match(orchestratorSource, /customer_name:customerContext\.customer_name/)
 assert.match(orchestratorSource, /previous_semantic_state:customerContext\.semantic_state/);
 assert.match(orchestratorSource, /conversationPlan:\{conversation_goal:routed\.decision\.conversation_goal/);
 assert.match(orchestratorSource, /lookupMode:routed\.decision\.lookup_mode,entityType:routed\.decision\.entity_type/);
+assert.match(orchestratorSource, /routed\.decision\.lookup_mode==='collection'\?'catalog\.search'/);
 assert.match(routerSource, /conversation_goal describes the customer outcome/);
 assert.match(routerSource, /FACTUAL_REQUEST_OVERRIDES_SOCIAL/);
 assert.match(routerSource, /inferModelMention/);
@@ -232,8 +233,14 @@ async function verifyConversationRouting(){
   assert.deepEqual(correction.decision.product_mentions,['iphone 12']);
   assert.ok(['CUSTOMER_PRODUCT_CORRECTION','PROVIDER_CLASSIFICATION','SEMANTIC_PRODUCT_REQUEST'].includes(correction.decision.reason_code));
   const storeProduct=await router.route('there is any i phones your store?','en',{});assert.equal(storeProduct.decision.intent,'product_search');
-  assert.deepEqual(storeProduct.decision.product_mentions,['iphone']);
-  assert.equal(storeProduct.decision.scope,'specific');
+  assert.equal(storeProduct.decision.lookup_mode,'collection');
+  assert.ok(storeProduct.decision.product_mentions.length >= 1);
+  const broadPhones=await router.route('can you give me details about i phones?','en',{});
+  assert.equal(broadPhones.decision.intent,'product_search');
+  assert.equal(broadPhones.decision.lookup_mode,'collection');
+  assert.equal(broadPhones.decision.entity_type,'brand');
+  const specificIphone=await router.route('can you give me details about i phone 15?','en',{});
+  assert.equal(specificIphone.decision.lookup_mode,'specific');
   const viewStandPrice=await router.route('can i know price about ViewStand Foldable','en',{});assert.equal(viewStandPrice.decision.intent,'product_search');
   assert.deepEqual(viewStandPrice.decision.product_mentions,['viewstand foldable']);
   const iphonePrice=await router.route('can i know price details iphone 12?','en',{});assert.deepEqual(iphonePrice.decision.product_mentions,['iphone 12']);

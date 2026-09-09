@@ -23,6 +23,8 @@ export class AgentRunTelemetry {
 
   list() { return this.steps.slice(); }
 
+  runInfo() { return { ...this.run }; }
+
   costSummary(): AgentCostSummary {
     let actual = 0; let estimated = 0; let unavailable = 0; let notApplicable = 0; let providerCalls = 0; let toolCalls = 0;
     for (const step of this.steps) {

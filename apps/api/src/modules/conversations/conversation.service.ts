@@ -14,6 +14,7 @@ import { ConversationCache } from './conversation.cache.js';
 import { ConversationContextService } from './conversation.context.js';
 import { decryptConversationValue, encryptConversationValue } from './conversation.crypto.js';
 import { AgentOrchestrator } from '../assistant/agent-orchestrator.js';
+import { shadowAgentRunner } from '../assistant/runtime/shadow-agent-runner.js';
 import { ConversionEventService } from '../assistant/conversion-event.service.js';
 import type { IntentClassificationProvider } from '../assistant/intent-router.js';
 import { diagnosticError, diagnosticLog } from '../../utils/diagnostic-log.js';
@@ -244,7 +245,10 @@ export class ConversationService {
       const tenant = await TenantService.getTenant(tenantId);
       const conversation=await this.get(tenantId,conversationId);
       const orchestrated=await AgentOrchestrator.run({tenantId,conversationId,operationId:input.operation_id,message:input.content,locale:conversation.locale,channel:conversation.channel,role:actor.role,
-        requestId:actor.requestId,brandName:tenant.name,conversationContext:modelContext,retention:accepted.retentionExpiresAt},{generationProvider:options?.provider,prepare:options?.prepare,classifier:options?.classifier});
+         requestId:actor.requestId,brandName:tenant.name,conversationContext:modelContext,retention:accepted.retentionExpiresAt},{generationProvider:options?.provider,prepare:options?.prepare,classifier:options?.classifier});
+       // Shadowing is sampled and fully detached from the customer response.
+       // It must never delay, mutate, or fail the authoritative turn.
+       void shadowAgentRunner.run({tenantId,conversationId,operationId:input.operation_id,requestId:actor.requestId,message:input.content,locale:conversation.locale,conversationContext:modelContext,retention:accepted.retentionExpiresAt,production:{intent:orchestrated.turn.intent,confidence:orchestrated.turn.confidence,kind:orchestrated.turn.kind,next_action:orchestrated.turn.next_action}}).catch(()=>undefined);
       diagnosticLog('conversation_orchestration_completed',{tenant_id:tenantId,conversation_id:conversationId,operation_id:input.operation_id,request_id:actor.requestId,turn_kind:orchestrated.turn.kind,intent:orchestrated.turn.intent,confidence:orchestrated.turn.confidence,generation_status:orchestrated.generation.status,generation_provider:orchestrated.generation.provider,generation_reason:orchestrated.generation.reason||null,attempts:orchestrated.attempts.length,evidence_references:orchestrated.references.length});
       await this.finalize(tenantId,conversationId,actor,input.operation_id,accepted.customerMessageId,accepted.retentionExpiresAt,orchestrated,reservation.ledgerId,cacheStatus);
       await UsageService.complete(tenantId,reservation,orchestrated.generation,orchestrated.attempts);

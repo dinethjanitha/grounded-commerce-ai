@@ -11,6 +11,7 @@ import { AgentToolCatalog } from './agent-tool-catalog.js';
 import { defaultAgentToolDefinitions } from './default-agent-tools.js';
 import type { AgentExecutionContext } from '../domain/agent-types.js';
 import { resolveRetrievalOutcome } from '../../retrieval/retrieval-resolution.js';
+import { sanitizeAgentToolOutput } from '../policy/agent-security-boundary.js';
 
 function outputRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -103,7 +104,7 @@ export class AgentToolGateway {
         idempotent: true, usage_attributed: false, evidence_reference_ids: [],
       });
     }
-    let output = outputRecord(result.output);
+    let output = outputRecord(sanitizeAgentToolOutput(result.output));
     if (output && (request.name === 'knowledge.search' || request.name === 'catalog.search' || request.name === 'products.compare')) {
       const evidence = Array.isArray(output.evidence) ? output.evidence : [];
       const requested = Array.isArray(request.input.requested_entities) ? request.input.requested_entities.filter((value): value is string => typeof value === 'string') : [];

@@ -68,9 +68,57 @@ function inferCollectionMention(message: string): { mention: string; entityType:
   const text = compact(message);
   const match = text.match(/\b(?:any|which|what|list|show|do you have)\s+([a-z0-9][a-z0-9 &'/-]{1,80}?)\s+(products?|items?|models?|options?)\b/i)
     || text.match(/\b(?:what|which)\s+([a-z0-9][a-z0-9 &'/-]{1,80}?)\s+(?:do you have|are available)\b/i);
-  const mention = match?.[1]?.replace(/\b(?:the|your|available|in stock)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+  let mention = match?.[1]?.replace(/\b(?:the|your|available|in stock)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+  // Recover natural collection requests such as "details about i phones"
+  // while keeping numbered model requests specific.
+  if (!mention) {
+    const about = text.match(/\b(?:about|for|from|of)\s+([^?!.,]{2,80})/i);
+    const candidate = about?.[1]?.replace(/\b(?:the|your|available|in stock)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    if (candidate && !/\b[a-z]{2,}\s*\d{1,4}[a-z]?\b/i.test(candidate) && /\b[a-z][a-z'-]{3,}s\b/i.test(candidate)) mention = candidate;
+  }
+  if (!mention) {
+    const broad = text.match(/\b(?:any|which|what|show|list|do you have)\s+([^?!.,]{2,80})/i);
+    const candidate = broad?.[1]?.replace(/\b(?:the|your|store|available|in stock)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    if (candidate && !/\b[a-z]{2,}\s*\d{1,4}[a-z]?\b/i.test(candidate) && /\b[a-z][a-z'-]{3,}s\b/i.test(candidate)) mention = candidate;
+  }
   if (!mention || mention.length < 2) return null;
-  return { mention, entityType: /products?/i.test(match?.[2] || '') ? 'brand' : 'category' };
+  // A noun followed by "products" identifies a brand ("Apple products").
+  // A standalone family such as "i phones" or "laptops" is a category.
+  const entityType = /\b(?:products?|items?|models?|options?)\b/i.test(match?.[2] || '') ? 'brand' : 'category';
+  return { mention, entityType };
+}
+
+/** Correct provider output when a plural/category request was collapsed into
+ * a specific lookup. Model numbers always retain specific semantics. */
+function normalizeCollectionSemantics(result: IntentRoutingResult, message: string): IntentRoutingResult {
+  const raw = result.decision;
+  if (raw.intent !== 'product_search' && raw.intent !== 'sales_discovery') return result;
+  const text = compact(message);
+  if (/\b[a-z]{2,}\s*\d{1,4}[a-z]?\b/i.test(text)) return result;
+  const collectionCue = /\b(?:any|which|what|show|list|available|do you have|details?|information|tell me|options?|range|selection)\b/i.test(text);
+  if (!collectionCue) return result;
+  const collection = inferCollectionMention(text);
+  const rawMention = raw.product_mentions[0]?.trim() || '';
+  const pluralMention = /\b[a-z][a-z'-]{3,}s\b/i.test(rawMention)
+    && !/\b(?:details?|prices?|features?|specifications?|information)\b/i.test(rawMention);
+  const originalPlural = /\b(?:about|for|from|of)\s+[^?!.,]{1,80}\b[a-z][a-z'-]{3,}s\b/i.test(text)
+    || /\b(?:any|which|what|show|list|do you have)\s+[^?!.,]{1,80}\b(?:products?|items?|models?|options?)\b/i.test(text)
+    || (collectionCue && [...text.matchAll(/\b[a-z][a-z'-]{3,}s\b/gi)].some((match) => !/^(?:details?|prices?|features?|specifications?|information|thanks?)$/i.test(match[0])));
+  if (!collection && !pluralMention && !originalPlural) return result;
+  const mention = collection?.mention || (rawMention && pluralMention ? rawMention : '');
+  const entityType = collection?.entityType
+    || (raw.entity_type === 'brand' || raw.entity_type === 'category' ? raw.entity_type : pluralMention ? 'brand' : 'category');
+  return { ...result, decision: assistantIntentDecisionSchema.parse({
+    ...raw,
+    intent: 'product_search',
+    answer_type: raw.answer_type === 'general' ? 'product_details' : raw.answer_type,
+    lookup_mode: 'collection',
+    entity_type: entityType,
+    product_mentions: mention ? [mention] : raw.product_mentions,
+    canonical_query: `${mention ? `${mention} ` : ''}products available in the catalog`,
+    recommended_action: 'search_knowledge',
+    reason_code: 'SEMANTIC_COLLECTION_REQUEST',
+  }) };
 }
 
 function inferLookupMetadata(message: string, raw: AssistantIntentDecision) {
@@ -196,7 +244,7 @@ export class IntentRouter {
     // incidental words. This keeps broken English, mixed scripts, and new
     // customer phrasing on the same semantic policy path.
     const semanticResult = await this.provider.classify(message,locale,context);
-    const semantic=normalizeCurrentMessageDecision(preserveFactualSemanticDecision(semanticResult, message), message);
+    const semantic=normalizeCurrentMessageDecision(normalizeCollectionSemantics(preserveFactualSemanticDecision(semanticResult, message), message), message);
     if(isUsableSemanticDecision(semantic, message)){
       if(semantic.decision.intent==='human_request')return {...semantic,decision:assistantIntentDecisionSchema.parse({...semantic.decision,reason_code:'SEMANTIC_HANDOFF_ACCEPTED'})};
       return semantic;
