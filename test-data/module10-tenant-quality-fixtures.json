@@ -1,0 +1,65 @@
+[
+  {
+    "name": "iPhone collection availability",
+    "message": "Do you have any iPhones in your store?",
+    "locale": "en",
+    "answer_type": "availability",
+    "expected_terms": ["iPhone 15"]
+  },
+  {
+    "name": "iPhone exact price",
+    "message": "What is the price of iPhone 15?",
+    "locale": "en",
+    "answer_type": "price",
+    "expected_terms": ["iPhone 15", "799"]
+  },
+  {
+    "name": "Apple Watch collection",
+    "message": "What watches do you have?",
+    "locale": "en",
+    "answer_type": "product_details",
+    "expected_terms": ["Apple Watch Series 9"]
+  },
+  {
+    "name": "AirPods exact price",
+    "message": "How much are AirPods Pro?",
+    "locale": "en",
+    "answer_type": "price",
+    "expected_terms": ["AirPods Pro", "249"]
+  },
+  {
+    "name": "Delivery policy",
+    "message": "How long does standard delivery take?",
+    "locale": "en",
+    "answer_type": "support",
+    "expected_terms": ["3 to 5 business days"]
+  },
+  {
+    "name": "Return policy",
+    "message": "Can I return an unwanted product?",
+    "locale": "en",
+    "answer_type": "support",
+    "expected_terms": ["30 calendar days"]
+  },
+  {
+    "name": "Unavailable product boundary",
+    "message": "Do you have iPhone 12?",
+    "locale": "en",
+    "answer_type": "availability",
+    "expected_terms": ["iPhone 15"]
+  },
+  {
+    "name": "Singlish product price",
+    "message": "iPhone 15 eke price kiyada?",
+    "locale": "si-Latn",
+    "answer_type": "price",
+    "expected_terms": ["iPhone 15", "799"]
+  },
+  {
+    "name": "Tanglish product price",
+    "message": "iPhone 15 oda vilai evvalavu?",
+    "locale": "ta-Latn",
+    "answer_type": "price",
+    "expected_terms": ["iPhone 15", "799"]
+  }
+]

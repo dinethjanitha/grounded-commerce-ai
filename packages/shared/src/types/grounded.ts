@@ -177,18 +177,50 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
   }
   const normalizeQuery = (value: string) => value.normalize('NFKC').replace(/([\p{L}])(\p{N})/gu, '$1 $2').replace(/(\p{N})([\p{L}])/gu, '$1 $2').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
   const normalizedQuery = normalizeQuery(input.query);
-  const normalizedMentions = (input.productMentions || []).map(normalizeQuery).filter((value) => value.length > 1);
+  // Normalize common catalog entity spacing before comparison. This is an
+  // identity canonicalizer ("i phones" -> "iphone"), never a response or
+  // intent rule, and it lets imported names and customer wording meet at the
+  // same structured retrieval boundary.
+  const normalizeEntity = (value: string) => normalizeQuery(value)
+    .replace(/\bi\s+phones?\b/g, 'iphone')
+    .replace(/\bi\s+pads?\b/g, 'ipad');
+  // Catalog imports and customer wording may differ only by spacing (for
+  // example, "AeroBuds" versus "Aero Buds"). Compare a compact identity in
+  // addition to the readable normalized form, while keeping token matching
+  // bounded to the same field so unrelated products cannot pass through.
+  const compactEntity = (value: string) => normalizeEntity(value).replace(/[^\p{L}\p{N}]/gu, '');
+  const identityMatches = (left: string, right: string) => {
+    const normalizedLeft = normalizeEntity(left);
+    const normalizedRight = normalizeEntity(right);
+    if (normalizedLeft.length > 1 && (normalizedLeft.includes(normalizedRight) || normalizedRight.includes(normalizedLeft))) return true;
+    const compactLeft = compactEntity(left);
+    const compactRight = compactEntity(right);
+    return compactLeft.length > 2 && compactRight.length > 2 && (compactLeft.includes(compactRight) || compactRight.includes(compactLeft));
+  };
+  const normalizedMentions = (input.productMentions || []).map(normalizeEntity).filter((value) => value.length > 1);
   const exactProducts = productCards.filter((card) => [card.name, card.sku]
     .filter((value): value is string => Boolean(value))
     .some((value) => { const normalizedValue = normalizeQuery(value); return normalizedValue.length > 1 && normalizedQuery.includes(normalizedValue); }));
   const mentionedProducts = normalizedMentions.length
     ? productCards.filter((card) => [card.name, card.sku].filter((value): value is string => Boolean(value)).some((value) => {
-      const normalizedValue = normalizeQuery(value);
-      return normalizedMentions.some((mention) => normalizedValue.includes(mention) || mention.includes(normalizedValue));
+      return normalizedMentions.some((mention) => identityMatches(value, mention));
     }))
     : [];
+  // Collection requests must resolve against the catalog's identity fields,
+  // because tenants do not all populate brand/category consistently. Match
+  // the normalized family against brand, category, name, or SKU while keeping
+  // a conservative token overlap requirement for generic terms.
   const collectionMatches = effectiveLookupMode === 'collection' && normalizedMentions.length
-    ? productCards.filter((card) => [card.brand, card.category].filter((value): value is string => Boolean(value)).some((value) => normalizedMentions.some((mention) => normalizeQuery(value) === mention || normalizeQuery(value).includes(mention))))
+    ? productCards.filter((card) => {
+      const identities = [card.brand, card.category, card.name, card.sku]
+        .filter((value): value is string => Boolean(value)).map(normalizeEntity);
+      return normalizedMentions.some((mention) => {
+        const singular = mention.replace(/s$/, '');
+        const mentionTokens = new Set(mention.split(' ').filter((token) => token.length > 2));
+        return identities.some((identity) => identity === mention || identity.includes(mention) || identity.includes(singular)
+          || [...mentionTokens].some((token) => identity.split(' ').some((candidate) => candidate === token || candidate.startsWith(token))));
+      });
+    })
     : [];
   const resolvedExactProducts = mentionedProducts.length ? mentionedProducts : exactProducts;
   const mentionTokens = new Set(normalizedMentions.flatMap((mention) => mention.split(' ')).filter((token) => token.length > 2));
@@ -204,8 +236,18 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
     }).slice(0, 3)
     : [];
   const isAlternativeResolution = alternativeProducts.length > 0;
-  const selectedProductCards = effectiveLookupMode === 'collection'
+  // Retrieval has already ranked and tenant-scoped collection candidates. If
+  // the planner's entity mention is too vague to match a structured identity
+  // field (for example, "watches" when a catalog only stores "Apple Watch"),
+  // retain those bounded candidates instead of discarding valid evidence.
+  const collectionCards = collectionMatches.length
     ? collectionMatches
+    // For an explicit brand/category request, unrelated ranked documents are
+    // not evidence. Unknown/open-ended requests may still use the bounded
+    // retrieval candidates for recommendation-style answers.
+    : input.entityType === 'unknown' ? productCards : [];
+  const selectedProductCards = effectiveLookupMode === 'collection'
+    ? collectionCards
     : normalizedMentions.length
       ? (resolvedExactProducts.length ? resolvedExactProducts : alternativeProducts)
       : exactProducts.length ? exactProducts : productCards;
@@ -238,10 +280,23 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
     const policyText = [item.raw.content, item.raw.title].filter((value) => typeof value === 'string').join(' ');
     return supportEvidencePattern.test(policyText);
   });
-  const normalizedEvidence = normalizeQuery(safeEvidence.map((item) => [item.ref.source_title, item.raw.content, item.raw.title, item.raw.product?.name, item.raw.product?.product_name, item.raw.product?.sku, item.raw.product?.product_code, item.raw.product?.brand, item.raw.product?.category].filter((value) => typeof value === 'string').join(' ')).join(' '));
-  const explicitProductMismatch = normalizedMentions.length > 0 && !normalizedMentions.some((mention) => normalizedEvidence.includes(mention));
+  const normalizedEvidence = normalizeEntity(safeEvidence.map((item) => [item.ref.source_title, item.raw.content, item.raw.title, item.raw.product?.name, item.raw.product?.product_name, item.raw.product?.sku, item.raw.product?.product_code, item.raw.product?.brand, item.raw.product?.category].filter((value) => typeof value === 'string').join(' ')).join(' '));
+  // Generic/plural collection mentions do not always occur verbatim in a
+  // catalog identity (for example, "watches" versus "Apple Watch"). Keep
+  // strict mismatch rejection for specific entity requests only.
+  const explicitProductMismatch = effectiveLookupMode !== 'collection'
+    && normalizedMentions.length > 0
+    && !normalizedMentions.some((mention) => identityMatches(normalizedEvidence, mention));
   const responseEvidence = explicitProductMismatch && !isAlternativeResolution ? [] : selectedEvidence.slice(0, 3);
-  const invalidProduct = deduplicatedProductCards.some((card) => card.warnings.length > 0);
+  // Optional merchandising fields (image and product URL) must not invalidate
+  // a factual answer such as availability or price. Only fields required by
+  // the requested answer type can make the evidence partial.
+  const criticalWarnings = new Set(input.answerType === 'availability'
+    ? ['AVAILABILITY_UNKNOWN', 'CURRENCY_INVALID']
+    : input.answerType === 'price'
+      ? ['PRICE_MISSING', 'CURRENCY_MISSING', 'CURRENCY_INVALID']
+      : ['PRICE_MISSING', 'CURRENCY_MISSING', 'CURRENCY_INVALID', 'AVAILABILITY_UNKNOWN']);
+  const invalidProduct = deduplicatedProductCards.some((card) => card.warnings.some((warning) => criticalWarnings.has(warning)));
   const humanRequested = /\b(human|person|agent|representative|team member)\b/i.test(input.query);
   const state = humanRequested ? 'human_handoff' : responseEvidence.length === 0 ? 'no_evidence' : conflict ? 'conflicting_evidence' : (!requiresSupportEvidence && invalidProduct) || (requiresSupportEvidence && !hasSupportEvidence) ? 'partially_supported' : 'supported';
   const fallback = state === 'partially_supported' && requiresSupportEvidence && !hasSupportEvidence

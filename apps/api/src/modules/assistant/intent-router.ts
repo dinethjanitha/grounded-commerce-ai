@@ -93,6 +93,10 @@ function inferCollectionMention(message: string): { mention: string; entityType:
 function normalizeCollectionSemantics(result: IntentRoutingResult, message: string): IntentRoutingResult {
   const raw = result.decision;
   if (raw.intent !== 'product_search' && raw.intent !== 'sales_discovery') return result;
+  // Commerce recovery has already established the request semantics from the
+  // complete customer message. Keep its reason code so telemetry reflects the
+  // actual recovery path rather than looking like a second collection pass.
+  if (raw.reason_code === 'SEMANTIC_COMMERCE_RECOVERY') return result;
   const text = compact(message);
   if (/\b[a-z]{2,}\s*\d{1,4}[a-z]?\b/i.test(text)) return result;
   const collectionCue = /\b(?:any|which|what|show|list|available|do you have|details?|information|tell me|options?|range|selection)\b/i.test(text);
@@ -106,8 +110,16 @@ function normalizeCollectionSemantics(result: IntentRoutingResult, message: stri
     || (collectionCue && [...text.matchAll(/\b[a-z][a-z'-]{3,}s\b/gi)].some((match) => !/^(?:details?|prices?|features?|specifications?|information|thanks?)$/i.test(match[0])));
   if (!collection && !pluralMention && !originalPlural) return result;
   const mention = collection?.mention || (rawMention && pluralMention ? rawMention : '');
+  // A plural collection without a product number is intentionally broad.
+  // The entity label is only retrieval metadata; hybrid search remains the
+  // authority and can match it across name, SKU, brand, and category fields.
+  // Prefer the parsed collection entity. A bare plural such as "watches" or
+  // "i phones" is a category; "Apple products" is a brand collection. Do
+  // not turn every plural noun into a brand merely because it ends in `s`.
   const entityType = collection?.entityType
-    || (raw.entity_type === 'brand' || raw.entity_type === 'category' ? raw.entity_type : pluralMention ? 'brand' : 'category');
+    || (pluralMention || originalPlural
+      ? (/(?:products?|items?|models?|options?)/i.test(text) ? 'brand' : 'category')
+      : (raw.entity_type === 'brand' || raw.entity_type === 'category' ? raw.entity_type : 'category'));
   return { ...result, decision: assistantIntentDecisionSchema.parse({
     ...raw,
     intent: 'product_search',
@@ -118,6 +130,104 @@ function normalizeCollectionSemantics(result: IntentRoutingResult, message: stri
     canonical_query: `${mention ? `${mention} ` : ''}products available in the catalog`,
     recommended_action: 'search_knowledge',
     reason_code: 'SEMANTIC_COLLECTION_REQUEST',
+  }) };
+}
+
+type CommerceRecovery = {
+  answerType: 'product_details' | 'price' | 'availability';
+  subject: string;
+  lookupMode: 'specific' | 'collection';
+  entityType: 'product' | 'brand' | 'category';
+  canonicalQuery: string;
+};
+
+function cleanCommerceSubject(value: string): string | null {
+  const subject = value
+    .replace(/[?!.,;:]+$/g, '')
+    .replace(/^\s*(?:any|some|the|your|our)\s+/i, '')
+    .replace(/\s+(?:in|from)\s+(?:your|the)\s+(?:store|shop|catalog|catalogue)\s*$/i, '')
+    .replace(/\s+(?:available|in stock)\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (subject.length < 2 || subject.length > 120) return null;
+  // Reject conversational remnants while leaving catalog vocabulary entirely
+  // open-ended. Retrieval, not this parser, decides whether the subject exists.
+  if (/^(?:you|u|i|we|they|me|us)\b/i.test(subject) || /\b(?:help me|can you|could you|please help|something else)\b/i.test(subject)) return null;
+  if (!/[\p{L}\p{N}]/u.test(subject)) return null;
+  return subject;
+}
+
+/** Recover an obvious commerce request when a provider returns out_of_scope or
+ * a social/recommendation label. This recognizes request grammar only; it
+ * never recognizes or invents catalog entities. */
+function recoverCommerceRequest(message: string, result: IntentRoutingResult): IntentRoutingResult {
+  const text = compact(message);
+  // A provider decision with a specific factual answer type is already a
+  // usable semantic interpretation. Recovery is reserved for missing or
+  // clearly non-commerce classifications, so grammar fallbacks cannot turn a
+  // price request into generic product details.
+  if (result.decision.intent === 'product_search'
+    && ['price', 'availability', 'comparison', 'warranty', 'support'].includes(result.decision.answer_type)) return result;
+  const patterns: Array<{ answerType: CommerceRecovery['answerType']; match: RegExp; subjectIndex: number }> = [
+    { answerType: 'price', match: /\bhow much (?:is|are|does|do)\s+(.+?)(?:\s+cost)?[?!.,]*$/i, subjectIndex: 1 },
+    { answerType: 'price', match: /\b(?:what(?:'s| is) the|tell me the)\s+(?:price|cost)\s+(?:of|for)\s+(.+?)[?!.,]*$/i, subjectIndex: 1 },
+    { answerType: 'availability', match: /\b(?:is|are)\s+(.+?)\s+(?:available|in stock)[?!.,]*$/i, subjectIndex: 1 },
+    { answerType: 'availability', match: /\b(?:do you have|have you got)\s+(.+?)[?!.,]*$/i, subjectIndex: 1 },
+    { answerType: 'product_details', match: /\b(?:tell me about|details? (?:about|of|for)|information (?:about|on|for)|more information (?:about|on|for))\s+(.+?)[?!.,]*$/i, subjectIndex: 1 },
+  ];
+  let matched: CommerceRecovery | null = null;
+  for (const pattern of patterns) {
+    const match = text.match(pattern.match);
+    const subject = match ? cleanCommerceSubject(match[pattern.subjectIndex]) : null;
+    if (!subject) continue;
+    const collectionCue = pattern.answerType === 'availability'
+      && (/\b(?:what|which|any|list|show)\b/i.test(text)
+        || /\b(?:products?|items?|models?|options?|range|selection)\b/i.test(subject)
+        || /\b[a-z][a-z'-]{3,}s\b$/i.test(subject));
+    const entityType = collectionCue
+      ? /\b(?:products?|items?|models?|options?)\b/i.test(subject) ? 'brand' : 'category'
+      : 'product';
+    matched = {
+      answerType: pattern.answerType,
+      subject,
+      lookupMode: collectionCue ? 'collection' : 'specific',
+      entityType,
+      canonicalQuery: pattern.answerType === 'price'
+        ? `What is the price of ${subject}?`
+        : pattern.answerType === 'availability'
+          ? `Is ${subject} available?`
+          : `What details are available for ${subject}?`,
+    };
+    break;
+  }
+  // Collection questions commonly use "what <category> do you have" and do
+  // not match the specific availability grammar above.
+  if (!matched) {
+    const collectionMatch = text.match(/\b(?:what|which)\s+(.+?)\s+do you have[?!.,]*$/i)
+      || text.match(/\b(?:what|which)\s+(.+?)\s+(?:are|is) available[?!.,]*$/i);
+    const subject = collectionMatch ? cleanCommerceSubject(collectionMatch[1]) : null;
+    if (subject) matched = { answerType: 'product_details', subject, lookupMode: 'collection', entityType: /\b(?:products?|items?|models?|options?)\b/i.test(subject) ? 'brand' : 'category', canonicalQuery: `${subject} products available in the catalog` };
+  }
+  if (!matched) return result;
+  const raw = result.decision;
+  return { ...result, decision: assistantIntentDecisionSchema.parse({
+    ...raw,
+    intent: 'product_search',
+    confidence: Math.max(raw.confidence, 0.82),
+    route: 'provider',
+    reason_code: 'SEMANTIC_COMMERCE_RECOVERY',
+    speech_act: 'question',
+    answer_type: matched.answerType,
+    scope: matched.lookupMode === 'collection' ? 'summary' : 'specific',
+    product_mentions: [matched.subject],
+    entity_type: matched.entityType,
+    lookup_mode: matched.lookupMode,
+    canonical_query: matched.canonicalQuery,
+    conversation_goal: 'get_information',
+    requested_information: [matched.answerType === 'price' ? 'current price' : matched.answerType === 'availability' ? 'availability' : 'product details'],
+    missing_information: [],
+    recommended_action: 'search_knowledge',
+    casual_reply: null,
   }) };
 }
 
@@ -244,7 +354,7 @@ export class IntentRouter {
     // incidental words. This keeps broken English, mixed scripts, and new
     // customer phrasing on the same semantic policy path.
     const semanticResult = await this.provider.classify(message,locale,context);
-    const semantic=normalizeCurrentMessageDecision(normalizeCollectionSemantics(preserveFactualSemanticDecision(semanticResult, message), message), message);
+    const semantic=normalizeCurrentMessageDecision(normalizeCollectionSemantics(recoverCommerceRequest(message, preserveFactualSemanticDecision(semanticResult, message)), message), message);
     if(isUsableSemanticDecision(semantic, message)){
       if(semantic.decision.intent==='human_request')return {...semantic,decision:assistantIntentDecisionSchema.parse({...semantic.decision,reason_code:'SEMANTIC_HANDOFF_ACCEPTED'})};
       return semantic;

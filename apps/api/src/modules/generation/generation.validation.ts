@@ -31,6 +31,31 @@ function evidenceForNumericClaim(request: GroundedGenerationRequest, claim: stri
   return compactNumeric(blocks.map((block) => block.content).join(' '));
 }
 
+// Product/model identifiers are entity references, not independently asserted
+// business facts. A query such as "iPhone 12" therefore must not be rejected
+// merely because the generated answer repeats "12" while prices, durations,
+// percentages, and other factual quantities remain subject to evidence.
+function isModelIdentifierClaim(request: GroundedGenerationRequest, answer: string, index: number, claim: string) {
+  if (/[\u0024\u20ac\u00a3\u00a5%]/.test(claim) || /\b(?:calendar|business|working)?\s*(?:days?|weeks?|months?|years?|hours?|units?|items?)\b/i.test(claim)) return false;
+  const number = claim.replace(/[^\d]/g, '');
+  if (!number) return false;
+  const identityLines = request.evidence_blocks
+    .filter((block) => block.source_type === 'product')
+    .flatMap((block) => block.content.split(/\r?\n/))
+    .filter((line) => /^(?:product|sku|brand|category)\s*:/i.test(line));
+  const identityContext = [request.user_query, ...identityLines].join(' ');
+  const modelNumbers = new Set<string>();
+  const modelPattern = /\b[\p{L}][\p{L}\d_-]{1,30}\s*(\d{1,4}[a-z]?)\b/giu;
+  for (const match of identityContext.matchAll(modelPattern)) modelNumbers.add(match[1].replace(/[^\d]/g, ''));
+  if (!modelNumbers.has(number)) return false;
+  // The same model number must be attached to an entity in the generated
+  // sentence; this prevents a nearby word such as "costs 20" from qualifying.
+  const before = answer.slice(Math.max(0, index - 40), index);
+  const after = answer.slice(index + claim.length, index + claim.length + 40);
+  const attached = new RegExp(`\\b[\\p{L}][\\p{L}\\d_-]{1,30}\\s*${number}[a-z]?\\b`, 'iu');
+  return attached.test(`${before}${claim}${after}`);
+}
+
 function isInlineCitationMarker(answer: string, index: number, claim: string) {
   return answer.slice(Math.max(0, index - 1), index) === '['
     && answer.slice(index + claim.length, index + claim.length + 1) === ']';
@@ -121,12 +146,14 @@ export function finalizeGeneratedResponse(
     const claim = match[0];
     if (isInlineCitationMarker(parsed.answer, match.index, claim)) continue;
     const compact = compactNumeric(claim);
-    if (compact && !evidenceForNumericClaim(request, claim).includes(compact)) throw new Error('UNSUPPORTED_NUMERIC_CLAIM');
+    if (compact && !isModelIdentifierClaim(request, parsed.answer, match.index, claim)
+      && !evidenceForNumericClaim(request, claim).includes(compact)) throw new Error('UNSUPPORTED_NUMERIC_CLAIM');
   }
   for (const match of parsed.answer.matchAll(currencyCodeClaimPattern)) {
     const claim = match[0];
     const compact = compactNumeric(claim);
-    if (compact && !evidenceForNumericClaim(request, claim).includes(compact)) throw new Error('UNSUPPORTED_NUMERIC_CLAIM');
+    if (compact && !isModelIdentifierClaim(request, parsed.answer, match.index, claim)
+      && !evidenceForNumericClaim(request, claim).includes(compact)) throw new Error('UNSUPPORTED_NUMERIC_CLAIM');
   }
   for (const code of parsed.answer.match(productCodePattern) || []) {
     if (!evidenceText.includes(normalized(code))) throw new Error('UNSUPPORTED_PRODUCT_CODE');

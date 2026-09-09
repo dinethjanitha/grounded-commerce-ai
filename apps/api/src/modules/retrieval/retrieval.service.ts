@@ -107,7 +107,12 @@ export class RetrievalService {
     let result: { results?: unknown[] };
     let filteredFailure: RetrievalServiceError | null = null;
     try {
-      const collectionFilter = lookupMode === 'collection' && entityType === 'brand' && input.productMentions?.[0] ? { brand: input.productMentions[0] } : lookupMode === 'collection' && entityType === 'category' && input.productMentions?.[0] ? { category: input.productMentions[0] } : {};
+      // Catalog fields vary across tenant imports. Use language as the first
+      // narrowing filter and let the hybrid search resolve a collection name
+      // across product name, SKU, brand, and category. An equality filter
+      // here would incorrectly hide products when, for example, iPhone is
+      // stored in the product name rather than the brand field.
+      const collectionFilter = {};
       result = await RetrievalService.search(tenantId, { query, limit: lookupMode === 'collection' ? 10 : 5, filters:{language, ...collectionFilter}, exact_match: false, strategy: 'reranked' }, requestId) as { results?: unknown[] };
     } catch (error) {
       filteredFailure = error instanceof RetrievalServiceError ? error : new RetrievalServiceError(503, 'Retrieval service is unavailable.', 'RAG_FILTERED_REQUEST_FAILED', true);
