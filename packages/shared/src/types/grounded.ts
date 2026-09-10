@@ -1,9 +1,17 @@
 import { z } from 'zod';
+import { assistantLanguageMixIntensitySchema, assistantLanguageModeSchema } from './language.js';
 
 export const groundedStateSchema = z.enum(['supported', 'partially_supported', 'no_evidence', 'conflicting_evidence', 'unsafe_product_data', 'human_handoff']);
 export const fallbackCodeSchema = z.enum(['NO_EVIDENCE', 'INSUFFICIENT_EVIDENCE', 'CONFLICTING_EVIDENCE', 'PRODUCT_DETAILS_INCOMPLETE', 'HUMAN_HANDOFF', 'PROVIDER_UNAVAILABLE', 'INVALID_GENERATED_OUTPUT']);
 export const channelSchema = z.enum(['playground', 'web', 'whatsapp']);
-export const groundedResponseStyleSchema = z.object({ tone: z.enum(['professional','friendly','warm','concise']), length: z.enum(['short','balanced','detailed']), objective: z.enum(['assist','recommend','convert']) }).strict();
+export const groundedResponseStyleSchema = z.object({
+  tone: z.enum(['professional','friendly','warm','concise']),
+  length: z.enum(['short','balanced','detailed']),
+  objective: z.enum(['assist','recommend','convert']),
+  language_mode: assistantLanguageModeSchema.default('follow_customer'),
+  secondary_locale: z.string().regex(/^[A-Za-z]{2}(?:-(?:[A-Za-z]{2}|[A-Za-z]{4}))?$/).nullable().default(null),
+  mix_intensity: assistantLanguageMixIntensitySchema.default('light'),
+}).strict();
 
 export const conversationContextSchema = z.object({
   summary_version: z.literal('conversation-summary-v1').nullable(),
@@ -56,7 +64,7 @@ export const resolutionContextSchema = z.object({
 }).strict();
 
 export const groundedGenerationRequestSchema = z.object({
-  template_version: z.string().regex(/^4\.3\.\d+$/), system_safety_policy: z.string().min(1), user_query: z.string().min(1).max(2_000), answer_type: z.enum(['general', 'product_details', 'price', 'availability', 'warranty', 'support', 'comparison', 'language_change', 'handoff']).default('general'), request_scope: z.enum(['specific','summary','all']).default('summary'), response_style: groundedResponseStyleSchema.default({tone:'friendly',length:'balanced',objective:'assist'}), brand_context: z.object({ name: z.string().max(255) }).strict(), evidence_blocks: z.array(z.object({ reference_id: z.string().regex(/^e\d+$/), content: z.string().min(1).max(50_000), source_type: z.enum(['product', 'faq', 'policy', 'article']) }).strict()).max(3), evidence_references: z.array(groundedEvidenceReferenceSchema).max(3), allowed_response_schema: z.literal('GroundedResponse'), product_card_rules: z.array(z.string()), citation_rules: z.array(z.string()), fallback_rules: z.array(z.string()), locale: z.string().regex(/^[A-Za-z]{2}(?:-(?:[A-Za-z]{2}|[A-Za-z]{4}))?$/), channel: channelSchema, conversation_context: conversationContextSchema.optional(), conversation_plan: conversationPlanContextSchema.optional(), resolution_context: resolutionContextSchema.optional(), state: groundedStateSchema,
+  template_version: z.string().regex(/^4\.3\.\d+$/), system_safety_policy: z.string().min(1), user_query: z.string().min(1).max(2_000), answer_type: z.enum(['general', 'product_details', 'price', 'availability', 'warranty', 'support', 'comparison', 'language_change', 'handoff']).default('general'), request_scope: z.enum(['specific','summary','all']).default('summary'), response_style: groundedResponseStyleSchema.default({tone:'friendly',length:'balanced',objective:'assist',language_mode:'follow_customer',secondary_locale:null,mix_intensity:'light'}), brand_context: z.object({ name: z.string().max(255) }).strict(), evidence_blocks: z.array(z.object({ reference_id: z.string().regex(/^e\d+$/), content: z.string().min(1).max(50_000), source_type: z.enum(['product', 'faq', 'policy', 'article']) }).strict()).max(3), evidence_references: z.array(groundedEvidenceReferenceSchema).max(3), allowed_response_schema: z.literal('GroundedResponse'), product_card_rules: z.array(z.string()), citation_rules: z.array(z.string()), fallback_rules: z.array(z.string()), locale: z.string().regex(/^[A-Za-z]{2}(?:-(?:[A-Za-z]{2}|[A-Za-z]{4}))?$/), channel: channelSchema, conversation_context: conversationContextSchema.optional(), conversation_plan: conversationPlanContextSchema.optional(), resolution_context: resolutionContextSchema.optional(), state: groundedStateSchema,
 }).strict();
 
 export type GroundedEvidenceReference = z.infer<typeof groundedEvidenceReferenceSchema>;

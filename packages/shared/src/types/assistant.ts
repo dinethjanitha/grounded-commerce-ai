@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { conversationLocaleSchema } from './conversation.js';
 import { groundedResponseSchema } from './grounded.js';
+import { assistantLanguageMixIntensitySchema, assistantLanguageModeSchema } from './language.js';
 
 export const assistantTurnKindSchema = z.enum(['social', 'grounded', 'clarification', 'action', 'handoff', 'boundary']);
 export const assistantIntentSchema = z.enum([
@@ -122,9 +123,18 @@ export const assistantProfileSchema = z.object({
   tone: z.enum(['professional', 'friendly', 'warm', 'concise']), response_length: z.enum(['short', 'balanced', 'detailed']),
   welcome_enabled: z.boolean(), welcome_message: z.string().trim().max(500), goodbye_enabled: z.boolean(), goodbye_message: z.string().trim().max(500),
   default_locale: conversationLocaleSchema, supported_locales: z.array(conversationLocaleSchema).min(1).max(20),
+  language_mode: assistantLanguageModeSchema.default('follow_customer'), secondary_locale: conversationLocaleSchema.nullable().default(null),
+  mix_intensity: assistantLanguageMixIntensitySchema.default('light'),
   sales_objective: z.enum(['assist', 'recommend', 'convert']), cta_wording: z.string().trim().min(1).max(200),
   handoff_wording: z.string().trim().min(1).max(300), enabled_capabilities: z.array(assistantCapabilitySchema).max(3),
-}).strict().refine((value) => value.supported_locales.includes(value.default_locale), { path: ['supported_locales'], message: 'Supported locales must include the default locale.' });
+}).strict().superRefine((value, ctx) => {
+  if (!value.supported_locales.includes(value.default_locale)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['supported_locales'], message: 'Supported locales must include the default locale.' });
+  if (value.language_mode === 'mixed') {
+    if (!value.secondary_locale) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['secondary_locale'], message: 'A secondary language is required for mixed language mode.' });
+    else if (!value.supported_locales.includes(value.secondary_locale)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['secondary_locale'], message: 'The secondary language must be supported.' });
+    else if (value.secondary_locale === value.default_locale) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['secondary_locale'], message: 'The secondary language must differ from the default language.' });
+  }
+});
 
 export const assistantIntentDecisionSchema = z.object({
   intent: assistantIntentSchema, confidence: assistantConfidenceSchema, route: z.enum(['deterministic', 'provider', 'safe_default']),

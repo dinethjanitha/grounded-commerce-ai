@@ -3,6 +3,10 @@ import { z } from 'zod';
 export const customerLocaleSchema = z.enum(['en', 'si', 'si-Latn', 'ta', 'ta-Latn']);
 export type CustomerLocale = z.infer<typeof customerLocaleSchema>;
 export type CustomerLanguageStyle = 'english' | 'sinhala_script' | 'sinhala_romanized' | 'tamil_script' | 'tamil_romanized';
+export const assistantLanguageModeSchema = z.enum(['follow_customer', 'default_locale', 'mixed']);
+export const assistantLanguageMixIntensitySchema = z.enum(['light', 'balanced', 'strong']);
+export type AssistantLanguageMode = z.infer<typeof assistantLanguageModeSchema>;
+export type AssistantLanguageMixIntensity = z.infer<typeof assistantLanguageMixIntensitySchema>;
 
 export const customerLocaleOptions: ReadonlyArray<{ locale: CustomerLocale; label: string; language: 'en' | 'si' | 'ta'; style: CustomerLanguageStyle }> = [
   { locale: 'en', label: 'English', language: 'en', style: 'english' },
@@ -71,6 +75,23 @@ export function languageInstruction(locale: string) {
   if (style === 'tamil_script') return 'Reply naturally in Tamil script. Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly as supplied.';
   if (style === 'tamil_romanized') return 'Reply in natural Romanized Tamil using English letters, matching the customer style. Do not answer in Tamil script. Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly as supplied.';
   return 'Reply naturally in English. Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly as supplied.';
+}
+
+export function responseLanguageInstruction(input: {
+  locale: string;
+  mode?: AssistantLanguageMode;
+  secondaryLocale?: string | null;
+  mixIntensity?: AssistantLanguageMixIntensity;
+}) {
+  const base = languageInstruction(input.locale);
+  if (input.mode !== 'mixed' || !input.secondaryLocale || input.secondaryLocale === input.locale) return base;
+  const secondary = languageInstruction(input.secondaryLocale).replace(/^Reply (?:naturally )?/i, '').replace(/\.$/, '');
+  const intensity = input.mixIntensity === 'strong'
+    ? 'Use the secondary language frequently while keeping the response easy to understand.'
+    : input.mixIntensity === 'balanced'
+      ? 'Use a natural, balanced blend of both languages.'
+      : 'Use the secondary language lightly for short, natural phrases where it improves warmth.';
+  return `${base} Also blend in ${secondary}. ${intensity} Code-switch naturally; do not translate every sentence or force a fixed ratio. Keep legal, policy, price, stock, and safety details unambiguous. Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly as supplied.`;
 }
 
 export function detectRequestedLocale(message: string): CustomerLocale | null {
