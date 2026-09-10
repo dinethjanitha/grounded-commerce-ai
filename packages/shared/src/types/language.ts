@@ -93,7 +93,43 @@ export function languageInstruction(locale: string) {
   if (style === 'sinhala_romanized') return 'Reply in natural Sri Lankan Singlish (natural Romanized Sinhala code-switching using English letters, matching the customer style). Keep technical specifications, brand names, product titles, prices, currencies, and URLs in English (e.g., "128GB", "Rs. 245,000", "1-year warranty", "in stock") combined with natural Sinhala Romanized grammar, connectors, and conversational phrasing (e.g., "Me item eka stock thiyenawa", "Mila Rs. 245,000 wenawa", "Oyata thawa wisthara oneda?"). Do not answer in Sinhala script. Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly as supplied.';
   if (style === 'tamil_script') return 'Reply naturally in Tamil script. Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly as supplied.';
   if (style === 'tamil_romanized') return 'Reply in natural Sri Lankan Tanglish (natural Romanized Tamil code-switching using English letters, matching the customer style). Keep technical specifications, brand names, product titles, prices, currencies, and URLs in English (e.g., "128GB", "Rs. 245,000", "1-year warranty", "in stock") combined with natural Tamil Romanized grammar, connectors, and conversational phrasing (e.g., "Intha item stock irukku", "Vilai Rs. 245,000 aagum", "Ungalukku vera details venuma?"). Do not answer in Tamil script. Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly as supplied.';
-  return 'Reply naturally in English. Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly as supplied.';
+  return 'Reply naturally in English. Do not include phrases or translations in other languages. Preserve product names, SKUs, prices, currencies, URLs, and citation labels exactly as supplied.';
+}
+
+/**
+ * Resolves the secondary mixing language dynamically based on the primary customer locale.
+ * - In natural commercial code-switching, local languages (Sinhala, Tamil, etc.) pair with English as the commercial bridge language.
+ * - When the customer speaks English, default is always pure English with NO secondary local language, until the customer uses their language.
+ * - Prevents language clashes (never mixes a language with itself, and never mixes Sinhala into Tamil or vice-versa).
+ */
+export function resolveSecondaryLocale(input: {
+  primaryLocale: string;
+  configuredSecondary?: string | null;
+  defaultLocale?: string | null;
+  supportedLocales?: string[];
+}): string | null {
+  const primary = input.primaryLocale;
+  const configured = input.configuredSecondary || null;
+  const supported = input.supportedLocales || [];
+
+  // When customer is speaking English, default is always English. Do not mix in local languages before the customer speaks them.
+  if (primary === 'en') {
+    return null;
+  }
+
+  // If customer is speaking a local language (Sinhala, Tamil, etc.), English is the universal commercial code-switching partner.
+  if (primary.startsWith('si') || primary.startsWith('ta')) {
+    if (supported.length === 0 || supported.includes('en')) {
+      return 'en';
+    }
+  }
+
+  // For any other language, return configured secondary if it differs from primary and is supported
+  if (configured && configured !== primary && (supported.length === 0 || supported.includes(configured))) {
+    return configured;
+  }
+
+  return null;
 }
 
 export function responseLanguageInstruction(input: {
@@ -103,8 +139,13 @@ export function responseLanguageInstruction(input: {
   mixIntensity?: AssistantLanguageMixIntensity;
 }) {
   const base = languageInstruction(input.locale);
-  if (input.mode !== 'mixed' || !input.secondaryLocale || input.secondaryLocale === input.locale) return base;
-  const secondary = languageInstruction(input.secondaryLocale).replace(/^Reply (?:naturally )?/i, '').replace(/\.$/, '');
+  if (input.mode !== 'mixed' || input.locale === 'en') return base;
+  const secondaryLocale = resolveSecondaryLocale({
+    primaryLocale: input.locale,
+    configuredSecondary: input.secondaryLocale,
+  });
+  if (!secondaryLocale || secondaryLocale === input.locale) return base;
+  const secondary = languageInstruction(secondaryLocale).replace(/^Reply (?:naturally )?(?:in )?/i, '').replace(/\.$/, '');
   const intensity = input.mixIntensity === 'strong'
     ? 'Use the secondary language frequently while keeping the response easy to understand.'
     : input.mixIntensity === 'balanced'

@@ -118,11 +118,11 @@ const prepared = buildGroundedContract({
   evidence: [],
 });
 assert.equal(prepared.request.request_scope, 'all');
-assert.deepEqual(prepared.request.response_style, { tone: 'warm', length: 'detailed', objective: 'assist' });
+assert.deepEqual(prepared.request.response_style, { tone: 'warm', length: 'detailed', objective: 'assist', language_mode: 'follow_customer', secondary_locale: null, mix_intensity: 'light' });
 const generationRequest = buildOpenRouterRequest(prepared.request, 'test/model', 500);
 const generationInput = JSON.parse(generationRequest.messages[1].content);
 assert.equal(generationInput.request_scope, 'all');
-assert.deepEqual(generationInput.response_style, { tone: 'warm', length: 'detailed', objective: 'assist' });
+assert.deepEqual(generationInput.response_style, { tone: 'warm', length: 'detailed', objective: 'assist', language_mode: 'follow_customer', secondary_locale: null, mix_intensity: 'light' });
 assert.match(generationInput.task, /include every relevant fact supported by the supplied evidence/i);
 
 const appleCollection = buildGroundedContract({

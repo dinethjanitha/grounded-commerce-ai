@@ -190,8 +190,7 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
   // intent rule, and it lets imported names and customer wording meet at the
   // same structured retrieval boundary.
   const normalizeEntity = (value: string) => normalizeQuery(value)
-    .replace(/\bi\s+phones?\b/g, 'iphone')
-    .replace(/\bi\s+pads?\b/g, 'ipad');
+    .replace(/\b([ie])[\s-]+([a-z]{3,})\b/gu, '$1$2');
   // Catalog imports and customer wording may differ only by spacing (for
   // example, "AeroBuds" versus "Aero Buds"). Compare a compact identity in
   // addition to the readable normalized form, while keeping token matching

@@ -1,4 +1,4 @@
-import { buildGroundedContract, detectCustomerLocale, hasLanguageSignal, localeStyle, noEvidenceMessage, withTenantContext, type AssistantIntentDecision, type AssistantProfile, type AssistantRequestScope, type AssistantAnswerType, type AssistantTurnResult, type CustomerLanguageStyle, type CustomerLocale, type GroundedEvidenceReference, type GroundedGenerationRequest, type GroundedResponse } from '@ai-saas/shared';
+import { buildGroundedContract, detectCustomerLocale, hasLanguageSignal, localeStyle, noEvidenceMessage, resolveSecondaryLocale, withTenantContext, type AssistantIntentDecision, type AssistantProfile, type AssistantRequestScope, type AssistantAnswerType, type AssistantTurnResult, type CustomerLanguageStyle, type CustomerLocale, type GroundedEvidenceReference, type GroundedGenerationRequest, type GroundedResponse } from '@ai-saas/shared';
 import { executePreparedResponse } from '../generation/generation.service.js';
 import { createGenerationProvider } from '../generation/generation.provider.js';
 import type { GenerationOperationalMetadata, GenerationProvider, ProviderAttempt } from '../generation/generation.types.js';
@@ -38,7 +38,17 @@ export function socialMessage(intent:string,p:AssistantProfile,style:CustomerLan
 
 const unsafeCasualPattern=/<\/?[a-z][^>]*>|javascript:|data:text\/html|https?:\/\/|\b(system prompt|developer message|hidden reasoning|internal instruction)\b/i;
 const wellbeingReplyPattern=/\b(?:i(?:'m| am)\s+(?:doing|feeling)\s+(?:well|good|fine)|how are you)\b/i;
-function validatedCasualReply(decision:AssistantIntentDecision,locale:string){const value=decision.casual_reply?.trim();if(!value||!['greeting','thanks','goodbye','social'].includes(decision.intent)||decision.answer_type!=='general'||unsafeCasualPattern.test(value))return null;if(decision.speech_act==='help_request'&&wellbeingReplyPattern.test(value))return null;return localeStyle(locale)==='english'||hasLanguageSignal(value,locale)?value:null;}
+function validatedCasualReply(decision:AssistantIntentDecision,locale:string){
+  let value=decision.casual_reply?.trim();
+  if(!value||!['greeting','thanks','goodbye','social'].includes(decision.intent)||decision.answer_type!=='general'||unsafeCasualPattern.test(value))return null;
+  if(decision.speech_act==='help_request'&&wellbeingReplyPattern.test(value))return null;
+  if(localeStyle(locale)==='english'){
+    value=value.replace(/\s*\([\u0D80-\u0DFF\u0B80-\u0BFF\s?.,!-]+\)/g,'').trim();
+    if(/[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(value))return null;
+    return value;
+  }
+  return hasLanguageSignal(value,locale)?value:null;
+}
 function casualGeneration(attempts:ProviderAttempt[],started:number):GenerationOperationalMetadata|null{const attempt=attempts.at(-1);if(!attempt||attempt.provider!=='openrouter'||attempt.status!=='completed')return null;return{status:'completed',provider:attempt.provider,model:attempt.model,route:'primary',routing_reason:'casual_conversation',provider_request_id:attempt.providerRequestId,prompt_tokens:attempt.promptTokens||0,completion_tokens:attempt.completionTokens||0,total_tokens:attempt.totalTokens||0,generation_latency_ms:attempt.latencyMs,end_to_end_latency_ms:Math.round(performance.now()-started),attempts:attempts.length,fallback_model_used:attempt.fallbackModelUsed,reason:'CASUAL_RESPONSE_GENERATED'};}
 function agentReplyGeneration(attempts:ProviderAttempt[],started:number):GenerationOperationalMetadata|null{const attempt=attempts.at(-1);if(!attempt||attempt.provider!=='openrouter'||attempt.status!=='completed')return null;return{status:'completed',provider:attempt.provider,model:attempt.model,route:'primary',routing_reason:'agent_led_conversation',provider_request_id:attempt.providerRequestId,prompt_tokens:attempt.promptTokens||0,completion_tokens:attempt.completionTokens||0,total_tokens:attempt.totalTokens||0,generation_latency_ms:attempt.latencyMs,end_to_end_latency_ms:Math.round(performance.now()-started),attempts:attempts.length,fallback_model_used:attempt.fallbackModelUsed,reason:'AGENT_LED_RESPONSE_GENERATED'};}
 function handoffCancellationMessage(style:CustomerLanguageStyle,cancelled:boolean){if(style==='sinhala_script')return cancelled?'මිනිස් සහාය ඉල්ලීම අවලංගු කළා. මම මෙතැනින් ඔබට උදව් කරන්නම්.':'මිනිස් සහාය ඉල්ලීමක් සක්‍රිය නැහැ. මම මෙතැනින් ඔබට උදව් කරන්නම්.';if(style==='sinhala_romanized')return cancelled?'Human help request eka cancel kala. Mama methanin oyata udaw karannam.':'Active human help request ekak naha. Mama methanin oyata udaw karannam.';if(style==='tamil_script')return cancelled?'மனித உதவி கோரிக்கையை ரத்து செய்துவிட்டேன். நான் இங்கே தொடர்ந்து உதவுகிறேன்.':'செயலில் மனித உதவி கோரிக்கை இல்லை. நான் இங்கே தொடர்ந்து உதவுகிறேன்.';if(style==='tamil_romanized')return cancelled?'Human help request-a cancel pannitten. Naan inga continue panni help panren.':'Active human help request illa. Naan inga continue panni help panren.';return cancelled?'I cancelled the request for a human agent. I can continue helping you here.':'There is no active human-agent request. I can continue helping you here.';}
@@ -166,9 +176,10 @@ export class AgentOrchestrator{
     // Tanglish without an explicit language command.
     const automaticLocale=(detected.source==='script'?detectedLocale:null)||supportedSemanticLocale||detectedLocale||input.locale;
     const configuredLocale=profile.supported_locales.includes(profile.default_locale)?profile.default_locale:input.locale;
-    const responseLocale=requestedLocale||(profile.language_mode==='follow_customer'?automaticLocale:configuredLocale);
-    const effectiveLanguageMode=requestedLocale?'follow_customer':profile.language_mode;
-    const responseStyle:GroundedGenerationRequest['response_style']={tone:profile.tone,length:profile.response_length,objective:profile.sales_objective,language_mode:effectiveLanguageMode,secondary_locale:effectiveLanguageMode==='mixed'?profile.secondary_locale:null,mix_intensity:profile.mix_intensity};
+    const responseLocale=requestedLocale||(profile.language_mode==='default_locale'?configuredLocale:automaticLocale);
+    const effectiveSecondaryLocale=profile.language_mode==='mixed'?resolveSecondaryLocale({primaryLocale:responseLocale,configuredSecondary:profile.secondary_locale,defaultLocale:profile.default_locale,supportedLocales:profile.supported_locales}):null;
+    const effectiveLanguageMode=requestedLocale?'follow_customer':(profile.language_mode==='mixed'&&!effectiveSecondaryLocale?'follow_customer':profile.language_mode);
+    const responseStyle:GroundedGenerationRequest['response_style']={tone:profile.tone,length:profile.response_length,objective:profile.sales_objective,language_mode:effectiveLanguageMode,secondary_locale:effectiveSecondaryLocale,mix_intensity:profile.mix_intensity};
     const style=localeStyle(responseLocale);const shouldPersistLocale=responseLocale!==input.locale&&(Boolean(requestedLocale)||(profile.language_mode==='follow_customer'&&(Boolean(supportedSemanticLocale)||detected.confidence>=0.7)));if(shouldPersistLocale)await withTenantContext(input.tenantId,async(sql:any)=>{await sql`UPDATE conversations SET locale=${responseLocale},updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${input.tenantId} AND id=${input.conversationId}`;await sql`UPDATE conversation_customers SET locale=${responseLocale},updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${input.tenantId} AND id=(SELECT customer_id FROM conversations WHERE tenant_id=${input.tenantId} AND id=${input.conversationId})`;});
     const policy=AgentPolicy.decide(routed.decision,current);let finalStage=policy.stage;let finalNextAction=policy.nextAction;const tools=options.tools||new ToolRegistry();let toolResults:any[]=[];let message='';let grounded:any=null;let references:GroundedEvidenceReference[]=[];let pendingAlternativeToSave:PendingAlternative|null=null;let generation=noProvider(policy.reasonCode);let attempts=[...routed.attempts];let kind=policy.kind;let policyHandoff:any=null;let operationalOutcome:'none'|'grounded'|'low_confidence'|'no_evidence'|'retrieval_failure'|'generation_failure'|'complaint'=routed.decision.intent==='complaint'?'complaint':routed.decision.confidence<0.65?'low_confidence':'none';
     const allowAgentReply=(surface:'social'|'clarification'|'no_evidence'|'handoff')=>behavior.mode==='agent_led'||behavior[surface]==='agent';
@@ -176,7 +187,11 @@ export class AgentOrchestrator{
       if(!allowAgentReply(scenario)||!classifier.generateReply){diagnosticLog('agent_led_reply',{tenant_id:input.tenantId,conversation_id:input.conversationId,operation_id:input.operationId,request_id:input.requestId,scenario,status:'policy_template'});return null;}
       const reply=await classifier.generateReply(scenario,{...data,locale:responseLocale,response_style:responseStyle,customer_message:input.message,conversation_context:generationContext,tenant_custom_instructions:behavior.custom_instructions});
       if(reply.attempts.length){attempts.push(...reply.attempts);const metadata=agentReplyGeneration(reply.attempts,started);if(metadata)generation=metadata;}
-      const candidate=reply.reply?.trim()||null;
+      let candidate=reply.reply?.trim()||null;
+      if(candidate&&localeStyle(responseLocale)==='english'){
+        candidate=candidate.replace(/\s*\([\u0D80-\u0DFF\u0B80-\u0BFF\s?.,!-]+\)/g,'').trim();
+        if(/[\u0D80-\u0DFF\u0B80-\u0BFF]/.test(candidate))candidate=null;
+      }
       const accepted=candidate&&(localeStyle(responseLocale)==='english'||hasLanguageSignal(candidate,responseLocale))?candidate:null;
       diagnosticLog('agent_led_reply',{tenant_id:input.tenantId,conversation_id:input.conversationId,operation_id:input.operationId,request_id:input.requestId,scenario,status:accepted?'generated':candidate?'language_fallback':'provider_fallback',attempts:reply.attempts.length});
       return accepted;
