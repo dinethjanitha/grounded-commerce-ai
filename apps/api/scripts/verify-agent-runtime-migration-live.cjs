@@ -9,7 +9,7 @@ if (!databaseUrl) throw new Error('MIGRATION_DATABASE_URL or DATABASE_URL is req
 const sql = postgres(databaseUrl, { max: 1 });
 
 async function main() {
-  const [tables, policies, trigger, migration, grants] = await Promise.all([
+  const [tables, policies, trigger, migration, telemetryFunction, grants] = await Promise.all([
     sql.unsafe(`
       SELECT c.relname AS name, c.relforcerowsecurity AS force_rls
       FROM pg_class c
@@ -31,7 +31,14 @@ async function main() {
     sql.unsafe(`
       SELECT name
       FROM schema_migrations
-      WHERE name = '0069_agent_runtime_telemetry.sql'
+      WHERE name IN (
+        '0069_agent_runtime_telemetry.sql',
+        '0070_agent_runtime_telemetry_retention_purge_compatibility.sql'
+      )
+      ORDER BY name
+    `),
+    sql.unsafe(`
+      SELECT pg_get_functiondef('public.reject_agent_runtime_telemetry_mutation()'::regprocedure) AS definition
     `),
     sql.unsafe(`
       SELECT has_table_privilege('ai_saas_app', 'public.agent_runtime_runs', 'INSERT') AS runs_insert,
@@ -50,12 +57,15 @@ async function main() {
   }
   if (policies.length !== 2) throw new Error('Tenant isolation policies are missing.');
   if (trigger.length < 2) throw new Error('Append-only telemetry trigger is missing.');
-  if (migration.length !== 1) throw new Error('Migration 0069 is not recorded as applied.');
+  if (migration.length !== 2) throw new Error('Migrations 0069 and 0070 are not both recorded as applied.');
+  if (!telemetryFunction[0]?.definition?.includes('app.conversation_purge')) {
+    throw new Error('Telemetry append-only trigger does not allow the trusted retention purge.');
+  }
   if (!grants[0]?.runs_insert || !grants[0]?.runs_update || !grants[0]?.steps_insert || grants[0]?.steps_update) {
     throw new Error('Telemetry least-privilege grants are incorrect.');
   }
 
-  console.log('Agent runtime migration live check passed: migration 0069, forced RLS, tenant policies, and append-only trigger are active.');
+  console.log('Agent runtime migration live check passed: migrations 0069/0070, forced RLS, tenant policies, and retention-aware append-only trigger are active.');
 }
 
 main().catch((error) => {

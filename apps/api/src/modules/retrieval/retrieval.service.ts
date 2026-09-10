@@ -99,7 +99,8 @@ export class RetrievalService {
   }
 
   static async prepare(tenantId: string, input: { query: string; retrievalQuery?: string; answerType?: import('@ai-saas/shared').GroundedGenerationRequest['answer_type']; requestScope?: import('@ai-saas/shared').GroundedGenerationRequest['request_scope']; productMentions?: string[]; lookupMode?: import('@ai-saas/shared').AssistantIntentDecision['lookup_mode']; entityType?: import('@ai-saas/shared').AssistantIntentDecision['entity_type']; responseStyle?: import('@ai-saas/shared').GroundedGenerationRequest['response_style']; channel: 'playground' | 'web' | 'whatsapp'; locale: string; brandName?: string; conversationContext?: import('@ai-saas/shared').GroundedGenerationRequest['conversation_context']; conversationPlan?: import('@ai-saas/shared').GroundedGenerationRequest['conversation_plan'] }, requestId: string) {
-    const language=localeLanguage(input.locale);const query=input.retrievalQuery || input.query;const lookupMode=input.lookupMode || (query.includes('catalog available options') ? 'collection' : 'specific');const entityType=input.entityType || (lookupMode==='collection' ? 'brand' : 'unknown');
+    const language=localeLanguage(input.locale);const query=input.retrievalQuery || input.query;const originalQuery=input.query.trim();const lookupMode=input.lookupMode || (query.includes('catalog available options') ? 'collection' : 'specific');const entityType=input.entityType || (lookupMode==='collection' ? 'brand' : 'unknown');
+    diagnosticLog('retrieval_query_selected',{tenant_id:tenantId,request_id:requestId,canonical_query:query.slice(0,500),has_distinct_original_query:originalQuery!==query});
     // `prepare` is passed into conversation handlers as a callback. Keep the
     // lookup explicitly bound to the class so that callback invocation cannot
     // lose the static method receiver and turn a valid retrieval into a
@@ -130,6 +131,13 @@ export class RetrievalService {
         if (filteredFailure) throw error;
         throw error;
       }
+    }
+    // Semantic rewriting improves broken and mixed-language requests, but it
+    // must not hide useful tenant terminology. If the canonical query found
+    // nothing, retry once with the customer's original wording.
+    if (!(result.results || []).length && originalQuery && originalQuery !== query) {
+      diagnosticLog('retrieval_original_query_fallback',{tenant_id:tenantId,request_id:requestId,query:originalQuery.slice(0,500)});
+      result = await RetrievalService.search(tenantId, { query: originalQuery, limit: lookupMode === 'collection' ? 10 : 5, exact_match: false, strategy: 'hybrid' }, requestId) as { results?: unknown[] };
     }
     const results = result.results || [];
     const policyAnswer = input.answerType === 'warranty' || input.answerType === 'support';
