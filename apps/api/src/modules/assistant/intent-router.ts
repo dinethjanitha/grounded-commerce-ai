@@ -75,7 +75,7 @@ function cleanCollectionCandidate(value: string): string {
 
 function inferCollectionMention(message: string): { mention: string; entityType: 'brand' | 'category' } | null {
   const text = compact(message);
-  const match = text.match(/\b(?:any|which|what|list|show|do you have)\s+([a-z0-9][a-z0-9 &'/-]{1,80}?)\s+(products?|items?|models?|options?)\b/i)
+  const match = text.match(/\b(?:any|which|what|list|show|do you have|can you give me|give me|tell me)\s+(?:details?\s+(?:about|on|for)\s+)?([a-z0-9][a-z0-9 &'/-]{1,80}?)\s+(products?|items?|models?|options?)\b/i)
     || text.match(/\b(?:what|which)\s+([a-z0-9][a-z0-9 &'/-]{1,80}?)\s+(?:do you have|are available)\b/i);
   let mention = match?.[1] ? cleanCollectionCandidate(match[1]) : null;
   // Recover natural collection requests such as "details about i phones"
@@ -91,22 +91,27 @@ function inferCollectionMention(message: string): { mention: string; entityType:
     if (candidate && !/\b[a-z]{2,}\s*\d{1,4}[a-z]?\b/i.test(candidate) && /\b[a-z][a-z'-]{2,}s\b/i.test(candidate)) mention = candidate;
   }
   if (!mention || mention.length < 2) return null;
-  mention = cleanCollectionCandidate(mention);
+  if (/^(?:this|that|it|them|these|item|product|something|details?|information)$/i.test(mention)) return null;
+  const isBrand = /\b(?:products?|items?|models?|options?|devices?)\b/i.test(match?.[2] || '')
+    || /\b(?:products?|items?|models?|options?|devices?)\b/i.test(text);
+  mention = cleanCollectionCandidate(mention).replace(/\s+(?:products?|items?|models?|options?|devices?)$/i, '').trim();
+  if (!mention || mention.length < 2 || /^(?:this|that|it|them|these|item|product|something|details?|information)$/i.test(mention)) return null;
   // A noun followed by "products" identifies a brand ("Apple products").
   // A standalone family such as "i phones" or "laptops" is a category.
-  const entityType = /\b(?:products?|items?|models?|options?)\b/i.test(match?.[2] || '') ? 'brand' : 'category';
+  const entityType = isBrand ? 'brand' : 'category';
   return { mention, entityType };
 }
+
+const nonPluralWords = /^(?:details?|prices?|features?|specifications?|information|thanks?|this|that|it|them|these|is|us|yes|plus)$/i;
 
 /** Correct provider output when a plural/category request was collapsed into
  * a specific lookup. Model numbers always retain specific semantics. */
 function normalizeCollectionSemantics(result: IntentRoutingResult, message: string): IntentRoutingResult {
   const raw = result.decision;
   if (raw.intent !== 'product_search' && raw.intent !== 'sales_discovery') return result;
-  // Commerce recovery has already established the request semantics from the
-  // complete customer message. Keep its reason code so telemetry reflects the
-  // actual recovery path rather than looking like a second collection pass.
-  if (raw.reason_code === 'SEMANTIC_COMMERCE_RECOVERY') return result;
+  // If commerce recovery has already established collection semantics from the
+  // complete customer message, keep its reason code and decision.
+  if (raw.reason_code === 'SEMANTIC_COMMERCE_RECOVERY' && raw.lookup_mode === 'collection') return result;
   const text = compact(message);
   if (/\b[a-z]{2,}\s*\d{1,4}[a-z]?\b/i.test(text)) return result;
   const collectionCue = /\b(?:any|which|what|show|list|available|do you have|details?|information|tell me|options?|range|selection)\b/i.test(text);
@@ -114,10 +119,11 @@ function normalizeCollectionSemantics(result: IntentRoutingResult, message: stri
   const collection = inferCollectionMention(text);
   const rawMention = raw.product_mentions[0]?.trim() || '';
   const pluralMention = /\b[a-z][a-z'-]{3,}s\b/i.test(rawMention)
-    && !/\b(?:details?|prices?|features?|specifications?|information)\b/i.test(rawMention);
-  const originalPlural = /\b(?:about|for|from|of)\s+[^?!.,]{1,80}\b[a-z][a-z'-]{3,}s\b/i.test(text)
+    && !nonPluralWords.test(rawMention);
+  const originalPlural = (/\b(?:about|for|from|of)\s+[^?!.,]{1,80}\b[a-z][a-z'-]{3,}s\b/i.test(text)
+    && !/\b(?:about|for|from|of)\s+(?:this|that|it|them|these)\b/i.test(text))
     || /\b(?:any|which|what|show|list|do you have)\s+[^?!.,]{1,80}\b(?:products?|items?|models?|options?)\b/i.test(text)
-    || (collectionCue && [...text.matchAll(/\b[a-z][a-z'-]{3,}s\b/gi)].some((match) => !/^(?:details?|prices?|features?|specifications?|information|thanks?)$/i.test(match[0])));
+    || (collectionCue && [...text.matchAll(/\b[a-z][a-z'-]{3,}s\b/gi)].some((match) => !nonPluralWords.test(match[0])));
   if (!collection && !pluralMention && !originalPlural) return result;
   const mention = collection?.mention || (rawMention && pluralMention ? rawMention : '');
   // A plural collection without a product number is intentionally broad.
@@ -162,7 +168,7 @@ function cleanCommerceSubject(value: string): string | null {
   if (subject.length < 2 || subject.length > 120) return null;
   // Reject conversational remnants while leaving catalog vocabulary entirely
   // open-ended. Retrieval, not this parser, decides whether the subject exists.
-  if (/^(?:you|u|i|we|they|me|us)\b/i.test(subject) || /\b(?:help me|can you|could you|please help|something else)\b/i.test(subject)) return null;
+  if (/^(?:you|u|i|we|they|me|us|this|that|it|them|these)\b/i.test(subject) || /\b(?:help me|can you|could you|please help|something else)\b/i.test(subject)) return null;
   if (!/[\p{L}\p{N}]/u.test(subject)) return null;
   return subject;
 }
@@ -175,9 +181,10 @@ function recoverCommerceRequest(message: string, result: IntentRoutingResult): I
   // A provider decision with a specific factual answer type is already a
   // usable semantic interpretation. Recovery is reserved for missing or
   // clearly non-commerce classifications, so grammar fallbacks cannot turn a
-  // price request into generic product details.
+  // price request into generic product details or overwrite provider collection semantics.
   if (result.decision.intent === 'product_search'
-    && ['price', 'availability', 'comparison', 'warranty', 'support'].includes(result.decision.answer_type)) return result;
+    && ['product_details', 'price', 'availability', 'comparison', 'warranty', 'support'].includes(result.decision.answer_type)) return result;
+  if (result.decision.route === 'provider' && result.decision.confidence >= 0.7 && result.decision.intent !== 'out_of_scope') return result;
   const patterns: Array<{ answerType: CommerceRecovery['answerType']; match: RegExp; subjectIndex: number }> = [
     { answerType: 'price', match: /\bhow much (?:is|are|does|do)\s+(.+?)(?:\s+cost)?[?!.,]*$/i, subjectIndex: 1 },
     { answerType: 'price', match: /\b(?:what(?:'s| is) the|tell me the)\s+(?:price|cost)\s+(?:of|for)\s+(.+?)[?!.,]*$/i, subjectIndex: 1 },
@@ -190,23 +197,29 @@ function recoverCommerceRequest(message: string, result: IntentRoutingResult): I
     const match = text.match(pattern.match);
     const subject = match ? cleanCommerceSubject(match[pattern.subjectIndex]) : null;
     if (!subject) continue;
-    const collectionCue = pattern.answerType === 'availability'
-      && (/\b(?:what|which|any|list|show)\b/i.test(text)
-        || /\b(?:products?|items?|models?|options?|range|selection)\b/i.test(subject)
-        || /\b[a-z][a-z'-]{3,}s\b$/i.test(subject));
+    const collectionCue = /\b(?:what|which|any|list|show|all)\b/i.test(text)
+      || /\b(?:products?|items?|models?|options?|range|selection|devices?)\b/i.test(subject)
+      || /\b[a-z][a-z'-]{3,}s\b$/i.test(subject);
+    const isBrandSubject = /\b(?:products?|items?|models?|options?|devices?)\b/i.test(subject);
+    const cleanedSubject = isBrandSubject
+      ? subject.replace(/\s+(?:products?|items?|models?|options?|devices?)$/i, '').trim()
+      : subject;
+    const finalSubject = cleanedSubject || subject;
     const entityType = collectionCue
-      ? /\b(?:products?|items?|models?|options?)\b/i.test(subject) ? 'brand' : 'category'
+      ? isBrandSubject ? 'brand' : 'category'
       : 'product';
     matched = {
       answerType: pattern.answerType,
-      subject,
+      subject: finalSubject,
       lookupMode: collectionCue ? 'collection' : 'specific',
       entityType,
       canonicalQuery: pattern.answerType === 'price'
-        ? `What is the price of ${subject}?`
+        ? `What is the price of ${finalSubject}?`
         : pattern.answerType === 'availability'
-          ? `Is ${subject} available?`
-          : `What details are available for ${subject}?`,
+          ? `Is ${finalSubject} available?`
+          : collectionCue
+            ? `${finalSubject} products available in the catalog`
+            : `What details are available for ${finalSubject}?`,
     };
     break;
   }
@@ -216,7 +229,12 @@ function recoverCommerceRequest(message: string, result: IntentRoutingResult): I
     const collectionMatch = text.match(/\b(?:what|which)\s+(.+?)\s+do you have[?!.,]*$/i)
       || text.match(/\b(?:what|which)\s+(.+?)\s+(?:are|is) available[?!.,]*$/i);
     const subject = collectionMatch ? cleanCommerceSubject(collectionMatch[1]) : null;
-    if (subject) matched = { answerType: 'product_details', subject, lookupMode: 'collection', entityType: /\b(?:products?|items?|models?|options?)\b/i.test(subject) ? 'brand' : 'category', canonicalQuery: `${subject} products available in the catalog` };
+    if (subject) {
+      const isBrand = /\b(?:products?|items?|models?|options?|devices?)\b/i.test(subject);
+      const cleanSub = isBrand ? subject.replace(/\s+(?:products?|items?|models?|options?|devices?)$/i, '').trim() : subject;
+      const finalSub = cleanSub || subject;
+      matched = { answerType: 'product_details', subject: finalSub, lookupMode: 'collection', entityType: isBrand ? 'brand' : 'category', canonicalQuery: `${finalSub} products available in the catalog` };
+    }
   }
   if (!matched) return result;
   const raw = result.decision;

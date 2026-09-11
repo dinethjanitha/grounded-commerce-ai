@@ -65,9 +65,12 @@ export function normalizeCurrentMessageDecision(result: IntentRoutingResult, mes
     const answerType = raw.intent === 'product_comparison'
       ? 'comparison'
       : ['price', 'availability', 'product_details'].includes(raw.answer_type) ? raw.answer_type : 'product_details';
+    const cleanedProductMentions = raw.product_mentions.filter((mention) => !/^(?:this|that|it|them|these|item|product)$/i.test(mention.trim()));
     return { ...result, decision: assistantIntentDecisionSchema.parse({
       ...raw,
       answer_type: answerType,
+      product_mentions: cleanedProductMentions,
+      entity_type: cleanedProductMentions.length ? raw.entity_type : 'unknown',
       speech_act: raw.speech_act === 'unknown' ? 'question' : raw.speech_act,
     }) };
   }

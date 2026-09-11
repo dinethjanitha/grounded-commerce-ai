@@ -222,9 +222,11 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
       const identities = [card.brand, card.category, card.name, card.sku]
         .filter((value): value is string => Boolean(value)).map(normalizeEntity);
       return normalizedMentions.some((mention) => {
-        const singular = mention.replace(/s$/, '');
-        const mentionTokens = new Set(mention.split(' ').filter((token) => token.length > 2));
-        return identities.some((identity) => identity === mention || identity.includes(mention) || identity.includes(singular)
+        const cleanMention = mention.replace(/\s+(?:products?|items?|models?|options?|devices?)$/i, '').trim();
+        const singular = cleanMention.replace(/s$/, '');
+        const mentionTokens = new Set([cleanMention, ...cleanMention.split(' ')].filter((token) => token.length > 2));
+        return identities.some((identity) => identity === mention || identity === cleanMention
+          || identity.includes(cleanMention) || identity.includes(singular) || cleanMention.includes(identity)
           || [...mentionTokens].some((token) => identity.split(' ').some((candidate) => candidate === token || candidate.startsWith(token))));
       });
     })

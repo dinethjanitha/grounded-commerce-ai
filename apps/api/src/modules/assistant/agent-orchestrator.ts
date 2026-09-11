@@ -134,12 +134,35 @@ export function resolveConversationDecision(message:string,decision:AssistantInt
   }
   const pendingAlternative=context.pending_alternative;
   const words=message.trim().split(/\s+/).filter(Boolean);
-  if(pendingAlternative&&decision.speech_act==='acknowledgement'&&words.length<=20){
-    const selected=pendingAlternative.alternatives[0];
-    return {...decision,intent:'product_search',answer_type:'product_details',scope:'all',speech_act:'follow_up',conversation_goal:'get_information',recommended_action:'search_knowledge',product_mentions:[selected.name,...(selected.sku?[selected.sku]:[])],canonical_query:`Product details about ${selected.name}`,entity_type:'product',lookup_mode:'specific',casual_reply:null,confidence:Math.max(decision.confidence,0.9),reason_code:'ALTERNATIVE_OFFER_ACCEPTED'};
+  const isAffirmative = /^(?:ok|okay|yes|yeah|yep|yup|sure|please|fine|why not|go ahead|i want it|y|k)\b/i.test(message.trim())
+    || /\b(?:give me|tell me|show me|send me|more details?)\b/i.test(message.trim());
+  const namesDifferentProduct = Boolean(decision.product_mentions && decision.product_mentions.length > 0
+    && !decision.product_mentions.some((m) => /^(?:this|that|it|them|these|item|product)$/i.test(m.trim()) || pendingAlternative?.alternatives.some((alt) => alt.name.toLowerCase().includes(m.toLowerCase()))));
+  const acceptsAlternative = Boolean(pendingAlternative && words.length <= 15 && !namesDifferentProduct && (
+    decision.speech_act === 'acknowledgement' || decision.speech_act === 'follow_up' || decision.speech_act === 'request' || isAffirmative || decision.intent === 'sales_discovery' || decision.intent === 'product_search'
+  ));
+  if (acceptsAlternative) {
+    const selected = pendingAlternative!.alternatives[0];
+    return {
+      ...decision,
+      intent: 'product_search',
+      answer_type: 'product_details',
+      scope: 'all',
+      speech_act: 'follow_up',
+      conversation_goal: 'get_information',
+      recommended_action: 'search_knowledge',
+      product_mentions: [selected.name, ...(selected.sku ? [selected.sku] : [])],
+      canonical_query: `Product details about ${selected.name}`,
+      entity_type: 'product',
+      lookup_mode: 'specific',
+      casual_reply: null,
+      confidence: Math.max(decision.confidence, 0.9),
+      reason_code: 'ALTERNATIVE_OFFER_ACCEPTED'
+    };
   }
   const isSupportOrPolicy = decision.answer_type === 'warranty' || decision.answer_type === 'support' || decision.intent === 'human_request' || decision.intent === 'complaint' || decision.intent === 'greeting' || decision.intent === 'thanks' || decision.intent === 'goodbye';
-  const hasNoProductMentions = !decision.product_mentions || decision.product_mentions.length === 0;
+  const isPronounMention = Boolean(decision.product_mentions?.length === 1 && /^(?:this|that|it|them|these|item|product)$/i.test(decision.product_mentions[0].trim()));
+  const hasNoProductMentions = !decision.product_mentions || decision.product_mentions.length === 0 || isPronounMention;
   if (!isSupportOrPolicy && context.active_product && hasNoProductMentions && words.length <= 15 && (decision.intent === 'sales_discovery' || decision.intent === 'product_search' || decision.answer_type === 'general' || decision.answer_type === 'product_details' || decision.answer_type === 'price' || decision.answer_type === 'availability')) {
     const product = context.active_product;
     return {
