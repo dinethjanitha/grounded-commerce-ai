@@ -138,6 +138,23 @@ export function resolveConversationDecision(message:string,decision:AssistantInt
     const selected=pendingAlternative.alternatives[0];
     return {...decision,intent:'product_search',answer_type:'product_details',scope:'all',speech_act:'follow_up',conversation_goal:'get_information',recommended_action:'search_knowledge',product_mentions:[selected.name,...(selected.sku?[selected.sku]:[])],canonical_query:`Product details about ${selected.name}`,entity_type:'product',lookup_mode:'specific',casual_reply:null,confidence:Math.max(decision.confidence,0.9),reason_code:'ALTERNATIVE_OFFER_ACCEPTED'};
   }
+  const isSupportOrPolicy = decision.answer_type === 'warranty' || decision.answer_type === 'support' || decision.intent === 'human_request' || decision.intent === 'complaint' || decision.intent === 'greeting' || decision.intent === 'thanks' || decision.intent === 'goodbye';
+  const hasNoProductMentions = !decision.product_mentions || decision.product_mentions.length === 0;
+  if (!isSupportOrPolicy && context.active_product && hasNoProductMentions && words.length <= 15 && (decision.intent === 'sales_discovery' || decision.intent === 'product_search' || decision.answer_type === 'general' || decision.answer_type === 'product_details' || decision.answer_type === 'price' || decision.answer_type === 'availability')) {
+    const product = context.active_product;
+    return {
+      ...decision,
+      intent: 'product_search',
+      answer_type: decision.answer_type === 'general' ? 'product_details' : decision.answer_type,
+      scope: 'all',
+      product_mentions: [product.name, ...(product.sku ? [product.sku] : [])],
+      canonical_query: `Product details about ${product.name}`,
+      lookup_mode: 'specific',
+      entity_type: 'product',
+      confidence: Math.max(decision.confidence, 0.9),
+      reason_code: 'ACTIVE_PRODUCT_FOLLOW_UP_RESOLVED',
+    };
+  }
   const focus=context.request_focus;
   const canResolveShortFollowUp=Boolean(focus?.answer_type==='product_details'&&context.active_product&&words.length<=12&&decision.scope==='all');
   if(canResolveShortFollowUp&&(decision.intent==='sales_discovery'||decision.answer_type==='general')){
@@ -247,6 +264,17 @@ export class AgentOrchestrator{
     const handoffAvailable=Boolean(policyHandoff?.available)||(handoffResult?.status==='completed'&&handoffResult.output?.available===true);
     const handoffMessage=kind==='handoff'?message:'No handoff requested.';
     message=repairMojibake(message);
+    if(input.channel==='whatsapp'){
+      if(grounded?.product_cards?.length&&/product card/i.test(message)){
+        const c=grounded.product_cards[0];
+        const p=c.price?`Price: $${c.price}${c.sale_price?` (Sale: $${c.sale_price})`:''}`:'';
+        const st=c.availability?`Availability: ${c.availability.replace(/_/g,' ')}`:'';
+        message=[`Here are the verified details for ${c.name}:`,p,st].filter(Boolean).join('\n');
+      } else {
+        message=message.replace(/,\s*but the product card and sources shown below are based only on verified data\.?/i,'.');
+        message=message.replace(/\b(?:in|on|from|see)\s+the\s+(?:interactive\s+)?product\s+cards?\s+(?:above|below|shown\s+below)\b/gi,'');
+      }
+    }
     const turn=AssistantResponseValidator.validate({contract_version:'assistant-turn-v1',kind,message,grounded,intent:routed.decision.intent,confidence:routed.decision.confidence,sales_stage:finalStage,next_action:finalNextAction,policy:{policy_version:'assistant-policy-v1',route:routed.decision.route,sensitive_action_allowed:policy.sensitiveAllowed,fresh_evidence_required:policy.freshEvidence,reason_code:policy.reasonCode},handoff:{requested:handoffRequested,available:handoffAvailable,assigned:false,reason:kind!=='handoff'?'not_requested':policyHandoff?.requested?'policy_required':handoffRequested?'customer_requested':'unavailable',message:handoffMessage},tools:toolResults,diagnostics:{contract_version:'assistant-turn-v1',intent:routed.decision.intent,confidence:routed.decision.confidence,sales_stage:finalStage,next_action:finalNextAction,route:routed.decision.route,provider_calls:attempts.length,retrieval_used:policy.freshEvidence,tool_names:toolResults.map(x=>x.name),tool_results:toolResults.map(x=>({name:x.name,status:x.status,error_code:x.error_code,duration_ms:x.duration_ms})),reason_code:policy.reasonCode}});
     generation={...generation,end_to_end_latency_ms:Math.round(performance.now()-started)};const preferences=SalesStateService.preferenceContext(input.message);const activeProduct=verifiedActiveProduct(input.message,grounded,references);const requestFocus=requestFocusForTurn({answerType:routed.decision.answer_type,scope:routed.decision.scope,product:activeProduct,previous:customerContext.request_focus,kind,message});await SalesStateService.save(input.tenantId,input.conversationId,input.retention,{stage:finalStage,intent:routed.decision.intent,confidence:routed.decision.confidence,nextAction:finalNextAction,customerContext:{...(routed.decision.customer_name?{customer_name:routed.decision.customer_name}:{}),...(preferences||{}),...(activeProduct?{active_product:activeProduct}:{}),...(requestFocus?{request_focus:requestFocus}:{}),...(pendingAlternativeToSave?{pending_alternative:pendingAlternativeToSave}:{pending_alternative:null}),semantic_state:{intent:routed.decision.intent,speech_act:routed.decision.speech_act,answer_type:routed.decision.answer_type,scope:routed.decision.scope,canonical_query:routed.decision.canonical_query||null,locale:responseLocale,conversation_goal:routed.decision.conversation_goal,requested_information:routed.decision.requested_information,missing_information:routed.decision.missing_information,recommended_action:routed.decision.recommended_action,language_style:routed.decision.language_style}}});
     return{turn,references,generation,attempts};

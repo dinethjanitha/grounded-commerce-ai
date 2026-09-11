@@ -97,17 +97,25 @@ function localizedGenerationFallback(locale: string, kind: 'verified' | 'alterna
   return reason === 'PROVIDER_UNAVAILABLE' ? PROVIDER_UNAVAILABLE_MESSAGE : INVALID_GENERATED_OUTPUT_MESSAGE;
 }
 
-export function safeGenerationFallback(preview: GroundedResponse, reason: 'PROVIDER_UNAVAILABLE' | 'INVALID_GENERATED_OUTPUT' = 'INVALID_GENERATED_OUTPUT', answerType: GroundedGenerationRequest['answer_type'] = 'product_details', resolutionContext?: GroundedGenerationRequest['resolution_context'], locale = 'en'): GroundedResponse {
+export function safeGenerationFallback(preview: GroundedResponse, reason: 'PROVIDER_UNAVAILABLE' | 'INVALID_GENERATED_OUTPUT' = 'INVALID_GENERATED_OUTPUT', answerType: GroundedGenerationRequest['answer_type'] = 'product_details', resolutionContext?: GroundedGenerationRequest['resolution_context'], locale = 'en', channel?: GroundedGenerationRequest['channel']): GroundedResponse {
   if (['no_evidence', 'conflicting_evidence', 'human_handoff'].includes(preview.state)) return preview;
   const alternativeOffer = resolutionContext?.outcome === 'alternative' && resolutionContext.offer_mode === 'ask_permission' && resolutionContext.alternative_options.length
     ? localizedGenerationFallback(locale, 'alternative', reason, resolutionContext.alternative_options[0].name, resolutionContext.requested_entities.join(', '))
     : null;
-  const message = alternativeOffer
+  let message = alternativeOffer
       ? alternativeOffer
       : preview.product_cards.length
       // This is a last-resort response after provider or validation failure.
       // The card and citations remain server-owned verified evidence.
-      ? localizedGenerationFallback(locale, 'verified', reason)
+      ? (channel === 'whatsapp'
+          ? (() => {
+              const card = preview.product_cards[0];
+              const price = card.price ? `Price: $${card.price}${card.sale_price ? ` (Sale: $${card.sale_price})` : ''}` : '';
+              const status = card.availability ? `Status: ${card.availability.replace(/_/g, ' ')}` : '';
+              const desc = (card as any).description ? (card as any).description : '';
+              return [`Here are the verified details for ${card.name}:`, price, status, desc].filter(Boolean).join('\n');
+            })()
+          : localizedGenerationFallback(locale, 'verified', reason))
       : localizedGenerationFallback(locale, 'unavailable', reason);
   return groundedResponseSchema.parse({
     ...preview,

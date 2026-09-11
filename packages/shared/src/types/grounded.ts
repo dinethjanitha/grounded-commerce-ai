@@ -255,9 +255,11 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
     : input.entityType === 'unknown' ? productCards : [];
   const selectedProductCards = effectiveLookupMode === 'collection'
     ? collectionCards
-    : normalizedMentions.length
-      ? (resolvedExactProducts.length ? resolvedExactProducts : alternativeProducts)
-      : exactProducts.length ? exactProducts : productCards;
+    : input.answerType === 'comparison'
+      ? (resolvedExactProducts.length ? resolvedExactProducts : productCards.slice(0, 2))
+      : normalizedMentions.length
+        ? (resolvedExactProducts.length ? resolvedExactProducts.slice(0, 1) : alternativeProducts.slice(0, 1))
+        : exactProducts.length ? exactProducts.slice(0, 1) : productCards.slice(0, 1);
   const productKeys = new Map<string, string>(); let conflict = false;
   for (const card of selectedProductCards) { const key = card.sku?.toLowerCase(); if (!key) continue; const value = JSON.stringify([card.price, card.sale_price, card.currency, card.availability]); if (productKeys.has(key) && productKeys.get(key) !== value) conflict = true; productKeys.set(key, value); }
   const orderedCards = [...selectedProductCards].sort((a, b) => {
