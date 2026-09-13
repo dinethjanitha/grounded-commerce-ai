@@ -108,8 +108,9 @@ export function evaluateResponseQuality(request: GroundedGenerationRequest, resp
   // Product cards are deterministic UI data. They support the prose, but the
   // sentence itself must still answer the customer's request.
   const coveredGoalTerms = relevantQueryTerms.filter((token) => answerTerms.has(token));
+  const isScriptLanguage = style === 'sinhala_script' || style === 'tamil_script';
   const lexicalOverlap = [...answerTerms].filter((token) => evidenceTerms.has(token)).length;
-  const overlap = nonEnglish && neutralEvidenceTerms.size
+  const overlap = isScriptLanguage && neutralEvidenceTerms.size
     ? [...neutralAnswerTerms].filter((token) => neutralEvidenceTerms.has(token)).length
     : lexicalOverlap;
   const hasEvidence = request.evidence_references.length > 0 && request.evidence_blocks.length > 0;
