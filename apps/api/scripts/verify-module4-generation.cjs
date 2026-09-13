@@ -137,6 +137,30 @@ async function main() {
   assert.equal(finalizeGeneratedResponse(deterministic.output, prepared.request, prepared.preview).product_cards[0].sku, 'KEY-100');
   const faqGenerated = await new DeterministicGenerationProvider().generate(faq.request, 'primary');
   assert.equal(finalizeGeneratedResponse(faqGenerated.output, faq.request, faq.preview).citations[0].reference_id, 'e1');
+  const collection = buildGroundedContract({
+    query: 'What watches do you have?', locale: 'en', channel: 'web', tenantId: ids.tenant,
+    lookupMode: 'collection', productMentions: ['watches'], answerType: 'product_details',
+    evidence: [{
+      tenant_id: ids.tenant, lifecycle_status: 'published', status: 'published',
+      knowledge_item_id: ids.item, revision_id: ids.revision, chunk_id: 'product:watch',
+      chunk_type: 'product', title: 'Apple Watch Series 9', content: 'Apple Watch Series 9 is available.',
+      hierarchy: [], source_location: {}, product: { name: 'Apple Watch Series 9', sku: 'WATCH-9', availability: 'in stock', product_url: 'https://example.com/watch' },
+    }],
+  });
+  assert.equal(collection.preview.product_cards[0].name, 'Apple Watch Series 9');
+  const modelNumber = buildGroundedContract({
+    query: 'Do you have iPhone 12?', locale: 'en', channel: 'web', tenantId: ids.tenant,
+    productMentions: ['iPhone 12'], answerType: 'availability',
+    evidence: [{
+      tenant_id: ids.tenant, lifecycle_status: 'published', status: 'published',
+      knowledge_item_id: ids.item, revision_id: ids.revision, chunk_id: 'product:iphone12',
+      chunk_type: 'product', title: 'iPhone 12', content: 'iPhone 12 is in stock.',
+      hierarchy: [], source_location: {}, product: { name: 'iPhone 12', sku: 'IPHONE-12', availability: 'in stock', product_url: 'https://example.com/iphone12' },
+    }],
+  });
+  assert.doesNotThrow(() => finalizeGeneratedResponse(generatedOutput(modelNumber, {
+    answer: 'iPhone 12 is in stock.',
+  }), modelNumber.request, modelNumber.preview));
   const policyGenerated = await new DeterministicGenerationProvider().generate(policy.request, 'complex');
   assert.equal(finalizeGeneratedResponse(policyGenerated.output, policy.request, policy.preview).state, 'supported');
   assert.equal(safeGenerationFallback(prepared.preview).fallback.code, 'INVALID_GENERATED_OUTPUT');

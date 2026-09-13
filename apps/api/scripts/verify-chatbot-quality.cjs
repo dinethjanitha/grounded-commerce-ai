@@ -33,7 +33,7 @@ function add(name, message, decision, options = {}) { fixtures.push({ name, mess
   ['SKU lookup', 'what is NS-AUDIO-100?', 'product_details'], ['compatibility', 'will this work with my android phone?', 'product_details'],
   ['battery', 'how long battery last on this?', 'product_details'], ['recommendation', 'recommend wireless earbuds for travel', 'product_details'],
   ['budget', 'my budget is 100 and I need something light', 'product_details'], ['comparison', 'compare AeroBuds Pro with another model', 'comparison'],
-  ['model typo', 'do you have aerobuds pro?', 'product_details'], ['catalog', 'what audio products do you have?', 'product_details'],
+  ['model typo', 'do you have aerobuds pro?', 'availability'], ['catalog', 'what audio products do you have?', 'product_details'],
   ['full details', 'give me the complete information on AeroBuds', 'product_details', 'all'], ['price details', 'can i know price details about this?', 'price'],
   ['stock question', 'available now or not?', 'availability'], ['product link', 'where can I see this product?', 'product_details'],
   ['use case', 'I need earbuds for calls and commuting', 'product_details'], ['objection', 'is this worth the price?', 'product_details'],

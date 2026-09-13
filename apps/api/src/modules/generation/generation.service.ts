@@ -82,7 +82,7 @@ export async function executePreparedResponse(
         }
       }
       if (!responseWasGenerated) {
-        response = safeGenerationFallback(prepared.preview, 'INVALID_GENERATED_OUTPUT', prepared.request.answer_type, prepared.request.resolution_context);
+        response = safeGenerationFallback(prepared.preview, 'INVALID_GENERATED_OUTPUT', prepared.request.answer_type, prepared.request.resolution_context, prepared.request.locale, prepared.request.channel);
         status = 'invalid_output';
         reason = initialReason;
       }
@@ -106,19 +106,19 @@ export async function executePreparedResponse(
               status = repairResult.fallbackModelUsed ? 'fallback' : 'completed';
               reason = 'OUTPUT_QUALITY_REPAIRED';
             } else {
-              response = safeGenerationFallback(prepared.preview, 'INVALID_GENERATED_OUTPUT', prepared.request.answer_type, prepared.request.resolution_context);
+              response = safeGenerationFallback(prepared.preview, 'INVALID_GENERATED_OUTPUT', prepared.request.answer_type, prepared.request.resolution_context, prepared.request.locale, prepared.request.channel);
               status = 'invalid_output';
               reason = 'OUTPUT_QUALITY_REJECTED';
               qualityRejectionReason = repairedQuality.failure_codes.join('|') || qualityRejectionReason;
             }
           } catch (repairError) {
             repairAttempts = repairResult?.attemptRecords?.map((attempt) => ({ ...attempt })) || (repairError instanceof GenerationProviderError ? repairError.attemptRecords : []);
-            response = safeGenerationFallback(prepared.preview, 'INVALID_GENERATED_OUTPUT', prepared.request.answer_type, prepared.request.resolution_context);
+            response = safeGenerationFallback(prepared.preview, 'INVALID_GENERATED_OUTPUT', prepared.request.answer_type, prepared.request.resolution_context, prepared.request.locale, prepared.request.channel);
             status = 'invalid_output';
             reason = 'OUTPUT_QUALITY_REJECTED';
           }
         } else {
-          response = safeGenerationFallback(prepared.preview, 'INVALID_GENERATED_OUTPUT', prepared.request.answer_type, prepared.request.resolution_context);
+          response = safeGenerationFallback(prepared.preview, 'INVALID_GENERATED_OUTPUT', prepared.request.answer_type, prepared.request.resolution_context, prepared.request.locale, prepared.request.channel);
           status = 'invalid_output';
           reason = 'OUTPUT_QUALITY_REJECTED';
         }
@@ -151,7 +151,7 @@ export async function executePreparedResponse(
     diagnosticLog('generation_provider_failed',{answer_type:prepared.request.answer_type,state:prepared.request.state,resolution_outcome:prepared.request.resolution_context?.outcome||null,route:routing.route,reason,attempts:error instanceof GenerationProviderError?error.attempts:0,evidence_count:prepared.request.evidence_references.length});
     const fallbackReason = ['INVALID_JSON', 'INVALID_STRUCTURED_OUTPUT'].includes(reason) ? 'INVALID_GENERATED_OUTPUT' : 'PROVIDER_UNAVAILABLE';
     return { result: {
-      response: safeGenerationFallback(prepared.preview, fallbackReason, prepared.request.answer_type, prepared.request.resolution_context),
+      response: safeGenerationFallback(prepared.preview, fallbackReason, prepared.request.answer_type, prepared.request.resolution_context, prepared.request.locale, prepared.request.channel),
       generation: {
         status: 'provider_error', provider: env.GENERATION_PROVIDER, model: null, route: routing.route,
         routing_reason: routing.reason, provider_request_id: null, prompt_tokens: 0, completion_tokens: 0, total_tokens: 0,

@@ -1,6 +1,7 @@
 import {
   CreateKnowledgeItemDto, KnowledgeListQuery, UpdateKnowledgeItemDto, withTenantContext,
 } from '@ai-saas/shared';
+import { parseProductContent } from './product-content-parser.js';
 
 export interface KnowledgeAuditContext {
   actorId: string;
@@ -82,6 +83,9 @@ export class KnowledgeService {
 
   static async create(tenantId: string, dto: CreateKnowledgeItemDto, context: KnowledgeAuditContext) {
     return withTenantContext(tenantId, async (sql: any) => {
+      const structuredData = dto.kind === 'product'
+        ? parseProductContent(dto.content, dto.title, dto.structured_data || {})
+        : (dto.structured_data || {});
       const items = await sql`
         INSERT INTO knowledge_items (tenant_id, kind, title, language, tags, metadata, created_by, updated_by)
         VALUES (${tenantId}, ${dto.kind}, ${dto.title}, ${dto.language}, ${sql.json(dto.tags)}, ${sql.json({})}, ${context.actorId}, ${context.actorId})
@@ -91,7 +95,7 @@ export class KnowledgeService {
       const item = items[0];
       await sql`
         INSERT INTO knowledge_item_versions (tenant_id, knowledge_item_id, version, title, content, structured_data, created_by)
-        VALUES (${tenantId}, ${item.id}, 1, ${dto.title}, ${dto.content}, ${sql.json(dto.structured_data)}, ${context.actorId})
+        VALUES (${tenantId}, ${item.id}, 1, ${dto.title}, ${dto.content}, ${sql.json(structuredData)}, ${context.actorId})
       `;
       await this.audit(sql, tenantId, context, 'knowledge.created', item.id, null, { ...item, title: dto.title });
       return { ...item, title: dto.title };
@@ -113,7 +117,11 @@ export class KnowledgeService {
       const nextVersion = Number(items[0].current_version) + 1;
       const nextTitle = dto.title ?? current.title;
       const nextContent = dto.content ?? current.content;
-      const nextStructuredData = dto.structured_data ?? current.structured_data;
+      const effectiveKind = dto.kind ?? items[0].kind;
+      let nextStructuredData = dto.structured_data ?? current.structured_data ?? {};
+      if (effectiveKind === 'product') {
+        nextStructuredData = parseProductContent(nextContent, nextTitle, nextStructuredData);
+      }
       const updated = await sql`
         INSERT INTO knowledge_item_versions
           (tenant_id, knowledge_item_id, version, title, content, structured_data, created_by)

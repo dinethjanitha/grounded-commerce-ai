@@ -19,7 +19,7 @@ function projection(row: any) {
 
 async function audit(sql: any, tenantId: string, ctx: AuditContext, action: string, targetId: string, state: unknown) {
   await sql`INSERT INTO audit_logs (tenant_id, actor_type, actor_id, action, target_type, target_id, new_state)
-    VALUES (${tenantId}, 'user', ${ctx.actorId}, ${action}, 'whatsapp_connection', ${targetId}, ${sql.json(state)})`;
+    VALUES (${tenantId}, 'tenant_user', ${ctx.actorId}, ${action}, 'whatsapp_connection', ${targetId}, ${sql.json(state)})`;
 }
 
 export class WhatsAppConnectionService {
@@ -33,8 +33,15 @@ export class WhatsAppConnectionService {
   static async create(tenantId: string, input: WhatsAppConnectionInput, ctx: AuditContext) {
     await EntitlementService.requireFeature(tenantId, 'whatsapp');
     return withTenantContext(tenantId, async (sql: any) => {
-      const existing = await sql`SELECT id FROM tenant_whatsapp_connections WHERE phone_number_id=${input.phone_number_id}`;
-      if (existing.length) { const e: any = new Error('This WhatsApp phone number is already connected.'); e.statusCode = 409; throw e; }
+      const existing = await sql`SELECT id, status FROM tenant_whatsapp_connections WHERE phone_number_id=${input.phone_number_id}`;
+      if (existing.length) {
+        if (existing[0].status === 'disconnected') {
+          return this.update(tenantId, existing[0].id, { ...input, status: 'active' }, ctx);
+        }
+        const e: any = new Error('This WhatsApp phone number is already connected.');
+        e.statusCode = 409;
+        throw e;
+      }
       const [row] = await sql`INSERT INTO tenant_whatsapp_connections
         (tenant_id,business_account_id,phone_number_id,display_phone_number,verified_name,access_token_ciphertext,token_expires_at,status,created_by,updated_by)
         VALUES (${tenantId},${input.business_account_id},${input.phone_number_id},${input.display_phone_number || null},${input.verified_name || null},${encryptSecret(input.access_token)},${input.token_expires_at ? new Date(input.token_expires_at) : null},'active',${ctx.actorId},${ctx.actorId}) RETURNING *`;

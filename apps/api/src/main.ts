@@ -28,6 +28,7 @@ async function startServer(): Promise<void> {
   const shutdown=async()=>{EmailDeliveryWorker.stop();ConversationPurgeWorker.stop();RoutingWorker.stop();RealtimeOutboxWorker.stop();Module5LifecycleWorker.stop();await RealtimeHub.close();await ConversationCache.close();await closeWhatsAppWebhookDedupe();server.close(async()=>{await closeDbClient();process.exit(0);});setTimeout(()=>process.exit(1),10_000).unref();};
   process.once('SIGTERM',()=>void shutdown());process.once('SIGINT',()=>void shutdown());
   server.listen(env.PORT, () => {
+    console.log(JSON.stringify({ component: 'assistant_pipeline', event: 'agent_runtime_config', runtime: env.AGENT_RUNTIME, shadow_enabled: env.AGENT_RUNTIME_SHADOW_ENABLED, shadow_sample_rate: env.AGENT_RUNTIME_SHADOW_SAMPLE_RATE }));
     console.log(`🚀 Node.js Backend API running on port ${env.PORT} [${env.NODE_ENV}]`);
     console.log(`🔗 Health Check: ${env.API_PUBLIC_URL}/health`);
   });

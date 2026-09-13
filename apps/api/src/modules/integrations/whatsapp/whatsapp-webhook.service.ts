@@ -11,7 +11,7 @@ export const whatsappVerificationQuerySchema = z.object({
   'hub.verify_token': visibleValue,
   'hub.challenge': z.string()
     .regex(/^[A-Za-z0-9._~-]{1,256}$/, 'Challenge has an invalid format.'),
-}).strict();
+}).strip();
 
 export type WhatsAppVerificationQuery = z.infer<typeof whatsappVerificationQuerySchema>;
 

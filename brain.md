@@ -82,9 +82,10 @@ Product principles:
 - **Module 5** — complete through security/lifecycle hardening, deterministic end-to-end acceptance, and typed Flow Builder operation readiness.
 - **Module 6** — Tasks 6.1-6.5 are complete on the existing widget/API/dashboard architecture. Migrations 0053-0054 add consent-aware tenant-configurable name/email/phone capture with immutable versioned configuration, encrypted PII, keyed hashes, customer-safe lifecycle actions, role-bound reads, retention/purge, and optional non-blocking widget UI. The flattened final gate passed on 2026-08-12.
 - **Module 7** — Meta WhatsApp Cloud API.
-- **Module 8** — foundation, current feature screens, and Module 4.5 usage/provider-cost views exist; leads/history, widget customization, and real profit reporting remain.
+- **Module 8** — platform operations foundation, versioned plans/trials/entitlements, overview health, failure inspection, and usage/cost views exist; remaining platform operations and billing readiness remain.
+- **Module 9** — agent-runtime foundation contracts and package boundaries are implemented; the conditional agentic runtime, model gateway, cost-step telemetry, and controlled rollout remain.
 
-Do not interpret the early dashboard work as completion of all Module 8 product features.
+Do not interpret the completed platform slices as completion of all Module 8 product features. Do not interpret the Module 9 foundation as activation of a new production runtime.
 
 ## 5. Architecture and Service Boundaries
 
@@ -1000,3 +1001,29 @@ Tenant plan assignment now reads active options from the versioned platform cata
 ## 46. Module 8 Revised Delivery Checklist (2026-08-29)
 
 Deliver Module 8 one slice at a time: platform overview/service health; plans, pricing, and entitlements; tenant operations; usage/quota/budget/provider-error/cost operations; tenant knowledge, assistant policy, sandbox, leads, conversations, inbox/handoff, widget, language, and WhatsApp; staff/audit/security/incident operations; then provider-neutral billing readiness. Payment collection remains deferred. Use `(platform-console)/platform` for platform pages and `(console)` for tenant pages. Existing `starter`, `pro`, and `enterprise` rows are technical entitlements, not a commercial pricing catalog; commercial prices require immutable versioned data, effective dates, forced RLS, and append-only history.
+
+## 47. Module 9.1-9.4 Agent Runtime Foundation (2026-09-08)
+
+Module 9 adopts a bounded-agent architecture: the model may understand conversation, propose an allowlisted tool, and compose language; the platform remains authoritative for tenant identity, authorization, evidence, tool execution, confirmation, idempotency, handoff state, quotas, budgets, auditing, and retention. This is an incremental replacement, not a second conversation stack.
+
+`packages/shared/src/types/agent-runtime.ts` is the versioned `agent-runtime-v1` boundary. It defines strict runtime modes, decisions, tool metadata/requests/results, observations, drafts, verification, run state, step telemetry, safe diagnostics, and cost summaries. Payloads are bounded and cannot represent chain-of-thought or raw provider responses. The existing assistant-turn contracts remain unchanged for channel compatibility.
+
+New assistant subdirectories separate `domain`, `context`, `models`, `policy`, `tools`, `response`, `telemetry`, and `runtime`. The concrete services provide conservative context budgeting, an authority-labelled durable context envelope over encrypted conversation/sales state, channel/state/entitlement-aware tool authorization, duplicate-safe tool registration, response-draft validation, safe diagnostics, purpose-based model routing, bounded model calls/timeouts, and a compatibility facade over the current LangGraph executor. Tool handlers receive immutable execution context. No controller, database, RAG, generation, usage, handoff, widget, playground, or WhatsApp traffic path changed.
+
+The active environment contract remains `AGENT_RUNTIME=legacy|langgraph`; the planned `agent_v2_shadow|agent_v2_canary|agent_v2` modes are shared contracts only until Task 9.0 configuration/ADR and later rollout work are complete. Do not add these values to runtime environment validation prematurely.
+
+Focused acceptance is `npm.cmd run agent-runtime-foundation:verify --workspace=apps/api` plus `npm.cmd run agent-context-model:verify --workspace=apps/api`. Shared/API builds pass, and the verifiers cover schema consistency, bounded/authority-labelled memory, duplicate tool registration, channel/state authorization, provider-purpose routing, timeout/call limits, and compatibility execution. Dashboard typecheck currently fails in generated `.next/dev/types/link.d.ts` before source checking; no dashboard source changed. No migration or secret was added.
+
+Tasks 9.5 and 9.6 are now implemented as opt-in compatibility foundations. The bounded graph runs `decide → authorize → execute → observe → compose → verify`, caps tool iterations at three and recursion at 24 steps, and validates typed state/results. The policy-governed gateway enforces channel, conversation-state, entitlement, confirmation metadata, and write-idempotency checks before delegating to existing domain tools. Production traffic remains on `legacy|langgraph`; per-tenant budgets, circuit breakers, provider failover, usage-ledger persistence, hardening, and canary rollout remain future slices.
+
+Tasks 9.7 and 9.8 add the next compatibility boundaries: retrieval results are classified into typed exact/alternative/partial/not-found/conflict/unavailable outcomes while preserving server-owned evidence IDs, and `AgentResponseComposer` reuses the grounded generation validator for natural responses, deterministic safety checks, and one bounded repair attempt. No production channel is switched to the new runtime yet.
+
+Tasks 9.9 and 9.10 add bounded run-step telemetry/cost summaries and an authenticated runtime operations workspace in the existing `(console)/dashboard/playground` route. Telemetry separates provider/tool calls and cost status for reconciliation with the existing usage ledger; the UI exposes safe runtime capabilities and limits while tenant usage/budget and platform usage/cost workspaces remain authoritative. No production channel or new route group was introduced.
+
+Tasks 9.11 and 9.12 add hardening and rollout foundations: migration 0069 provides forced-RLS append-only run/step telemetry and stale-run recovery; security helpers isolate injection text, sanitize tool output, expire confirmations, and support cancellation/idempotency. The deterministic rollout gate enforces quality, safety, recovery, latency, and cost floors and falls back to `legacy` on failure. Migration 0069 is now applied and can be checked with `npm.cmd run agent-runtime-migration:live --workspace=apps/api`. Full provider-backed, shadow, canary, retention, and lifecycle acceptance is still required before activation.
+
+The initial shadow slice is implemented as a sampled semantic-routing probe behind `AGENT_RUNTIME_SHADOW_ENABLED` and `AGENT_RUNTIME_SHADOW_SAMPLE_RATE` (both disabled by default). It persists bounded decision-step telemetry and safe production-vs-shadow agreement diagnostics without executing tools or changing the authoritative customer response. This is not yet full v2 shadow execution; the bounded decide/authorize/execute/observe/compose/verify graph still requires non-mutating provider adapters and evaluation before canary rollout.
+
+Shadow persistence initially surfaced PostgreSQL `permission denied for table agent_runtime_runs`: the migration runner's global least-privilege reconciliation omitted the new telemetry tables. Its grant list now includes both tables, grants runs INSERT/UPDATE and steps INSERT only, and the live migration check verifies those privileges.
+
+Task 9.0 is now documented in ADR 0009 (`docs/adr/0009-bounded-agent-runtime-rollout.md`) with staged runtime modes, measurable release floors, and configuration-only rollback. Migration `0069` has a dedicated static verification gate; it must be applied with the normal migration runner before telemetry persistence is enabled.

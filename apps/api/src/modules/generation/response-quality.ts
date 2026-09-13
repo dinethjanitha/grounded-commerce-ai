@@ -33,10 +33,11 @@ export interface ResponseQualityResult {
 }
 
 const stopWords = new Set([
-  'a', 'about', 'an', 'and', 'are', 'can', 'could', 'do', 'does', 'for', 'from', 'give',
-  'have', 'how', 'i', 'in', 'is', 'it', 'me', 'my', 'of', 'on', 'or', 'please', 'tell',
-  'that', 'the', 'there', 'this', 'to', 'want', 'was', 'what', 'when', 'where', 'which',
-  'with', 'would', 'you', 'your', 'details', 'information', 'know', 'need', 'show',
+  'a', 'about', 'an', 'and', 'are', 'can', 'could', 'do', 'does', 'for', 'from', 'get', 'give',
+  'have', 'how', 'i', 'in', 'is', 'it', 'me', 'more', 'my', 'now', 'of', 'ok', 'okay', 'on', 'or',
+  'please', 'show', 'some', 'sure', 'tell', 'that', 'the', 'there', 'this', 'to', 'want', 'was',
+  'what', 'when', 'where', 'which', 'with', 'would', 'yes', 'you', 'your', 'details', 'information',
+  'know', 'need',
 ]);
 
 function terms(value: string) {
@@ -69,7 +70,6 @@ function queryFacts(request: GroundedGenerationRequest) {
   return [
     request.user_query,
     ...(plan?.requested_information || []),
-    ...(plan?.conversation_goal && plan.conversation_goal !== 'unknown' ? [plan.conversation_goal] : []),
   ].join(' ');
 }
 
@@ -108,8 +108,9 @@ export function evaluateResponseQuality(request: GroundedGenerationRequest, resp
   // Product cards are deterministic UI data. They support the prose, but the
   // sentence itself must still answer the customer's request.
   const coveredGoalTerms = relevantQueryTerms.filter((token) => answerTerms.has(token));
+  const isScriptLanguage = style === 'sinhala_script' || style === 'tamil_script';
   const lexicalOverlap = [...answerTerms].filter((token) => evidenceTerms.has(token)).length;
-  const overlap = nonEnglish && neutralEvidenceTerms.size
+  const overlap = isScriptLanguage && neutralEvidenceTerms.size
     ? [...neutralAnswerTerms].filter((token) => neutralEvidenceTerms.has(token)).length
     : lexicalOverlap;
   const hasEvidence = request.evidence_references.length > 0 && request.evidence_blocks.length > 0;

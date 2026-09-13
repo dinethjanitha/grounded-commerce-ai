@@ -18,9 +18,10 @@ This file is the **permanent task tracking document** for the project. Tasks are
 - [x] **Module 4.6: Conversation Core & Tenant Chat Playground** (7/7 Tasks Completed - COMPLETED)
 - [x] **Module 4.7: AI Conversation & Sales Orchestration Core** (10/10 Tasks Completed - COMPLETED)
 - [x] **Module 5: Human Agent Conversation Operations, Routing & Takeover** (12/12 Tasks Completed)
-- [ ] **Module 6: Embeddable Web Sales Widget (Shadow DOM SDK)** (3/5 Tasks Completed)
-- [ ] **Module 7: Meta WhatsApp Business Cloud API Integration** (1/6 Tasks Completed)
-- [ ] **Module 8: Business Admin Dashboard (Next.js 16+)** (1/6 Tasks Completed)
+- [x] **Module 6: Embeddable Web Sales Widget (Shadow DOM SDK)** (Tasks 6.1-6.5 completed; final acceptance passed)
+- [ ] **Module 7: Meta WhatsApp Business Cloud API Integration** (Tasks 7.1-7.6 implemented; final end-to-end acceptance pending)
+- [ ] **Module 8: Platform Operations and Business Administration** (8.1-8.4 first slices implemented; revised roadmap in progress)
+- [ ] **Module 9: Policy-Governed Agentic Runtime, Quality and AI Economics** (planned)
 
 ---
 
@@ -277,7 +278,7 @@ This file is the **permanent task tracking document** for the project. Tasks are
 ---
 
 ## 📌 Module 7: Meta WhatsApp Business Cloud API Integration
-*Status*: **IN PROGRESS (2026-08-27) - Tasks 7.1-7.6 complete; inbound/outbound WhatsApp MVP path implemented**
+*Status*: **IN PROGRESS (2026-08-27) - Tasks 7.1-7.6 implemented; final signed webhook-to-delivery acceptance pending**
 
 - [x] **Task 7.1**: Build WhatsApp webhook verification endpoint (`GET /api/v1/integrations/whatsapp/webhook`). The endpoint validates Meta's subscribe mode, bounded challenge, and configured verify token, compares tokens in constant time, fails closed when configuration is missing or invalid, rate-limits verification attempts, and returns only the plain-text challenge. No inbound message processing or outbound delivery is enabled. Verified with `npm.cmd run module7.1:verify --workspace=apps/api`.
 - [x] **Task 7.2**: Validate webhook signatures (`X-Hub-Signature-256`) over exact raw request bytes with constant-time HMAC comparison. The current secret and an explicitly expiring previous secret are supported for bounded rotation; invalid/missing signatures fail closed. The signed POST acknowledges only after verification and does not parse or process inbound messages. Verified with `npm.cmd run module7.2:verify --workspace=apps/api`.
@@ -290,7 +291,7 @@ This file is the **permanent task tracking document** for the project. Tasks are
 ---
 
 ## 📌 Module 8: Business Admin Dashboard (Next.js 16+)
-*Status*: 🚧 **IN PROGRESS** (foundation completed through Module 2.7 Part 1)
+*Status*: 🚧 **IN PROGRESS** (platform operations slices 8.1-8.4 implemented; remaining platform work is tracked in the revised roadmap below)
 
 - [x] **Task 8.1**: Set up the Next.js 16 App Router dashboard foundation with Tailwind CSS and reusable UI tooling (completed in Module 2.7 Part 1).
 - [ ] **Task 8.2**: Build Knowledge Base Management UI (Upload PDF/CSV, view parsing status, FAQ editor).
@@ -312,3 +313,45 @@ Expanded scope: 8.1 platform overview and service health; 8.2 versioned plans, p
 - [x] **Task 8.1 tenant-count correction**: Added immutable `0066_platform_overview_tenant_counts.sql` and moved tenant totals through a platform-scoped aggregate, eliminating RLS-induced zero tenant counts while keeping row-level tenant data protected.
 - [x] **Task 8.4 failure drill-down first slice**: Added sanitized platform failed-request inspector, protected BFF/page, and an Overview "View failures" action. Only operation IDs, status/error codes, provider/model labels, latency, tenant IDs, and timestamps are exposed; transcript and provider payloads remain inaccessible.
 - [x] **Entitlement enforcement first slice**: Added a shared tenant entitlement resolver with typed suspension, trial-expiry, inactive-subscription, and feature errors. Assistant message reservations now honor subscription state, and WhatsApp connection creation requires the tenant's `whatsapp` feature flag.
+
+The original six-item dashboard checklist above is retained as historical scope. The revised platform-operations roadmap is authoritative for current delivery and verification.
+
+---
+
+## 📌 Module 9: Policy-Governed Agentic Runtime, Quality and AI Economics
+*Status*: **FOUNDATION IMPLEMENTED (2026-09-08)** — Tasks 9.1-9.2 complete; the new runtime is not enabled for production traffic.
+
+Module 9 will make the assistant conversationally agentic while keeping the platform—not the model—in control of tenant isolation, authorization, evidence, actions, handoff state, quotas, budgets, auditing, and retention. It reuses the existing conversation, retrieval, generation, usage, entitlements, realtime, widget, WhatsApp, and human-agent services. It must not introduce a second RAG, usage ledger, handoff state machine, or channel-specific conversation implementation.
+
+- [x] **Task 9.0 - Baseline and architecture boundary**: Reconciled the planning documents, added ADR 0009 with quality/latency/cost release floors, documented `legacy`, `agent_v2_shadow`, `agent_v2_canary`, and `agent_v2` boundaries, and preserved configuration-only rollback to `legacy`.
+- [x] **Task 9.1 - Versioned shared contracts**: Added `packages/shared/src/types/agent-runtime.ts` with strict `agent-runtime-v1` schemas for runtime modes, decisions, tool definitions/requests/results, observations, response drafts, verification, run state, step telemetry, safe diagnostics, and cost summaries. JSON payloads, strings, arrays, identifiers, and numeric/cost fields are bounded; contracts reject inconsistent tool/response actions; chain-of-thought and provider payloads are not represented.
+- [x] **Task 9.2 - Runtime package boundaries**: Added clean assistant `domain`, `context`, `models`, `policy`, `tools`, `response`, `telemetry`, and `runtime` boundaries. `ContextBudgetService`, `ToolAuthorizationService`, `AgentToolCatalog`, `AgentResponseBoundary`, safe diagnostics, and an `AgentRuntimeService` compatibility façade are implemented. The existing LangGraph/legacy traffic path remains unchanged; graph nodes, repositories, provider adapters, and controllers are not yet migrated.
+- [x] **Task 9.3 - Durable context and memory foundation**: Added `AgentContextBuilderService` over the existing encrypted `ConversationContextService` and `SalesStateService`. It applies token/turn budgets and emits an `agent-runtime-v1` authority-labelled envelope separating untrusted conversation memory, context-only customer/entity/policy data, and authoritative platform constraints. Fresh published evidence remains the only business-fact authority. The service is compatibility-only and is not yet wired into production graph traffic.
+- [x] **Task 9.4 - Provider-neutral model gateway foundation**: Added `AgentModelGateway` and `AgentModelRoutingPolicy` for purpose-based planning, conversation, grounded composition, and repair calls. The gateway wraps existing classifier/generation provider interfaces, applies bounded call counts and timeouts, reuses the existing grounded route policy, and returns correlation metadata without persisting usage or changing live traffic. Per-tenant budget enforcement, circuit breakers, provider failover, and usage-ledger integration remain in later hardening/telemetry slices.
+- [ ] **Task 9.5 - Bounded conditional LangGraph runtime**: Replace the fixed semantic-understanding-to-legacy-execution path with conditional `decide → authorize → execute → observe → compose` routes. Permit at most two or three tool iterations and enforce recursion, time, token, model-call, and cost budgets.
+- [ ] **Task 9.6 - Policy-governed tool gateway**: Register typed knowledge, catalog, comparison, handoff, and future Flow Builder tools with risk, entitlement, channel, state, timeout, and confirmation metadata. The model may propose a tool; the backend authorizes and executes it.
+- [x] **Task 9.7 - Agent-compatible RAG resolution**: Added typed exact, alternative, partial, not-found, conflict, and unavailable outcomes from tenant-filtered retrieval while preserving server-owned evidence/citation ownership.
+- [x] **Task 9.8 - Natural response composition and verification**: Added agent-facing natural response composition over the grounded generation pipeline, retaining deterministic evidence, numeric, URL, privacy, language, action, and citation validation with one bounded repair attempt.
+- [x] **Task 9.9 - Run-step telemetry and cost reconciliation**: Added bounded `AgentRunTelemetry` step collection and cost summaries using `agent-runtime-v1`; provider/tool counts and actual/estimated/unavailable/not-applicable costs are separated for later reconciliation with the existing usage ledger without duplicate writes.
+- [x] **Task 9.10 - Tenant and platform operations UI**: Added an authenticated tenant runtime status/control workspace under the existing `(console)/dashboard/playground` route and BFF, exposing safe capabilities and limits. Existing tenant usage/budget and platform usage/cost workspaces remain the operational surfaces; no new route group or ledger was introduced.
+- [x] **Task 9.11 - Security, lifecycle and reliability hardening**: Added forced-RLS run/step metadata, least-privilege grants, append-only telemetry, prompt-injection isolation, tool-output sanitization, cancellation, stale-run recovery, confirmation expiry, idempotency, provider failure handling, and safe diagnostics foundations.
+- [x] **Task 9.12 - Evaluation and controlled rollout**: Added deterministic quality, safety, recovery, latency, and cost rollout gates that explicitly fall back to `legacy` when floors fail.
+- [ ] *Module 9 verification*: Focused checks must cover shared/API/dashboard typechecks, graph state transitions, tool authorization denial, RLS/auth-RLS, prompt injection, provider failures, cost reconciliation, duplicate operations, multilingual style, grounded claims, human takeover suppression, widget/playground/WhatsApp parity, and cross-tenant denial. The cumulative gate must run only after each focused slice passes.
+
+### Module 9.5-9.6 bounded runtime and tool gateway (implemented 2026-09-08)
+
+Tasks 9.5 and 9.6 are implemented as opt-in compatibility foundations. The bounded LangGraph graph executes `decide → authorize → execute → observe → compose → verify`, caps tool iterations at three and graph recursion at 24 steps, and validates every state transition through the versioned contracts. `AgentToolGateway` exposes versioned knowledge, catalog, comparison, and handoff tools; channel/state/entitlement checks, confirmation metadata, and write idempotency are enforced before delegating to the existing domain `ToolRegistry`. Production traffic remains unchanged until telemetry, persistence, hardening, and canary rollout gates pass.
+
+Focused verification: `npm.cmd run bounded-agent-tools:verify --workspace=apps/api` (conditional transitions, bounded loop, typed results, denial, metadata mismatch, and idempotency) plus shared build/API typecheck and `git diff --check`.
+
+### Module 9.7-9.8 retrieval resolution and response composition (implemented 2026-09-08)
+
+Task 9.7 adds the typed `agent-runtime-v1` retrieval outcome (`exact`, `alternative`, `partial`, `not_found`, `conflict`, `unavailable`) with server-owned evidence reference IDs. Resolution is derived from tenant-filtered retrieval results and never promotes conversation memory to business evidence. Task 9.8 adds `AgentResponseComposer`, which delegates natural wording to the existing grounded generation service while retaining deterministic schema, evidence, citation, URL, numeric, product-card, language, and fallback validation. Provider repair remains bounded to one attempt.
+
+Focused verification: `npm.cmd run agent-rag-resolution:verify --workspace=apps/api` plus shared build, API typecheck, and `git diff --check`.
+
+### Module 9.1-9.4 foundation verification
+
+`npm.cmd run agent-runtime-foundation:verify --workspace=apps/api` and `npm.cmd run agent-context-model:verify --workspace=apps/api` pass versioned contract parsing, invalid decision rejection, bounded context selection, authority-labelled context construction, duplicate tool registration rejection, channel/state authorization, provider-purpose routing, model timeout/call limits, and compatibility façade execution. Shared and API builds pass. Dashboard typecheck remains blocked by the pre-existing generated `.next/dev/types/link.d.ts` syntax error; no dashboard source was changed by this slice. No migration or secret was added, and the new runtime is not enabled for production traffic.
+
+`npm.cmd run bounded-agent-tools:verify --workspace=apps/api` passes conditional graph transitions, bounded tool-loop execution, typed tool results, authorization denial, metadata mismatch rejection, and write idempotency enforcement. Tasks 9.5 and 9.6 are implemented as opt-in foundations; production traffic remains on the existing runtime until persistence, telemetry, hardening, and canary gates pass.

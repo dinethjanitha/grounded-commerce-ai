@@ -1,9 +1,17 @@
 import { z } from 'zod';
+import { assistantLanguageMixIntensitySchema, assistantLanguageModeSchema } from './language.js';
 
 export const groundedStateSchema = z.enum(['supported', 'partially_supported', 'no_evidence', 'conflicting_evidence', 'unsafe_product_data', 'human_handoff']);
 export const fallbackCodeSchema = z.enum(['NO_EVIDENCE', 'INSUFFICIENT_EVIDENCE', 'CONFLICTING_EVIDENCE', 'PRODUCT_DETAILS_INCOMPLETE', 'HUMAN_HANDOFF', 'PROVIDER_UNAVAILABLE', 'INVALID_GENERATED_OUTPUT']);
 export const channelSchema = z.enum(['playground', 'web', 'whatsapp']);
-export const groundedResponseStyleSchema = z.object({ tone: z.enum(['professional','friendly','warm','concise']), length: z.enum(['short','balanced','detailed']), objective: z.enum(['assist','recommend','convert']) }).strict();
+export const groundedResponseStyleSchema = z.object({
+  tone: z.enum(['professional','friendly','warm','concise']),
+  length: z.enum(['short','balanced','detailed']),
+  objective: z.enum(['assist','recommend','convert']),
+  language_mode: assistantLanguageModeSchema.default('follow_customer'),
+  secondary_locale: z.string().regex(/^[A-Za-z]{2}(?:-(?:[A-Za-z]{2}|[A-Za-z]{4}))?$/).nullable().default(null),
+  mix_intensity: assistantLanguageMixIntensitySchema.default('light'),
+}).strict();
 
 export const conversationContextSchema = z.object({
   summary_version: z.literal('conversation-summary-v1').nullable(),
@@ -56,7 +64,7 @@ export const resolutionContextSchema = z.object({
 }).strict();
 
 export const groundedGenerationRequestSchema = z.object({
-  template_version: z.string().regex(/^4\.3\.\d+$/), system_safety_policy: z.string().min(1), user_query: z.string().min(1).max(2_000), answer_type: z.enum(['general', 'product_details', 'price', 'availability', 'warranty', 'support', 'comparison', 'language_change', 'handoff']).default('general'), request_scope: z.enum(['specific','summary','all']).default('summary'), response_style: groundedResponseStyleSchema.default({tone:'friendly',length:'balanced',objective:'assist'}), brand_context: z.object({ name: z.string().max(255) }).strict(), evidence_blocks: z.array(z.object({ reference_id: z.string().regex(/^e\d+$/), content: z.string().min(1).max(50_000), source_type: z.enum(['product', 'faq', 'policy', 'article']) }).strict()).max(3), evidence_references: z.array(groundedEvidenceReferenceSchema).max(3), allowed_response_schema: z.literal('GroundedResponse'), product_card_rules: z.array(z.string()), citation_rules: z.array(z.string()), fallback_rules: z.array(z.string()), locale: z.string().regex(/^[A-Za-z]{2}(?:-(?:[A-Za-z]{2}|[A-Za-z]{4}))?$/), channel: channelSchema, conversation_context: conversationContextSchema.optional(), conversation_plan: conversationPlanContextSchema.optional(), resolution_context: resolutionContextSchema.optional(), state: groundedStateSchema,
+  template_version: z.string().regex(/^4\.3\.\d+$/), system_safety_policy: z.string().min(1), user_query: z.string().min(1).max(2_000), answer_type: z.enum(['general', 'product_details', 'price', 'availability', 'warranty', 'support', 'comparison', 'language_change', 'handoff']).default('general'), request_scope: z.enum(['specific','summary','all']).default('summary'), response_style: groundedResponseStyleSchema.default({tone:'friendly',length:'balanced',objective:'assist',language_mode:'follow_customer',secondary_locale:null,mix_intensity:'light'}), brand_context: z.object({ name: z.string().max(255) }).strict(), evidence_blocks: z.array(z.object({ reference_id: z.string().regex(/^e\d+$/), content: z.string().min(1).max(50_000), source_type: z.enum(['product', 'faq', 'policy', 'article']) }).strict()).max(3), evidence_references: z.array(groundedEvidenceReferenceSchema).max(3), allowed_response_schema: z.literal('GroundedResponse'), product_card_rules: z.array(z.string()), citation_rules: z.array(z.string()), fallback_rules: z.array(z.string()), locale: z.string().regex(/^[A-Za-z]{2}(?:-(?:[A-Za-z]{2}|[A-Za-z]{4}))?$/), channel: channelSchema, conversation_context: conversationContextSchema.optional(), conversation_plan: conversationPlanContextSchema.optional(), resolution_context: resolutionContextSchema.optional(), state: groundedStateSchema,
 }).strict();
 
 export type GroundedEvidenceReference = z.infer<typeof groundedEvidenceReferenceSchema>;
@@ -177,18 +185,51 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
   }
   const normalizeQuery = (value: string) => value.normalize('NFKC').replace(/([\p{L}])(\p{N})/gu, '$1 $2').replace(/(\p{N})([\p{L}])/gu, '$1 $2').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
   const normalizedQuery = normalizeQuery(input.query);
-  const normalizedMentions = (input.productMentions || []).map(normalizeQuery).filter((value) => value.length > 1);
+  // Normalize common catalog entity spacing before comparison. This is an
+  // identity canonicalizer ("i phones" -> "iphone"), never a response or
+  // intent rule, and it lets imported names and customer wording meet at the
+  // same structured retrieval boundary.
+  const normalizeEntity = (value: string) => normalizeQuery(value)
+    .replace(/\b([ie])[\s-]+([a-z]{3,})\b/gu, '$1$2');
+  // Catalog imports and customer wording may differ only by spacing (for
+  // example, "AeroBuds" versus "Aero Buds"). Compare a compact identity in
+  // addition to the readable normalized form, while keeping token matching
+  // bounded to the same field so unrelated products cannot pass through.
+  const compactEntity = (value: string) => normalizeEntity(value).replace(/[^\p{L}\p{N}]/gu, '');
+  const identityMatches = (left: string, right: string) => {
+    const normalizedLeft = normalizeEntity(left);
+    const normalizedRight = normalizeEntity(right);
+    if (normalizedLeft.length > 1 && (normalizedLeft.includes(normalizedRight) || normalizedRight.includes(normalizedLeft))) return true;
+    const compactLeft = compactEntity(left);
+    const compactRight = compactEntity(right);
+    return compactLeft.length > 2 && compactRight.length > 2 && (compactLeft.includes(compactRight) || compactRight.includes(compactLeft));
+  };
+  const normalizedMentions = (input.productMentions || []).map(normalizeEntity).filter((value) => value.length > 1);
   const exactProducts = productCards.filter((card) => [card.name, card.sku]
     .filter((value): value is string => Boolean(value))
     .some((value) => { const normalizedValue = normalizeQuery(value); return normalizedValue.length > 1 && normalizedQuery.includes(normalizedValue); }));
   const mentionedProducts = normalizedMentions.length
     ? productCards.filter((card) => [card.name, card.sku].filter((value): value is string => Boolean(value)).some((value) => {
-      const normalizedValue = normalizeQuery(value);
-      return normalizedMentions.some((mention) => normalizedValue.includes(mention) || mention.includes(normalizedValue));
+      return normalizedMentions.some((mention) => identityMatches(value, mention));
     }))
     : [];
+  // Collection requests must resolve against the catalog's identity fields,
+  // because tenants do not all populate brand/category consistently. Match
+  // the normalized family against brand, category, name, or SKU while keeping
+  // a conservative token overlap requirement for generic terms.
   const collectionMatches = effectiveLookupMode === 'collection' && normalizedMentions.length
-    ? productCards.filter((card) => [card.brand, card.category].filter((value): value is string => Boolean(value)).some((value) => normalizedMentions.some((mention) => normalizeQuery(value) === mention || normalizeQuery(value).includes(mention))))
+    ? productCards.filter((card) => {
+      const identities = [card.brand, card.category, card.name, card.sku]
+        .filter((value): value is string => Boolean(value)).map(normalizeEntity);
+      return normalizedMentions.some((mention) => {
+        const cleanMention = mention.replace(/\s+(?:products?|items?|models?|options?|devices?)$/i, '').trim();
+        const singular = cleanMention.replace(/s$/, '');
+        const mentionTokens = new Set([cleanMention, ...cleanMention.split(' ')].filter((token) => token.length > 2));
+        return identities.some((identity) => identity === mention || identity === cleanMention
+          || identity.includes(cleanMention) || identity.includes(singular) || cleanMention.includes(identity)
+          || [...mentionTokens].some((token) => identity.split(' ').some((candidate) => candidate === token || candidate.startsWith(token))));
+      });
+    })
     : [];
   const resolvedExactProducts = mentionedProducts.length ? mentionedProducts : exactProducts;
   const mentionTokens = new Set(normalizedMentions.flatMap((mention) => mention.split(' ')).filter((token) => token.length > 2));
@@ -204,11 +245,23 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
     }).slice(0, 3)
     : [];
   const isAlternativeResolution = alternativeProducts.length > 0;
-  const selectedProductCards = effectiveLookupMode === 'collection'
+  // Retrieval has already ranked and tenant-scoped collection candidates. If
+  // the planner's entity mention is too vague to match a structured identity
+  // field (for example, "watches" when a catalog only stores "Apple Watch"),
+  // retain those bounded candidates instead of discarding valid evidence.
+  const collectionCards = collectionMatches.length
     ? collectionMatches
-    : normalizedMentions.length
-      ? (resolvedExactProducts.length ? resolvedExactProducts : alternativeProducts)
-      : exactProducts.length ? exactProducts : productCards;
+    // For an explicit brand/category request, unrelated ranked documents are
+    // not evidence. Unknown/open-ended requests may still use the bounded
+    // retrieval candidates for recommendation-style answers.
+    : input.entityType === 'unknown' ? productCards : [];
+  const selectedProductCards = effectiveLookupMode === 'collection'
+    ? collectionCards
+    : input.answerType === 'comparison'
+      ? (resolvedExactProducts.length ? resolvedExactProducts : productCards.slice(0, 2))
+      : normalizedMentions.length
+        ? (resolvedExactProducts.length ? resolvedExactProducts.slice(0, 1) : alternativeProducts.slice(0, 1))
+        : exactProducts.length ? exactProducts.slice(0, 1) : productCards.slice(0, 1);
   const productKeys = new Map<string, string>(); let conflict = false;
   for (const card of selectedProductCards) { const key = card.sku?.toLowerCase(); if (!key) continue; const value = JSON.stringify([card.price, card.sale_price, card.currency, card.availability]); if (productKeys.has(key) && productKeys.get(key) !== value) conflict = true; productKeys.set(key, value); }
   const orderedCards = [...selectedProductCards].sort((a, b) => {
@@ -238,10 +291,23 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
     const policyText = [item.raw.content, item.raw.title].filter((value) => typeof value === 'string').join(' ');
     return supportEvidencePattern.test(policyText);
   });
-  const normalizedEvidence = normalizeQuery(safeEvidence.map((item) => [item.ref.source_title, item.raw.content, item.raw.title, item.raw.product?.name, item.raw.product?.product_name, item.raw.product?.sku, item.raw.product?.product_code, item.raw.product?.brand, item.raw.product?.category].filter((value) => typeof value === 'string').join(' ')).join(' '));
-  const explicitProductMismatch = normalizedMentions.length > 0 && !normalizedMentions.some((mention) => normalizedEvidence.includes(mention));
+  const normalizedEvidence = normalizeEntity(safeEvidence.map((item) => [item.ref.source_title, item.raw.content, item.raw.title, item.raw.product?.name, item.raw.product?.product_name, item.raw.product?.sku, item.raw.product?.product_code, item.raw.product?.brand, item.raw.product?.category].filter((value) => typeof value === 'string').join(' ')).join(' '));
+  // Generic/plural collection mentions do not always occur verbatim in a
+  // catalog identity (for example, "watches" versus "Apple Watch"). Keep
+  // strict mismatch rejection for specific entity requests only.
+  const explicitProductMismatch = effectiveLookupMode !== 'collection'
+    && normalizedMentions.length > 0
+    && !normalizedMentions.some((mention) => identityMatches(normalizedEvidence, mention));
   const responseEvidence = explicitProductMismatch && !isAlternativeResolution ? [] : selectedEvidence.slice(0, 3);
-  const invalidProduct = deduplicatedProductCards.some((card) => card.warnings.length > 0);
+  // Optional merchandising fields (image and product URL) must not invalidate
+  // a factual answer such as availability or price. Only fields required by
+  // the requested answer type can make the evidence partial.
+  const criticalWarnings = new Set(input.answerType === 'availability'
+    ? ['AVAILABILITY_UNKNOWN', 'CURRENCY_INVALID']
+    : input.answerType === 'price'
+      ? ['PRICE_MISSING', 'CURRENCY_MISSING', 'CURRENCY_INVALID']
+      : ['PRICE_MISSING', 'CURRENCY_MISSING', 'CURRENCY_INVALID', 'AVAILABILITY_UNKNOWN']);
+  const invalidProduct = deduplicatedProductCards.some((card) => card.warnings.some((warning) => criticalWarnings.has(warning)));
   const humanRequested = /\b(human|person|agent|representative|team member)\b/i.test(input.query);
   const state = humanRequested ? 'human_handoff' : responseEvidence.length === 0 ? 'no_evidence' : conflict ? 'conflicting_evidence' : (!requiresSupportEvidence && invalidProduct) || (requiresSupportEvidence && !hasSupportEvidence) ? 'partially_supported' : 'supported';
   const fallback = state === 'partially_supported' && requiresSupportEvidence && !hasSupportEvidence

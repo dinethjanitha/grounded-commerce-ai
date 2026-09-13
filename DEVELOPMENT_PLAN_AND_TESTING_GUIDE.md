@@ -9,7 +9,7 @@ No module is marked complete until every test item in its verification plan pass
 
 ## 🛡️ Real-World Production Engineering Standards
 
-Every line of code written across all 8 modules must strictly comply with these 6 production engineering standards:
+Every line of code written across all 9 modules must strictly comply with these 6 production engineering standards:
 
 1. **Strict Type Safety & Boundary Validation**:
    - All inbound HTTP request bodies, headers, and query parameters MUST be validated at the controller boundary using `Zod` or `class-validator`.
@@ -48,7 +48,8 @@ Every line of code written across all 8 modules must strictly comply with these 
 | Module 5: Human Agent Conversation Operations, Routing & Takeover                 |
 | Module 6: Embeddable Web Sales Widget (Shadow DOM SDK & Streaming UI)             |
 | Module 7: Meta WhatsApp Business Cloud API Integration                            |
-| Module 8: Business Admin Dashboard (Next.js 16+)                                  |
+| Module 8: Platform Operations and Business Administration                          |
+| Module 9: Policy-Governed Agentic Runtime, Quality and AI Economics                |
 +-----------------------------------------------------------------------------------+
 ```
 
@@ -772,6 +773,83 @@ Added immutable migration `0062_platform_plan_catalog.sql` for platform-owned pl
 ### Module 8.3 First Slice: Tenant Operations
 
 Tenant detail plan changes now load active plans from the versioned platform catalog through the authenticated BFF. Hardcoded tier choices were removed; archived plans cannot be assigned, and loading, failure, and no-alternative states are explicit. Existing suspend, reactivate, close, credential revocation, role guards, and append-only audit behavior remain authoritative.
+
+---
+
+## 📌 Module 9: Policy-Governed Agentic Runtime, Quality and AI Economics
+
+**Status: FOUNDATION IMPLEMENTED (2026-09-08)** — Tasks 9.0-9.12 are implemented as compatibility and release-readiness foundations. The new contracts, context envelope, model gateway, bounded graph, policy-governed tools, telemetry, security helpers, and rollout gates are not enabled for production traffic; `AGENT_RUNTIME=legacy|langgraph` remains unchanged until migration application, live persistence, provider-backed evaluation, and canary gates pass.
+
+Task 9.0 is complete: ADR `docs/adr/0009-bounded-agent-runtime-rollout.md` records the architecture boundary, release floors, baseline evidence, staged modes, and configuration-only rollback to `legacy`.
+
+### 9.1 Development goals: versioned agent contracts
+
+The shared package now owns `agent-runtime-v1` schemas for runtime modes, decisions, tool definitions/requests/results, observations, response drafts, verification results, run state, step telemetry, safe diagnostics, and cost summaries. All IDs, strings, arrays, numbers, cost decimals, tool names, and JSON payloads are bounded. Inconsistent actions (for example, a tool action without a tool request) are rejected at the contract boundary. Chain-of-thought, provider payloads, secrets, and transcript bodies are not represented in these contracts.
+
+### 9.2 Development goals: assistant runtime boundaries
+
+The API assistant module now has small boundaries for domain errors/types, context budgets, model purposes, tool authorization, tool metadata, response validation, safe telemetry, and runtime execution. `AgentRuntimeService` is a compatibility facade over the existing LangGraph executor; it does not switch production traffic. `ToolAuthorizationService` checks channel, conversation state, and injected entitlement decisions, while tool handlers receive immutable execution context. Existing repositories, retrieval, usage, handoff, and controller services remain authoritative and are not duplicated.
+
+### 9.3 Development goals: durable authority-labelled context
+
+`AgentContextBuilderService` composes the existing encrypted `ConversationContextService` and `SalesStateService` into a bounded `agent-runtime-v1` envelope. It limits summary/turn content by token and turn budgets and labels sections as `untrusted_data` (conversation memory), `context_only` (customer/entity/policy context), or `authoritative` (platform safety constraints). This envelope is reference material for future agent nodes; it cannot establish current prices, availability, policies, URLs, account state, or action success. The existing durable summaries, sales state, retention, and tenant RLS boundaries remain authoritative.
+
+### 9.4 Development goals: provider-neutral model gateway
+
+`AgentModelGateway` wraps the existing classifier and grounded-generation provider interfaces behind purpose-based calls for planning, conversation, grounded composition, and repair. `AgentModelRoutingPolicy` reuses the current grounded route decision and provides bounded complexity routing for future planning. The gateway enforces maximum calls and per-call timeouts and returns purpose/route/call-number metadata for later usage correlation. It does not persist usage, bypass entitlements, authorize tools, or change provider configuration. Budget checks, circuit breakers, failover, and usage-ledger integration remain future runtime slices.
+
+### 9.3-9.12 planned implementation
+
+- **9.3 Context and memory**: Assemble encrypted summaries, bounded recent turns, verified entities, unresolved goals, confirmations, handoff/workflow state, language, and tenant policy within a token budget. Context never becomes business evidence.
+- **9.4 Model gateway**: Add purpose-based provider adapters, model routing, retry/circuit-breaker behavior, failover, per-tenant budget checks, and exact usage correlation.
+- **9.5 Conditional graph**: Add bounded `decide → authorize → execute → observe → compose → verify` routes with maximum tool iterations, calls, tokens, time, and cost.
+- **9.6 Tool gateway**: Register typed read and mutation capabilities with risk, entitlement, channel, state, timeout, confirmation, and idempotency metadata. The model proposes; the backend authorizes.
+- **9.7 Agent-compatible RAG**: Return exact, alternative, partial, not-found, conflict, and unavailable outcomes from tenant-filtered retrieval while preserving server-owned evidence and citations.
+- **9.8 Natural response composition**: Let the agent write customer-facing social, clarification, factual, alternative, complaint, handoff, and multilingual replies. Deterministic validation remains authoritative; repair is limited to one attempt.
+- **9.9 Cost telemetry**: Correlate every model/tool step to existing usage records, reconcile actual/estimated costs, retries, fallbacks, latency, embeddings, reranking, messaging, and projected infrastructure allocations without double counting.
+- **9.10 Operations UI**: Add tenant runtime/tool/budget/quality controls under `(console)/dashboard` and sanitized platform AI operations/cost views under `(platform-console)/platform`, reusing existing BFF, shells, role guards, React Query and UI patterns.
+- **9.11 Hardening**: Add RLS, least-privilege grants, append-only telemetry, prompt-injection isolation, cancellation, stale-run recovery, retention propagation, confirmation expiry, idempotency, rate limits, and provider-failure handling.
+- **9.12 Evaluation and rollout**: Expand multilingual, broken-language, follow-up, RAG, handoff, action, injection, failure, cost and latency fixtures; run offline, provider-backed, shadow, canary and rollback acceptance before default activation.
+
+### 9.9-9.10 telemetry and operations UI (implemented 2026-09-08)
+
+`AgentRunTelemetry` provides a bounded, typed per-run step collector and cost summary. Each step carries the run correlation contract and separates actual, estimated, unavailable, and not-applicable costs while counting provider/tool calls; persistence remains with the existing usage ledger to avoid double counting. The tenant playground now includes an authenticated runtime status workspace through the existing `(console)` route and BFF, showing safe capabilities and limits while production traffic remains protected. Existing tenant usage/budget and `(platform-console)/platform` usage/cost workspaces remain authoritative for operations.
+
+Focused verification: `npm.cmd run agent-telemetry:verify --workspace=apps/api` plus shared/API typechecks and `git diff --check`.
+
+### 9.5-9.6 bounded runtime and tool gateway (implemented 2026-09-08)
+
+The opt-in bounded graph executes `decide → authorize → execute → observe → compose → verify`, validates each state with `agent-runtime-v1`, limits tool iterations to three, and uses a 24-step recursion ceiling. `AgentToolGateway` registers versioned knowledge, catalog, comparison, and handoff capabilities and enforces channel, conversation-state, entitlement, confirmation-metadata, and write-idempotency checks before delegating to the existing domain `ToolRegistry`. No production channel is switched to the new graph yet.
+
+Run `npm.cmd run bounded-agent-tools:verify --workspace=apps/api` to verify conditional transitions, bounded tool execution, typed results, authorization denial, metadata mismatch rejection, and write idempotency. Shared build, API typecheck, and `git diff --check` also pass for this slice.
+
+### 9.7-9.8 retrieval resolution and response composition (implemented 2026-09-08)
+
+Retrieval now has an agent-compatible resolution boundary that classifies results as `exact`, `alternative`, `partial`, `not_found`, `conflict`, or `unavailable`. It returns only bounded outcome metadata and server-owned evidence reference IDs; the existing tenant-filtered retrieval response remains authoritative. `AgentResponseComposer` uses the current grounded generation/validation pipeline for natural customer-facing wording, preserving deterministic evidence, citation, URL, numeric, product-card, language, and fallback checks with a single repair attempt.
+
+Run `npm.cmd run agent-rag-resolution:verify --workspace=apps/api` to verify exact, alternative, not-found, conflict, and unavailable outcomes. This slice is compatibility-only and does not switch production channels to the new graph.
+
+### 9.11-9.12 security, lifecycle and rollout (implemented 2026-09-08)
+
+Migration `0069_agent_runtime_telemetry.sql` adds forced-RLS, append-only run/step metadata with retention fields, least-privilege grants, and bounded stale-run recovery. Runtime helpers isolate prompt-injection text, sanitize nested tool output, enforce confirmation expiry, expose cancellation checks, and generate idempotency keys. `evaluateAgentRollout` enforces fixture, quality, safety, recovery, latency, and cost floors and returns `legacy` whenever a gate fails. Full provider-backed, shadow, canary, retention, and lifecycle acceptance remains required before activation.
+
+Focused verification: `npm.cmd run agent-security-rollout:verify --workspace=apps/api` plus `npm.cmd run agent-telemetry:verify --workspace=apps/api`, shared/API typechecks, and `git diff --check`.
+
+Migration verification: `npm.cmd run agent-runtime-migration:verify --workspace=apps/api` checks the SQL contract, while `npm.cmd run agent-runtime-migration:live --workspace=apps/api` confirms migration `0069_agent_runtime_telemetry.sql`, both telemetry tables, forced RLS, tenant policies, append-only trigger, and least-privilege grants in PostgreSQL. Migration 0069 is applied in the development database; never edit an applied migration. The migration runner's global privilege reconciliation now includes the telemetry tables (runs INSERT/UPDATE, steps INSERT only), preventing shadow persistence failures. Telemetry persistence and shadow execution remain disabled until the non-mutating v2 runner is wired and evaluated.
+
+The first shadow slice is now wired behind `AGENT_RUNTIME_SHADOW_ENABLED` and `AGENT_RUNTIME_SHADOW_SAMPLE_RATE`. It performs a sampled, non-customer-facing semantic decision probe, persists only bounded run/step telemetry, and records intent/action agreement with the authoritative runtime. It does not execute tools, request handoff, write sales state, or compose a customer reply. Keep the flag disabled until provider-backed shadow evaluation is configured. Focused check: `npm.cmd run agent-shadow:verify --workspace=apps/api`.
+
+### 9.1-9.4 verification
+
+Run `npm.cmd run agent-runtime-foundation:verify --workspace=apps/api` and `npm.cmd run agent-context-model:verify --workspace=apps/api`. They build shared/API code and verify contract parsing, invalid decision rejection, authority-labelled context budgeting, duplicate tool registration rejection, channel/state authorization, provider-purpose routing, timeout/call limits, and compatibility-facade execution. `npm.cmd run build --workspace=packages/shared`, `npm.cmd run typecheck --workspace=apps/api`, and `git diff --check` pass. Dashboard typecheck remains blocked by the pre-existing generated `.next/dev/types/link.d.ts` syntax error; no dashboard source changed in this slice. The pre-existing `agent-runtime:verify` remains a separate regression gate; it was not required to change this compatibility slice. No migration or secret was added.
+
+### Module 9 engineering constraints
+
+- Do not create a second RAG, usage ledger, handoff state machine, or channel-specific conversation path.
+- Do not edit applied migrations; allocate the next migration number only after checking the migration ledger.
+- Keep graph nodes orchestration-only, repositories SQL-only, provider adapters protocol-only, and controllers thin.
+- Never persist hidden reasoning, raw provider responses, secrets, or unredacted private evidence in analytics.
+- Keep the current runtime available as rollback until canary acceptance passes.
 
 ---
 

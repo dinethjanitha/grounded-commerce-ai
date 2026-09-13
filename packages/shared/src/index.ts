@@ -8,6 +8,7 @@ export * from './types/realtime.js';
 export * from './types/operational-analytics.js';
 export * from './types/flow-operations.js';
 export * from './types/language.js';
+export * from './types/agent-runtime.js';
 export * from './prompts/grounded-sales.prompt.js';
 export * from './prompts/grounded-support.prompt.js';
 export * from './db/client.js';

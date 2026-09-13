@@ -118,11 +118,11 @@ const prepared = buildGroundedContract({
   evidence: [],
 });
 assert.equal(prepared.request.request_scope, 'all');
-assert.deepEqual(prepared.request.response_style, { tone: 'warm', length: 'detailed', objective: 'assist' });
+assert.deepEqual(prepared.request.response_style, { tone: 'warm', length: 'detailed', objective: 'assist', language_mode: 'follow_customer', secondary_locale: null, mix_intensity: 'light' });
 const generationRequest = buildOpenRouterRequest(prepared.request, 'test/model', 500);
 const generationInput = JSON.parse(generationRequest.messages[1].content);
 assert.equal(generationInput.request_scope, 'all');
-assert.deepEqual(generationInput.response_style, { tone: 'warm', length: 'detailed', objective: 'assist' });
+assert.deepEqual(generationInput.response_style, { tone: 'warm', length: 'detailed', objective: 'assist', language_mode: 'follow_customer', secondary_locale: null, mix_intensity: 'light' });
 assert.match(generationInput.task, /include every relevant fact supported by the supplied evidence/i);
 
 const appleCollection = buildGroundedContract({
@@ -142,6 +142,23 @@ const appleCollection = buildGroundedContract({
 assert.equal(appleCollection.preview.state, 'supported');
 assert.equal(appleCollection.preview.product_cards.length, 2);
 assert.equal(appleCollection.preview.product_cards[0].brand, 'Apple');
+const iphoneCollection = buildGroundedContract({
+  query: 'there is any i phones your store?',
+  answerType: 'availability',
+  requestScope: 'summary',
+  productMentions: ['i phones'],
+  lookupMode: 'collection',
+  entityType: 'brand',
+  locale: 'en',
+  channel: 'web',
+  evidence: [{
+    knowledge_item_id: '10000000-0000-4000-8000-000000000006', revision_id: '20000000-0000-4000-8000-000000000006',
+    chunk_id: 'iphone-15', chunk_type: 'product', title: 'iPhone 15', content: 'iPhone 15 mobile phone',
+    product: { name: 'iPhone 15', sku: 'IPH-15', price: '799.00', currency: 'USD', availability: 'in_stock' },
+  }],
+});
+assert.equal(iphoneCollection.preview.state, 'supported', 'A product family stored only in the product name must remain usable evidence.');
+assert.equal(iphoneCollection.preview.product_cards[0].name, 'iPhone 15');
 const noApple = buildGroundedContract({ query: 'there is any apple products?', answerType: 'product_details', productMentions: ['apple'], lookupMode: 'collection', entityType: 'brand', locale: 'en', channel: 'web', evidence: [{ knowledge_item_id: '10000000-0000-4000-8000-000000000005', revision_id: '20000000-0000-4000-8000-000000000005', chunk_id: 'trailcharge', chunk_type: 'product', title: 'TrailCharge 20000', content: 'Northstar power bank', product: { name: 'TrailCharge 20000', brand: 'Northstar', sku: 'NS-PWR-200' } }] });
 assert.equal(noApple.preview.state, 'no_evidence');
 assert.match(noApple.preview.fallback.message, /published products matching "apple"/i);
@@ -185,6 +202,7 @@ assert.match(orchestratorSource, /customer_name:customerContext\.customer_name/)
 assert.match(orchestratorSource, /previous_semantic_state:customerContext\.semantic_state/);
 assert.match(orchestratorSource, /conversationPlan:\{conversation_goal:routed\.decision\.conversation_goal/);
 assert.match(orchestratorSource, /lookupMode:routed\.decision\.lookup_mode,entityType:routed\.decision\.entity_type/);
+assert.match(orchestratorSource, /routed\.decision\.lookup_mode==='collection'\?'catalog\.search'/);
 assert.match(routerSource, /conversation_goal describes the customer outcome/);
 assert.match(routerSource, /FACTUAL_REQUEST_OVERRIDES_SOCIAL/);
 assert.match(routerSource, /inferModelMention/);
@@ -232,11 +250,32 @@ async function verifyConversationRouting(){
   assert.deepEqual(correction.decision.product_mentions,['iphone 12']);
   assert.ok(['CUSTOMER_PRODUCT_CORRECTION','PROVIDER_CLASSIFICATION','SEMANTIC_PRODUCT_REQUEST'].includes(correction.decision.reason_code));
   const storeProduct=await router.route('there is any i phones your store?','en',{});assert.equal(storeProduct.decision.intent,'product_search');
-  assert.deepEqual(storeProduct.decision.product_mentions,['iphone']);
-  assert.equal(storeProduct.decision.scope,'specific');
+  assert.equal(storeProduct.decision.lookup_mode,'collection');
+  assert.ok(storeProduct.decision.product_mentions.length >= 1);
+  const broadPhones=await router.route('can you give me details about i phones?','en',{});
+  assert.equal(broadPhones.decision.intent,'product_search');
+  assert.equal(broadPhones.decision.lookup_mode,'collection');
+  assert.equal(broadPhones.decision.entity_type,'category');
+  const specificIphone=await router.route('can you give me details about i phone 15?','en',{});
+  assert.equal(specificIphone.decision.lookup_mode,'specific');
   const viewStandPrice=await router.route('can i know price about ViewStand Foldable','en',{});assert.equal(viewStandPrice.decision.intent,'product_search');
   assert.deepEqual(viewStandPrice.decision.product_mentions,['viewstand foldable']);
   const iphonePrice=await router.route('can i know price details iphone 12?','en',{});assert.deepEqual(iphonePrice.decision.product_mentions,['iphone 12']);
+  const watchesProvider=new IntentRouter({classify:async()=>({decision:providerDecision({intent:'out_of_scope',confidence:.9,speech_act:'question',answer_type:'general'}),attempts:[]})});
+  const watches=await watchesProvider.route('What watches do you have?','en',{});
+  assert.equal(watches.decision.intent,'product_search');
+  assert.equal(watches.decision.lookup_mode,'collection');
+  assert.equal(watches.decision.entity_type,'category');
+  assert.deepEqual(watches.decision.product_mentions,['watches']);
+  assert.equal(watches.decision.reason_code,'SEMANTIC_COMMERCE_RECOVERY');
+  const airPodsPrice=await watchesProvider.route('How much are AirPods Pro?','en',{});
+  assert.equal(airPodsPrice.decision.intent,'product_search');
+  assert.equal(airPodsPrice.decision.answer_type,'price');
+  assert.equal(airPodsPrice.decision.lookup_mode,'specific');
+  assert.deepEqual(airPodsPrice.decision.product_mentions,['airpods pro']);
+  const arbitraryCollection=await watchesProvider.route('Do you have nebula lanterns?','en',{});
+  assert.equal(arbitraryCollection.decision.lookup_mode,'collection');
+  assert.deepEqual(arbitraryCollection.decision.product_mentions,['nebula lanterns']);
   const collectionRouter=new IntentRouter({classify:async()=>({decision:providerDecision({intent:'product_search',answer_type:'product_details',scope:'summary',product_mentions:['Apple'],entity_type:'brand',lookup_mode:'collection',canonical_query:'Which Apple products are available?'}),attempts:[]})});
   const collection=await collectionRouter.route('there is any apple products?','en',{});assert.equal(collection.decision.lookup_mode,'collection');assert.equal(collection.decision.entity_type,'brand');
   const factualHelpRouter=new IntentRouter({classify:async()=>({decision:providerDecision({intent:'social',confidence:.91,speech_act:'help_request',answer_type:'general',product_mentions:[],canonical_query:null,casual_reply:'Of course, I can help.'}),attempts:[]})});

@@ -36,20 +36,26 @@ export function normalizeCurrentMessageDecision(result: IntentRoutingResult, mes
     }) };
   }
   if (warrantySignalPattern.test(text)) {
+    const cleanedProductMentions = raw.product_mentions.filter((mention) => !warrantySignalPattern.test(mention) && !supportSignalPattern.test(mention) && !/^(?:how|what|can|return|refund|warranty|guarantee|repair|policy|shipping|delivery)\b/i.test(mention.trim()));
     return { ...result, decision: assistantIntentDecisionSchema.parse({
       ...raw,
       intent: 'support',
       answer_type: 'warranty',
+      product_mentions: cleanedProductMentions,
+      entity_type: cleanedProductMentions.length ? raw.entity_type : 'unknown',
       speech_act: raw.speech_act === 'unknown' ? 'question' : raw.speech_act,
       reason_code: 'CURRENT_WARRANTY_REQUEST_OVERRIDES_CONTEXT',
       recommended_action: 'search_knowledge',
     }) };
   }
   if ((raw.intent === 'product_search' || raw.intent === 'product_comparison') && supportSignalPattern.test(text)) {
+    const cleanedProductMentions = raw.product_mentions.filter((mention) => !supportSignalPattern.test(mention) && !/^(?:how|what|can|return|refund|warranty|guarantee|repair|policy|shipping|delivery)\b/i.test(mention.trim()));
     return { ...result, decision: assistantIntentDecisionSchema.parse({
       ...raw,
       intent: 'support',
       answer_type: 'support',
+      product_mentions: cleanedProductMentions,
+      entity_type: cleanedProductMentions.length ? raw.entity_type : 'unknown',
       speech_act: raw.speech_act === 'unknown' ? 'question' : raw.speech_act,
       reason_code: 'CURRENT_SUPPORT_REQUEST_OVERRIDES_CONTEXT',
       recommended_action: 'search_knowledge',
@@ -59,9 +65,12 @@ export function normalizeCurrentMessageDecision(result: IntentRoutingResult, mes
     const answerType = raw.intent === 'product_comparison'
       ? 'comparison'
       : ['price', 'availability', 'product_details'].includes(raw.answer_type) ? raw.answer_type : 'product_details';
+    const cleanedProductMentions = raw.product_mentions.filter((mention) => !/^(?:this|that|it|them|these|item|product)$/i.test(mention.trim()));
     return { ...result, decision: assistantIntentDecisionSchema.parse({
       ...raw,
       answer_type: answerType,
+      product_mentions: cleanedProductMentions,
+      entity_type: cleanedProductMentions.length ? raw.entity_type : 'unknown',
       speech_act: raw.speech_act === 'unknown' ? 'question' : raw.speech_act,
     }) };
   }

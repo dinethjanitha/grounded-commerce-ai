@@ -1,5 +1,5 @@
 import {
-  INVALID_GENERATED_OUTPUT_MESSAGE, PROVIDER_UNAVAILABLE_MESSAGE, groundedResponseSchema, validateGroundedResponse,
+  INVALID_GENERATED_OUTPUT_MESSAGE, PROVIDER_UNAVAILABLE_MESSAGE, groundedResponseSchema, localeStyle, validateGroundedResponse,
   type GroundedGenerationRequest, type GroundedResponse,
 } from '@ai-saas/shared';
 
@@ -31,6 +31,31 @@ function evidenceForNumericClaim(request: GroundedGenerationRequest, claim: stri
   return compactNumeric(blocks.map((block) => block.content).join(' '));
 }
 
+// Product/model identifiers are entity references, not independently asserted
+// business facts. A query such as "iPhone 12" therefore must not be rejected
+// merely because the generated answer repeats "12" while prices, durations,
+// percentages, and other factual quantities remain subject to evidence.
+function isModelIdentifierClaim(request: GroundedGenerationRequest, answer: string, index: number, claim: string) {
+  if (/[\u0024\u20ac\u00a3\u00a5%]/.test(claim) || /\b(?:calendar|business|working)?\s*(?:days?|weeks?|months?|years?|hours?|units?|items?)\b/i.test(claim)) return false;
+  const number = claim.replace(/[^\d]/g, '');
+  if (!number) return false;
+  const identityLines = request.evidence_blocks
+    .filter((block) => block.source_type === 'product')
+    .flatMap((block) => block.content.split(/\r?\n/))
+    .filter((line) => /^(?:product|sku|brand|category)\s*:/i.test(line));
+  const identityContext = [request.user_query, ...identityLines].join(' ');
+  const modelNumbers = new Set<string>();
+  const modelPattern = /\b[\p{L}][\p{L}\d_-]{1,30}\s*(\d{1,4}[a-z]?)\b/giu;
+  for (const match of identityContext.matchAll(modelPattern)) modelNumbers.add(match[1].replace(/[^\d]/g, ''));
+  if (!modelNumbers.has(number)) return false;
+  // The same model number must be attached to an entity in the generated
+  // sentence; this prevents a nearby word such as "costs 20" from qualifying.
+  const before = answer.slice(Math.max(0, index - 40), index);
+  const after = answer.slice(index + claim.length, index + claim.length + 40);
+  const attached = new RegExp(`\\b[\\p{L}][\\p{L}\\d_-]{1,30}\\s*${number}[a-z]?\\b`, 'iu');
+  return attached.test(`${before}${claim}${after}`);
+}
+
 function isInlineCitationMarker(answer: string, index: number, claim: string) {
   return answer.slice(Math.max(0, index - 1), index) === '['
     && answer.slice(index + claim.length, index + claim.length + 1) === ']';
@@ -45,45 +70,53 @@ function availabilityState(value: string) {
   return null;
 }
 
-function deterministicProductSummary(preview: GroundedResponse, answerType: GroundedGenerationRequest['answer_type'], resolutionContext?: GroundedGenerationRequest['resolution_context']) {
-  const cards = preview.product_cards.slice(0, 10);
-  if (answerType === 'warranty' || answerType === 'support') {
-    const names = cards.map((card) => card.name).filter(Boolean);
-    const subject = names.length === 1 ? ` for ${names[0]}` : '';
-    return `I could not verify the requested support or warranty information${subject} from the published sources. I do not want to guess. Would you like me to connect you with the team?`;
+function localizedGenerationFallback(locale: string, kind: 'verified' | 'alternative' | 'unavailable', reason: 'PROVIDER_UNAVAILABLE' | 'INVALID_GENERATED_OUTPUT', alternativeName?: string, requested?: string) {
+  const style = localeStyle(locale);
+  if (style === 'sinhala_romanized') {
+    if (kind === 'alternative') return `${requested || 'Oya illapu product eka'} current catalog eke hambune naha. ${alternativeName || 'Wena relevant product ekak'} gena balanna onada?`;
+    if (kind === 'verified') return 'Thahawuru details hambuna. Danata full answer eka hadanna bari una, namuth pahala thiyena product card saha sources verified data matha pamanai.';
+    return 'Danata thahawuru details ekka full answer ekak hadanna bari una. Tikakin aye try karanna.';
   }
-  const lines = cards.map((card) => {
-    const fields = [
-      answerType === 'product_details' && card.brand ? `Brand: ${card.brand}` : null,
-      answerType === 'product_details' && card.sku ? `SKU: ${card.sku}` : null,
-      (answerType === 'price' || answerType === 'product_details') && card.price ? `Price: ${card.price}${card.currency ? ` ${card.currency}` : ''}` : null,
-      (answerType === 'price' || answerType === 'product_details') && card.sale_price ? `Sale price: ${card.sale_price}${card.currency ? ` ${card.currency}` : ''}` : null,
-      (answerType === 'availability' || answerType === 'product_details') && card.availability ? `Availability: ${card.availability.replace(/_/g, ' ')}` : null,
-      answerType === 'product_details' && card.category ? `Category: ${card.category}` : null,
-    ].filter((value): value is string => Boolean(value));
-    return `${card.name}${fields.length ? `\n${fields.map((field) => `- ${field}`).join('\n')}` : ''}`;
-  });
-  if (resolutionContext?.outcome === 'alternative' && resolutionContext.requested_entities.length) {
-    const requested = resolutionContext.requested_entities.join(', ');
-    return `I couldn't find ${requested} in the current catalog, but I found these other options:\n\n${lines.join('\n\n')}`;
+  if (style === 'tamil_romanized') {
+    if (kind === 'alternative') return `${requested || 'Neenga ketta product'} current catalog-la kidaikkala. ${alternativeName || 'Oru related product'} patri therinjukka venuma?`;
+    if (kind === 'verified') return 'Urudhiyaana details kidaichirukku. Ippo full answer prepare panna mudiyala, aana keezha irukkura product card-um sources-um verified data dhaan.';
+    return 'Ippo verified details-oda full answer prepare panna mudiyala. Konjam nerathula thirumba try pannunga.';
   }
-  return cards.length === 1
-    ? `Here are the verified details for ${cards[0].name}:\n${lines[0].split('\n').slice(1).join('\n') || '- Verified product information is available in the product card.'}`
-    : `Here are the verified products I found:\n\n${lines.join('\n\n')}`;
+  if (style === 'sinhala_script') {
+    if (kind === 'alternative') return `${requested || 'ඔබ ඉල්ලූ නිෂ්පාදනය'} වත්මන් catalog එකේ හමු වුණේ නැහැ. ${alternativeName || 'සම්බන්ධ නිෂ්පාදනයක්'} ගැන විස්තර බලන්න කැමතිද?`;
+    if (kind === 'verified') return 'තහවුරු කළ තොරතුරු හමු වුණා. මේ මොහොතේ සම්පූර්ණ පිළිතුර සකස් කළ නොහැකි වුණත්, පහත නිෂ්පාදන කාඩ්පත සහ මූලාශ්‍ර තහවුරු කළ දත්ත මතයි.';
+    return 'දැනට තහවුරු කළ තොරතුරු සමඟ සම්පූර්ණ පිළිතුර සකස් කළ නොහැක. මොහොතකින් නැවත උත්සාහ කරන්න.';
+  }
+  if (style === 'tamil_script') {
+    if (kind === 'alternative') return `${requested || 'நீங்கள் கேட்ட தயாரிப்பு'} தற்போதைய catalog-ல் கிடைக்கவில்லை. ${alternativeName || 'தொடர்புடைய தயாரிப்பு'} பற்றிய விவரங்களைப் பார்க்க விரும்புகிறீர்களா?`;
+    if (kind === 'verified') return 'உறுதிப்படுத்தப்பட்ட தகவல் கிடைத்துள்ளது. இப்போது முழுப் பதிலை உருவாக்க முடியவில்லை, ஆனால் கீழே உள்ள தயாரிப்பு அட்டையும் ஆதாரங்களும் உறுதிப்படுத்தப்பட்ட தரவையே காட்டுகின்றன.';
+    return 'இப்போது உறுதிப்படுத்தப்பட்ட தகவலுடன் முழுப் பதிலை உருவாக்க முடியவில்லை. சிறிது நேரத்தில் மீண்டும் முயற்சிக்கவும்.';
+  }
+  if (kind === 'alternative') return `I could not find ${requested || 'that item'} in the current catalog, but ${alternativeName || 'a related product'} may be relevant. Would you like its details?`;
+  if (kind === 'verified') return 'I found verified details. I could not prepare the full answer just now, but the product card and sources shown below are based only on verified data.';
+  return reason === 'PROVIDER_UNAVAILABLE' ? PROVIDER_UNAVAILABLE_MESSAGE : INVALID_GENERATED_OUTPUT_MESSAGE;
 }
 
-export function safeGenerationFallback(preview: GroundedResponse, reason: 'PROVIDER_UNAVAILABLE' | 'INVALID_GENERATED_OUTPUT' = 'INVALID_GENERATED_OUTPUT', answerType: GroundedGenerationRequest['answer_type'] = 'product_details', resolutionContext?: GroundedGenerationRequest['resolution_context']): GroundedResponse {
+export function safeGenerationFallback(preview: GroundedResponse, reason: 'PROVIDER_UNAVAILABLE' | 'INVALID_GENERATED_OUTPUT' = 'INVALID_GENERATED_OUTPUT', answerType: GroundedGenerationRequest['answer_type'] = 'product_details', resolutionContext?: GroundedGenerationRequest['resolution_context'], locale = 'en', channel?: GroundedGenerationRequest['channel']): GroundedResponse {
   if (['no_evidence', 'conflicting_evidence', 'human_handoff'].includes(preview.state)) return preview;
   const alternativeOffer = resolutionContext?.outcome === 'alternative' && resolutionContext.offer_mode === 'ask_permission' && resolutionContext.alternative_options.length
-    ? `I couldn't find ${resolutionContext.requested_entities.join(', ')} in the current catalog, but ${resolutionContext.alternative_options[0].name} could be a good option. Would you like to hear more about it?`
+    ? localizedGenerationFallback(locale, 'alternative', reason, resolutionContext.alternative_options[0].name, resolutionContext.requested_entities.join(', '))
     : null;
-  const message = alternativeOffer
+  let message = alternativeOffer
       ? alternativeOffer
-      : reason === 'PROVIDER_UNAVAILABLE'
-        ? PROVIDER_UNAVAILABLE_MESSAGE
       : preview.product_cards.length
-      ? deterministicProductSummary(preview, answerType, resolutionContext)
-      : INVALID_GENERATED_OUTPUT_MESSAGE;
+      // This is a last-resort response after provider or validation failure.
+      // The card and citations remain server-owned verified evidence.
+      ? (channel === 'whatsapp'
+          ? (() => {
+              const card = preview.product_cards[0];
+              const price = card.price ? `Price: $${card.price}${card.sale_price ? ` (Sale: $${card.sale_price})` : ''}` : '';
+              const status = card.availability ? `Status: ${card.availability.replace(/_/g, ' ')}` : '';
+              const desc = (card as any).description ? (card as any).description : '';
+              return [`Here are the verified details for ${card.name}:`, price, status, desc].filter(Boolean).join('\n');
+            })()
+          : localizedGenerationFallback(locale, 'verified', reason))
+      : localizedGenerationFallback(locale, 'unavailable', reason);
   return groundedResponseSchema.parse({
     ...preview,
     answer: message,
@@ -121,12 +154,14 @@ export function finalizeGeneratedResponse(
     const claim = match[0];
     if (isInlineCitationMarker(parsed.answer, match.index, claim)) continue;
     const compact = compactNumeric(claim);
-    if (compact && !evidenceForNumericClaim(request, claim).includes(compact)) throw new Error('UNSUPPORTED_NUMERIC_CLAIM');
+    if (compact && !isModelIdentifierClaim(request, parsed.answer, match.index, claim)
+      && !evidenceForNumericClaim(request, claim).includes(compact)) throw new Error('UNSUPPORTED_NUMERIC_CLAIM');
   }
   for (const match of parsed.answer.matchAll(currencyCodeClaimPattern)) {
     const claim = match[0];
     const compact = compactNumeric(claim);
-    if (compact && !evidenceForNumericClaim(request, claim).includes(compact)) throw new Error('UNSUPPORTED_NUMERIC_CLAIM');
+    if (compact && !isModelIdentifierClaim(request, parsed.answer, match.index, claim)
+      && !evidenceForNumericClaim(request, claim).includes(compact)) throw new Error('UNSUPPORTED_NUMERIC_CLAIM');
   }
   for (const code of parsed.answer.match(productCodePattern) || []) {
     if (!evidenceText.includes(normalized(code))) throw new Error('UNSUPPORTED_PRODUCT_CODE');

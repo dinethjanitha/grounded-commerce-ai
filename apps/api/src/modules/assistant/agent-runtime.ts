@@ -87,7 +87,7 @@ export function buildAgentPlan(routing: IntentRoutingResult, stage: SalesStage):
     confidence: decision.confidence,
     reason_code: policy.reasonCode,
     tool_name: toolName,
-    query: action === 'retrieve_knowledge' || action === 'compare_products'
+    query: action === 'retrieve_knowledge' || action === 'compare_products' || action === 'search_catalog'
       ? (decision.canonical_query || null)
       : null,
     product_mentions: decision.product_mentions,
@@ -149,10 +149,21 @@ const graph = new StateGraph(RuntimeState)
     diagnosticLog('agent_action_plan',{tenant_id:state.input.tenantId,conversation_id:state.input.conversationId,operation_id:state.input.operationId,request_id:state.input.requestId,action:plan.action,intent:plan.intent,tool_name:plan.tool_name,reason_code:plan.reason_code,conversation_goal:plan.conversation_goal,recommended_action:plan.recommended_action,missing_information_count:plan.missing_information.length,product_mention_count:plan.product_mentions.length});
     return { plan };
   })
-  .addNode('execute_turn', async (state: RuntimeState) => {
-    if (!state.routing) throw new Error('AGENT_ROUTING_MISSING');
-    return { result: await AgentOrchestrator.runLegacy(state.input, { ...state.options, routed: state.routing }) };
-  })
+   .addNode('execute_turn', async (state: RuntimeState) => {
+     if (!state.routing) throw new Error('AGENT_ROUTING_MISSING');
+     // Preserve the original query for catalog searches.
+     let routed = state.routing;
+     if (state.plan && state.plan.action === 'search_catalog' && state.plan.query) {
+       routed = {
+         ...state.routing,
+         decision: {
+           ...state.routing.decision,
+           canonical_query: state.plan.query,
+         },
+       } as any;
+     }
+     return { result: await AgentOrchestrator.runLegacy(state.input, { ...state.options, routed }) };
+   })
   .addNode('verify_turn', async (state: RuntimeState) => {
     if (!state.result) throw new Error('AGENT_RESULT_MISSING');
     const verification=verifyAgentTurn(state.result);
