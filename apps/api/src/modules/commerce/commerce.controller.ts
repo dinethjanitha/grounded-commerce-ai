@@ -1,9 +1,16 @@
-import { Router, Response } from 'express';
+import express, { Router, Response } from 'express';
 import { z } from 'zod';
 import { authenticateJwt, requireRoles, type AuthenticatedRequest } from '../../middleware/auth.middleware.js';
 import { tenantRateLimiter } from '../../middleware/rate-limiter.middleware.js';
 import { CommerceOrderService } from './commerce-order.service.js';
-import { orderStatusSchema } from '@ai-saas/shared';
+import { ProductManagementService } from './product-management.service.js';
+import { MediaStorageService } from '../tenant/media-storage.service.js';
+import {
+  orderStatusSchema,
+  createProductSchema,
+  updateProductSchema,
+  updateTenantCommerceSettingsSchema,
+} from '@ai-saas/shared';
 import { diagnosticError, diagnosticLog } from '../../utils/diagnostic-log.js';
 import { withTenantContext } from '@ai-saas/shared';
 
@@ -233,3 +240,128 @@ commerceRouter.get('/slips', async (req: AuthenticatedRequest, res: Response) =>
     fail(req, res, e);
   }
 });
+
+// 10. Direct Media Upload (For Products, FAQs, Documents)
+const uploadMediaSchema = z.object({
+  fileName: z.string().min(1).max(255),
+  base64Data: z.string().min(1),
+  mimeType: z.string().min(1).max(100),
+  assetKind: z.enum(['product', 'faq', 'document', 'general']).default('product'),
+});
+
+commerceRouter.post(
+  '/media/upload',
+  express.json({ limit: '10mb' }),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { fileName, base64Data, mimeType, assetKind } = uploadMediaSchema.parse(req.body);
+      const cleanedBase64 = base64Data.replace(/^data:[^;]+;base64,/, '');
+      const buffer = Buffer.from(cleanedBase64, 'base64');
+      const asset = await MediaStorageService.uploadMedia({
+        tenantId: req.tenantId!,
+        originalFileName: fileName,
+        buffer,
+        mimeType,
+        assetKind,
+      });
+      res.status(201).json({ asset });
+    } catch (e) {
+      fail(req, res, e);
+    }
+  }
+);
+
+// 11. Tenant Commerce & Checkout Settings
+commerceRouter.get('/settings', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const settings = await CommerceOrderService.getCommerceSettings(req.tenantId!);
+    res.json({ settings });
+  } catch (e) {
+    fail(req, res, e);
+  }
+});
+
+commerceRouter.put(
+  '/settings',
+  requireRoles('owner', 'admin'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const body = updateTenantCommerceSettingsSchema.parse(req.body);
+      const updated = await CommerceOrderService.updateCommerceSettings(req.tenantId!, body);
+      res.json({ settings: updated });
+    } catch (e) {
+      fail(req, res, e);
+    }
+  }
+);
+
+// 12. Products Catalog Management
+commerceRouter.get('/products', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const search = req.query.search ? String(req.query.search) : undefined;
+    const category = req.query.category ? String(req.query.category) : undefined;
+    const limit = req.query.limit ? Number(req.query.limit) : 50;
+    const offset = req.query.offset ? Number(req.query.offset) : 0;
+    const result = await ProductManagementService.listProducts(req.tenantId!, { search, category, limit, offset });
+    res.json(result);
+  } catch (e) {
+    fail(req, res, e);
+  }
+});
+
+commerceRouter.post(
+  '/products',
+  requireRoles('owner', 'admin'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const body = createProductSchema.parse(req.body);
+      const product = await ProductManagementService.createProduct(req.tenantId!, body, req.user?.userId);
+      res.status(201).json({ product });
+    } catch (e) {
+      fail(req, res, e);
+    }
+  }
+);
+
+commerceRouter.get('/products/:id', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const id = z.string().uuid().parse(req.params.id);
+    const product = await ProductManagementService.getProduct(req.tenantId!, id);
+    if (!product) {
+      res.status(404).json({ error: 'Product not found' });
+      return;
+    }
+    res.json({ product });
+  } catch (e) {
+    fail(req, res, e);
+  }
+});
+
+commerceRouter.put(
+  '/products/:id',
+  requireRoles('owner', 'admin'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const id = z.string().uuid().parse(req.params.id);
+      const body = updateProductSchema.parse(req.body);
+      const updated = await ProductManagementService.updateProduct(req.tenantId!, id, body, req.user?.userId);
+      res.json({ product: updated });
+    } catch (e) {
+      fail(req, res, e);
+    }
+  }
+);
+
+commerceRouter.delete(
+  '/products/:id',
+  requireRoles('owner', 'admin'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const id = z.string().uuid().parse(req.params.id);
+      await ProductManagementService.deleteProduct(req.tenantId!, id);
+      res.status(204).end();
+    } catch (e) {
+      fail(req, res, e);
+    }
+  }
+);

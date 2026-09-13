@@ -16,6 +16,7 @@ import { publicWidgetRouter, publicWidgetConversationRouter, widgetManagementRou
 import { RetrievalService } from './modules/retrieval/retrieval.service.js';
 import { whatsappIntegrationRouter } from './modules/integrations/whatsapp/whatsapp.controller.js';
 import { commerceRouter } from './modules/commerce/commerce.controller.js';
+import { publicMediaRouter } from './modules/tenant/public-media.controller.js';
 
 const allowedOrigins = new Set(
   env.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean)
@@ -58,6 +59,7 @@ app.use('/api/v1/tenant/widget-installations', widgetManagementRouter);
 app.use('/api/v1/tenant/commerce', commerceRouter);
 app.use('/api/v1/tenant', tenantRouter);
 app.use('/api/v1/platform', platformRouter);
+app.use('/api/v1/public/media', publicMediaRouter);
 
 app.get('/health', (_req: Request, res: Response) => {
   res.json({

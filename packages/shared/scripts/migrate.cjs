@@ -182,7 +182,7 @@ async function migrate() {
         'document_imports, document_import_chunks, document_knowledge_sources, ' +
         'embedding_index_generations, knowledge_indexed_revisions, knowledge_lexical_chunks, agent_operational_profiles, agent_runtime_runs, agent_runtime_steps, ' +
         'conversation_queues, queue_agent_eligibility, tenant_handoff_policies, handoff_requests, conversation_assignments, conversation_internal_notes, conversation_tags, conversation_tag_links, conversation_operational_events, assignment_operation_keys, takeover_transition_operations, conversation_transfer_intents, conversation_claim_operations, human_message_operations, human_message_deliveries, human_message_delivery_attempts, conversation_supervisor_operations, realtime_tickets, realtime_outbox, dashboard_notifications, operational_analytics_episodes, widget_installations, widget_anonymous_sessions, widget_lead_config_versions, widget_lead_captures, widget_lead_operations, widget_lead_lifecycle_events, tenant_whatsapp_connections, whatsapp_outbound_deliveries, ' +
-        'tenant_bank_accounts, commerce_orders, conversation_media_attachments, bank_slip_verifications, media_processing_jobs ' +
+        'tenant_bank_accounts, commerce_orders, conversation_media_attachments, bank_slip_verifications, media_processing_jobs, tenant_commerce_settings, tenant_media_assets ' +
         `TO ${roleIdentifier}`
       );
       await sql.unsafe(`REVOKE UPDATE, DELETE ON TABLE knowledge_item_versions FROM ${roleIdentifier}`);

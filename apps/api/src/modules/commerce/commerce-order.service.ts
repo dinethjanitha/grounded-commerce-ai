@@ -5,6 +5,8 @@ import {
   type CommerceOrder,
   type CreateCommerceOrderDto,
   type OrderStatus,
+  type TenantCommerceSettings,
+  type UpdateTenantCommerceSettingsDto,
 } from '@ai-saas/shared';
 
 export interface ParsedAddress {
@@ -71,16 +73,27 @@ export class CommerceOrderService {
   }
 
   /**
-   * Calculate standard delivery fee based on city/district
+   * Calculate standard delivery fee based on city/district and tenant settings
    */
-  static calculateDeliveryFee(city: string | null): number {
-    if (!city) return 350; // Standard outstation flat rate
+  static calculateDeliveryFee(
+    city: string | null,
+    subtotal = 0,
+    settings?: TenantCommerceSettings | null
+  ): number {
+    if (settings?.free_delivery_threshold != null && subtotal >= Number(settings.free_delivery_threshold)) {
+      return 0;
+    }
+
+    const colomboFee = settings?.delivery_fee_colombo != null ? Number(settings.delivery_fee_colombo) : 250;
+    const outstationFee = settings?.delivery_fee_outstation != null ? Number(settings.delivery_fee_outstation) : 350;
+
+    if (!city) return outstationFee;
     const normalized = city.trim().toLowerCase();
     const colomboZones = ['colombo', 'dehiwala', 'mount lavinia', 'moratuwa', 'kotte', 'nugegoda', 'maharagama', 'battaramulla', 'rajagiriya', 'malabe'];
     if (colomboZones.some((zone) => normalized.includes(zone))) {
-      return 250; // Colombo district flat rate
+      return colomboFee;
     }
-    return 350; // Islandwide outstation
+    return outstationFee;
   }
 
   /**
@@ -308,6 +321,93 @@ export class CommerceOrderService {
         ORDER BY s.created_at DESC
         LIMIT ${limit}
       `;
+    });
+  }
+
+  /**
+   * Retrieves tenant commerce and checkout settings, returning defaults if not yet configured
+   */
+  static async getCommerceSettings(tenantId: string): Promise<TenantCommerceSettings> {
+    return withTenantContext(tenantId, async (sql: any) => {
+      const [row] = await sql`
+        SELECT * FROM tenant_commerce_settings
+        WHERE tenant_id = ${tenantId}
+      `;
+
+      if (row) {
+        return row as TenantCommerceSettings;
+      }
+
+      // Default settings
+      return {
+        tenant_id: tenantId,
+        currency: 'LKR',
+        enabled_payment_methods: ['bank_transfer', 'cod'],
+        required_checkout_fields: ['customer_name', 'shipping_address', 'shipping_city', 'shipping_phone'],
+        custom_checkout_fields: [],
+        delivery_fee_colombo: 250,
+        delivery_fee_outstation: 350,
+        free_delivery_threshold: null,
+        delivery_coverage: 'islandwide',
+        high_value_threshold: 25000,
+        special_instructions: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      } as TenantCommerceSettings;
+    });
+  }
+
+  /**
+   * Updates or initializes tenant commerce settings
+   */
+  static async updateCommerceSettings(
+    tenantId: string,
+    dto: UpdateTenantCommerceSettingsDto
+  ): Promise<TenantCommerceSettings> {
+    return withTenantContext(tenantId, async (sql: any) => {
+      const current = await this.getCommerceSettings(tenantId);
+
+      const merged = {
+        currency: dto.currency ?? current.currency ?? 'LKR',
+        enabled_payment_methods: dto.enabled_payment_methods ?? current.enabled_payment_methods ?? ['bank_transfer', 'cod'],
+        required_checkout_fields: dto.required_checkout_fields ?? current.required_checkout_fields ?? ['customer_name', 'shipping_address', 'shipping_city', 'shipping_phone'],
+        custom_checkout_fields: dto.custom_checkout_fields ?? current.custom_checkout_fields ?? [],
+        delivery_fee_colombo: dto.delivery_fee_colombo !== undefined ? Number(dto.delivery_fee_colombo) : Number(current.delivery_fee_colombo ?? 250),
+        delivery_fee_outstation: dto.delivery_fee_outstation !== undefined ? Number(dto.delivery_fee_outstation) : Number(current.delivery_fee_outstation ?? 350),
+        free_delivery_threshold: dto.free_delivery_threshold !== undefined ? (dto.free_delivery_threshold ? Number(dto.free_delivery_threshold) : null) : current.free_delivery_threshold,
+        delivery_coverage: dto.delivery_coverage ?? current.delivery_coverage ?? 'islandwide',
+        high_value_threshold: dto.high_value_threshold !== undefined ? Number(dto.high_value_threshold) : Number(current.high_value_threshold ?? 25000),
+        special_instructions: dto.special_instructions !== undefined ? dto.special_instructions : current.special_instructions,
+      };
+
+      const [row] = await sql`
+        INSERT INTO tenant_commerce_settings (
+          tenant_id, currency, enabled_payment_methods, required_checkout_fields,
+          custom_checkout_fields, delivery_fee_colombo, delivery_fee_outstation,
+          free_delivery_threshold, delivery_coverage, high_value_threshold,
+          special_instructions, updated_at
+        ) VALUES (
+          ${tenantId}, ${merged.currency}, ${sql.json(merged.enabled_payment_methods)}, ${sql.json(merged.required_checkout_fields)},
+          ${sql.json(merged.custom_checkout_fields)}, ${merged.delivery_fee_colombo}, ${merged.delivery_fee_outstation},
+          ${merged.free_delivery_threshold}, ${merged.delivery_coverage}, ${merged.high_value_threshold},
+          ${merged.special_instructions}, CURRENT_TIMESTAMP
+        )
+        ON CONFLICT (tenant_id) DO UPDATE SET
+          currency = EXCLUDED.currency,
+          enabled_payment_methods = EXCLUDED.enabled_payment_methods,
+          required_checkout_fields = EXCLUDED.required_checkout_fields,
+          custom_checkout_fields = EXCLUDED.custom_checkout_fields,
+          delivery_fee_colombo = EXCLUDED.delivery_fee_colombo,
+          delivery_fee_outstation = EXCLUDED.delivery_fee_outstation,
+          free_delivery_threshold = EXCLUDED.free_delivery_threshold,
+          delivery_coverage = EXCLUDED.delivery_coverage,
+          high_value_threshold = EXCLUDED.high_value_threshold,
+          special_instructions = EXCLUDED.special_instructions,
+          updated_at = CURRENT_TIMESTAMP
+        RETURNING *
+      `;
+
+      return row as TenantCommerceSettings;
     });
   }
 }

@@ -37,7 +37,8 @@ const stopWords = new Set([
   'have', 'how', 'i', 'in', 'is', 'it', 'me', 'more', 'my', 'now', 'of', 'ok', 'okay', 'on', 'or',
   'please', 'show', 'some', 'sure', 'tell', 'that', 'the', 'there', 'this', 'to', 'want', 'was',
   'what', 'when', 'where', 'which', 'with', 'would', 'yes', 'you', 'your', 'details', 'information',
-  'know', 'need',
+  'know', 'need', 'product', 'products', 'item', 'items', 'model', 'models', 'one', 'ones', 'device', 'devices',
+  'unit', 'units',
 ]);
 
 function terms(value: string) {

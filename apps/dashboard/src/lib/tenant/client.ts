@@ -542,3 +542,94 @@ export async function deleteTenantBankAccount(id: string) {
 export async function getBankSlips(limit = 50) {
   return (await dashboardApi.get<{ slips: BankSlipVerificationItem[] }>('/tenant/commerce/slips', { params: { limit } })).data.slips;
 }
+
+export interface TenantProductItem {
+  id: string;
+  name: string;
+  sku: string;
+  brand: string | null;
+  price: number;
+  sale_price: number | null;
+  currency: string;
+  stock_quantity: number;
+  availability: 'in_stock' | 'out_of_stock' | 'low_stock' | 'preorder';
+  category: string | null;
+  description: string | null;
+  image_url: string | null;
+  media_asset_id: string | null;
+  product_url: string | null;
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CustomCheckoutFieldItem {
+  id: string;
+  label: string;
+  type: 'text' | 'number' | 'select' | 'date';
+  options?: string[];
+  required: boolean;
+  placeholder?: string;
+}
+
+export interface TenantCommerceSettingsData {
+  tenant_id: string;
+  currency: string;
+  enabled_payment_methods: Array<'bank_transfer' | 'cod' | 'online'>;
+  required_checkout_fields: string[];
+  custom_checkout_fields: CustomCheckoutFieldItem[];
+  delivery_fee_colombo: number;
+  delivery_fee_outstation: number;
+  free_delivery_threshold: number | null;
+  delivery_coverage: 'islandwide' | 'colombo_only' | 'custom';
+  high_value_threshold: number;
+  special_instructions: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TenantMediaAssetItem {
+  id: string;
+  tenant_id: string;
+  file_name: string;
+  file_size_bytes: number;
+  mime_type: string;
+  storage_path: string;
+  public_url: string;
+  asset_kind: 'product' | 'faq' | 'document' | 'general';
+  metadata: Record<string, any>;
+  created_at: string;
+}
+
+export async function getCommerceProducts(filters: { search?: string; category?: string; limit?: number; offset?: number } = {}) {
+  return (await dashboardApi.get<{ products: TenantProductItem[]; total: number; limit: number; offset: number }>('/tenant/commerce/products', { params: filters })).data;
+}
+
+export async function getCommerceProduct(id: string) {
+  return (await dashboardApi.get<{ product: TenantProductItem }>(`/tenant/commerce/products/${encodeURIComponent(id)}`)).data.product;
+}
+
+export async function createCommerceProduct(input: Partial<TenantProductItem> & { name: string; sku: string; price: number }) {
+  return (await dashboardApi.post<{ product: TenantProductItem }>('/tenant/commerce/products', input)).data.product;
+}
+
+export async function updateCommerceProduct(id: string, input: Partial<TenantProductItem>) {
+  return (await dashboardApi.put<{ product: TenantProductItem }>(`/tenant/commerce/products/${encodeURIComponent(id)}`, input)).data.product;
+}
+
+export async function deleteCommerceProduct(id: string) {
+  await dashboardApi.delete(`/tenant/commerce/products/${encodeURIComponent(id)}`);
+}
+
+export async function uploadCommerceMedia(input: { fileName: string; base64Data: string; mimeType: string; assetKind?: string }) {
+  return (await dashboardApi.post<{ asset: TenantMediaAssetItem }>('/tenant/commerce/media/upload', input)).data.asset;
+}
+
+export async function getCommerceSettings() {
+  return (await dashboardApi.get<{ settings: TenantCommerceSettingsData }>('/tenant/commerce/settings')).data.settings;
+}
+
+export async function updateCommerceSettings(input: Partial<TenantCommerceSettingsData>) {
+  return (await dashboardApi.put<{ settings: TenantCommerceSettingsData }>('/tenant/commerce/settings', input)).data.settings;
+}
+

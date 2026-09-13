@@ -195,3 +195,117 @@ export function assertValidOrderStateTransition(current: OrderStatus, target: Or
     throw new Error(`INVALID_ORDER_STATE_TRANSITION: Cannot transition order from '${current}' to '${target}'.`);
   }
 }
+
+// -----------------------------------------------------------------
+// Tenant Commerce Checkout Settings DTO
+// -----------------------------------------------------------------
+export const customCheckoutFieldSchema = z.object({
+  id: z.string().min(1).max(64),
+  label: z.string().min(1).max(128),
+  type: z.enum(['text', 'number', 'select', 'date']),
+  options: z.array(z.string()).optional(),
+  required: z.boolean().default(false),
+  placeholder: z.string().max(128).optional(),
+});
+export type CustomCheckoutField = z.infer<typeof customCheckoutFieldSchema>;
+
+export const tenantCommerceSettingsSchema = z.object({
+  tenant_id: z.string().uuid(),
+  currency: z.string().length(3).default('LKR'),
+  enabled_payment_methods: z.array(z.enum(['bank_transfer', 'cod', 'online'])).default(['bank_transfer', 'cod']),
+  required_checkout_fields: z.array(z.string()).default(['customer_name', 'shipping_address', 'shipping_city', 'shipping_phone']),
+  custom_checkout_fields: z.array(customCheckoutFieldSchema).default([]),
+  delivery_fee_colombo: z.coerce.number().min(0).default(250),
+  delivery_fee_outstation: z.coerce.number().min(0).default(350),
+  free_delivery_threshold: z.coerce.number().min(0).nullable().optional(),
+  delivery_coverage: z.enum(['islandwide', 'colombo_only', 'custom']).default('islandwide'),
+  high_value_threshold: z.coerce.number().min(0).default(25000),
+  special_instructions: z.string().max(2000).nullable().optional(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type TenantCommerceSettings = z.infer<typeof tenantCommerceSettingsSchema>;
+
+export const updateTenantCommerceSettingsSchema = z.object({
+  currency: z.string().length(3).optional(),
+  enabled_payment_methods: z.array(z.enum(['bank_transfer', 'cod', 'online'])).optional(),
+  required_checkout_fields: z.array(z.string()).optional(),
+  custom_checkout_fields: z.array(customCheckoutFieldSchema).optional(),
+  delivery_fee_colombo: z.coerce.number().min(0).optional(),
+  delivery_fee_outstation: z.coerce.number().min(0).optional(),
+  free_delivery_threshold: z.coerce.number().min(0).nullable().optional(),
+  delivery_coverage: z.enum(['islandwide', 'colombo_only', 'custom']).optional(),
+  high_value_threshold: z.coerce.number().min(0).optional(),
+  special_instructions: z.string().max(2000).nullable().optional(),
+});
+export type UpdateTenantCommerceSettingsDto = z.infer<typeof updateTenantCommerceSettingsSchema>;
+
+// -----------------------------------------------------------------
+// Tenant Media Asset DTO
+// -----------------------------------------------------------------
+export const tenantMediaAssetSchema = z.object({
+  id: z.string().uuid(),
+  tenant_id: z.string().uuid(),
+  file_name: z.string().min(1).max(255),
+  file_size_bytes: z.coerce.number().int().min(0),
+  mime_type: z.string().min(1).max(100),
+  storage_path: z.string().min(1),
+  public_url: z.string().min(1),
+  asset_kind: z.enum(['product', 'faq', 'document', 'general']).default('product'),
+  metadata: z.record(z.unknown()).default({}),
+  created_at: z.string(),
+});
+export type TenantMediaAsset = z.infer<typeof tenantMediaAssetSchema>;
+
+// -----------------------------------------------------------------
+// Product Management DTOs
+// -----------------------------------------------------------------
+export const createProductSchema = z.object({
+  name: z.string().trim().min(1).max(255),
+  sku: z.string().trim().min(1).max(100),
+  brand: z.string().trim().max(100).optional().nullable(),
+  price: z.coerce.number().min(0),
+  sale_price: z.coerce.number().min(0).optional().nullable(),
+  currency: z.string().length(3).default('LKR'),
+  stock_quantity: z.coerce.number().int().min(0).default(0),
+  availability: z.enum(['in_stock', 'out_of_stock', 'low_stock', 'preorder']).default('in_stock'),
+  category: z.string().trim().max(100).optional().nullable(),
+  description: z.string().trim().max(2000).optional().nullable(),
+  image_url: z.string().trim().optional().nullable(),
+  media_asset_id: z.string().uuid().optional().nullable(),
+  product_url: z.string().trim().url().optional().nullable(),
+  tags: z.array(z.string()).default([]),
+});
+export type CreateProductDto = z.infer<typeof createProductSchema>;
+
+export const updateProductSchema = createProductSchema.partial();
+export type UpdateProductDto = z.infer<typeof updateProductSchema>;
+
+// -----------------------------------------------------------------
+// Conversational Checkout Slot State DTO
+// -----------------------------------------------------------------
+export const checkoutSlotStateSchema = z.object({
+  stage: z.enum(['item_selection', 'collecting_details', 'payment_selection', 'order_created', 'completed', 'cancelled']),
+  active_product: z.object({
+    knowledge_item_id: z.string(),
+    name: z.string(),
+    sku: z.string().nullable().optional(),
+    price: z.number(),
+    currency: z.string(),
+  }).nullable().optional(),
+  quantity: z.number().int().min(1).default(1),
+  customer_name: z.string().nullable().optional(),
+  shipping_address: z.string().nullable().optional(),
+  shipping_city: z.string().nullable().optional(),
+  shipping_district: z.string().nullable().optional(),
+  shipping_phone: z.string().nullable().optional(),
+  custom_values: z.record(z.unknown()).default({}),
+  payment_method: paymentMethodSchema.nullable().optional(),
+  subtotal: z.number().optional(),
+  delivery_fee: z.number().optional(),
+  total_amount: z.number().optional(),
+  created_order_id: z.string().uuid().nullable().optional(),
+  order_number: z.string().nullable().optional(),
+  missing_fields: z.array(z.string()).default([]),
+});
+export type CheckoutSlotState = z.infer<typeof checkoutSlotStateSchema>;

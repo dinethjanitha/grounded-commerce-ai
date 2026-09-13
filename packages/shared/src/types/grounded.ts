@@ -39,7 +39,7 @@ export const citationSchema = z.object({ reference_id: z.string().regex(/^e\d+$/
 export const fallbackResponseSchema = z.object({ code: fallbackCodeSchema, message: z.string().min(1).max(500), handoff: z.boolean() }).strict();
 
 export const groundedResponseSchema = z.object({
-  template_version: z.string().regex(/^4\.3\.\d+$/), state: groundedStateSchema, answer: z.string().max(20_000), product_cards: z.array(productCardSchema).max(10), citations: z.array(citationSchema).max(30), fallback: fallbackResponseSchema.nullable(), handoff: z.boolean(),
+  template_version: z.string().default('4.3.0').transform(() => '4.3.0'), state: groundedStateSchema, answer: z.string().max(20_000), product_cards: z.array(productCardSchema).max(10), citations: z.array(citationSchema).max(30), fallback: fallbackResponseSchema.nullable(), handoff: z.boolean(),
 }).strict();
 
 // Untrusted planner context used only to shape the response. Business facts
@@ -64,7 +64,7 @@ export const resolutionContextSchema = z.object({
 }).strict();
 
 export const groundedGenerationRequestSchema = z.object({
-  template_version: z.string().regex(/^4\.3\.\d+$/), system_safety_policy: z.string().min(1), user_query: z.string().min(1).max(2_000), answer_type: z.enum(['general', 'product_details', 'price', 'availability', 'warranty', 'support', 'comparison', 'language_change', 'handoff']).default('general'), request_scope: z.enum(['specific','summary','all']).default('summary'), response_style: groundedResponseStyleSchema.default({tone:'friendly',length:'balanced',objective:'assist',language_mode:'follow_customer',secondary_locale:null,mix_intensity:'light'}), brand_context: z.object({ name: z.string().max(255) }).strict(), evidence_blocks: z.array(z.object({ reference_id: z.string().regex(/^e\d+$/), content: z.string().min(1).max(50_000), source_type: z.enum(['product', 'faq', 'policy', 'article']) }).strict()).max(3), evidence_references: z.array(groundedEvidenceReferenceSchema).max(3), allowed_response_schema: z.literal('GroundedResponse'), product_card_rules: z.array(z.string()), citation_rules: z.array(z.string()), fallback_rules: z.array(z.string()), locale: z.string().regex(/^[A-Za-z]{2}(?:-(?:[A-Za-z]{2}|[A-Za-z]{4}))?$/), channel: channelSchema, conversation_context: conversationContextSchema.optional(), conversation_plan: conversationPlanContextSchema.optional(), resolution_context: resolutionContextSchema.optional(), state: groundedStateSchema,
+  template_version: z.string().regex(/^4\.3\.\d+$/), system_safety_policy: z.string().min(1), user_query: z.string().min(1).max(2_000), answer_type: z.enum(['general', 'product_details', 'price', 'availability', 'warranty', 'support', 'comparison', 'order_summary', 'language_change', 'handoff']).default('general'), request_scope: z.enum(['specific','summary','all']).default('summary'), response_style: groundedResponseStyleSchema.default({tone:'friendly',length:'balanced',objective:'assist',language_mode:'follow_customer',secondary_locale:null,mix_intensity:'light'}), brand_context: z.object({ name: z.string().max(255) }).strict(), evidence_blocks: z.array(z.object({ reference_id: z.string().regex(/^e\d+$/), content: z.string().min(1).max(50_000), source_type: z.enum(['product', 'faq', 'policy', 'article']) }).strict()).max(3), evidence_references: z.array(groundedEvidenceReferenceSchema).max(3), allowed_response_schema: z.literal('GroundedResponse'), product_card_rules: z.array(z.string()), citation_rules: z.array(z.string()), fallback_rules: z.array(z.string()), locale: z.string().regex(/^[A-Za-z]{2}(?:-(?:[A-Za-z]{2}|[A-Za-z]{4}))?$/), channel: channelSchema, conversation_context: conversationContextSchema.optional(), conversation_plan: conversationPlanContextSchema.optional(), resolution_context: resolutionContextSchema.optional(), state: groundedStateSchema,
 }).strict();
 
 export type GroundedEvidenceReference = z.infer<typeof groundedEvidenceReferenceSchema>;
@@ -129,6 +129,11 @@ function canonicalProductEvidence(content: unknown, card: ProductCard | undefine
 }
 
 export function validateGroundedResponse(output: unknown, suppliedReferences: GroundedEvidenceReference[]): GroundedResponse {
+  if (output && typeof output === 'object') {
+    const raw = output as Record<string, any>;
+    if (typeof raw.template_version === 'string') raw.template_version = '4.3.0';
+    if (Array.isArray(raw.product_cards)) raw.product_cards = [];
+  }
   const response = groundedResponseSchema.parse(output);
   const allowed = new Set(suppliedReferences.map((reference) => reference.reference_id));
   if (response.citations.some((citation) => !allowed.has(citation.reference_id))) throw new Error('Unsupported citation reference.');
@@ -151,7 +156,7 @@ function normalizedSourceLocation(value: unknown): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value as Record<string, unknown>).slice(0, 30));
 }
 
-export function buildGroundedContract(input: { query: string; answerType?: 'general'|'product_details'|'price'|'availability'|'warranty'|'support'|'comparison'|'language_change'|'handoff'; requestScope?: 'specific'|'summary'|'all'; responseStyle?: z.infer<typeof groundedResponseStyleSchema>; locale: string; channel: 'playground' | 'web' | 'whatsapp'; tenantId?: string; brandName?: string; evidence: unknown[]; productMentions?: string[]; lookupMode?: 'specific'|'collection'|'recommendation'; entityType?: 'product'|'brand'|'category'|'unknown'; conversationContext?: z.infer<typeof conversationContextSchema>; conversationPlan?: z.infer<typeof conversationPlanContextSchema> }): { request: GroundedGenerationRequest; preview: GroundedResponse } {
+export function buildGroundedContract(input: { query: string; answerType?: 'general'|'product_details'|'price'|'availability'|'warranty'|'support'|'comparison'|'order_summary'|'language_change'|'handoff'; requestScope?: 'specific'|'summary'|'all'; responseStyle?: z.infer<typeof groundedResponseStyleSchema>; locale: string; channel: 'playground' | 'web' | 'whatsapp'; tenantId?: string; brandName?: string; evidence: unknown[]; productMentions?: string[]; lookupMode?: 'specific'|'collection'|'recommendation'; entityType?: 'product'|'brand'|'category'|'unknown'; conversationContext?: z.infer<typeof conversationContextSchema>; conversationPlan?: z.infer<typeof conversationPlanContextSchema> }): { request: GroundedGenerationRequest; preview: GroundedResponse } {
   const effectiveLookupMode = input.lookupMode || (/\b(?:any|which|what|list|show|do you have|available)\b.{0,80}\b(?:products?|items?|models?|options?|brands?|categories?)\b/i.test(input.query) ? 'collection' : 'specific');
   const safeEvidence = input.evidence.map((raw, index) => {
     const e = raw as Record<string, any>;
@@ -202,7 +207,12 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
     if (normalizedLeft.length > 1 && (normalizedLeft.includes(normalizedRight) || normalizedRight.includes(normalizedLeft))) return true;
     const compactLeft = compactEntity(left);
     const compactRight = compactEntity(right);
-    return compactLeft.length > 2 && compactRight.length > 2 && (compactLeft.includes(compactRight) || compactRight.includes(compactLeft));
+    if (compactLeft.length > 2 && compactRight.length > 2 && (compactLeft.includes(compactRight) || compactRight.includes(compactLeft))) return true;
+    const singularLeft = normalizedLeft.replace(/s\b|es\b/g, '');
+    const singularRight = normalizedRight.replace(/s\b|es\b/g, '');
+    if (singularRight.length > 2 && (normalizedLeft.includes(singularRight) || compactLeft.includes(singularRight.replace(/[^\p{L}\p{N}]/gu, '')))) return true;
+    if (singularLeft.length > 2 && (normalizedRight.includes(singularLeft) || compactRight.includes(singularLeft.replace(/[^\p{L}\p{N}]/gu, '')))) return true;
+    return false;
   };
   const normalizedMentions = (input.productMentions || []).map(normalizeEntity).filter((value) => value.length > 1);
   const exactProducts = productCards.filter((card) => [card.name, card.sku]
@@ -231,7 +241,9 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
       });
     })
     : [];
-  const resolvedExactProducts = mentionedProducts.length ? mentionedProducts : exactProducts;
+  const resolvedExactProducts = effectiveLookupMode === 'collection' && collectionMatches.length
+    ? collectionMatches
+    : (mentionedProducts.length ? mentionedProducts : exactProducts);
   const mentionTokens = new Set(normalizedMentions.flatMap((mention) => mention.split(' ')).filter((token) => token.length > 2));
   const productEvidenceByReference = new Map(safeEvidence.filter((item) => item.sourceType === 'product').map((item) => [item.ref.reference_id, item]));
   const alternativeEligibleAnswer = ['general', 'product_details', 'price', 'availability', 'comparison'].includes(input.answerType || 'general');

@@ -16,9 +16,12 @@ import {
   Search,
   Send,
   ShoppingBag,
+  SlidersHorizontal,
   Trash2,
   Truck,
   XCircle,
+  ImageIcon,
+  Edit2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -37,14 +40,24 @@ import {
   createTenantBankAccount,
   deleteTenantBankAccount,
   getBankSlips,
+  getCommerceProducts,
+  deleteCommerceProduct,
   type CommerceOrderDetail,
+  type TenantProductItem,
 } from '@/lib/tenant/client';
+import { ProductCreateModal } from './product-create-modal';
+import { CommerceSettingsTab } from './commerce-settings-tab';
 
 export function CommerceOrdersWorkspace({ canManage }: { canManage: boolean }) {
   const qc = useQueryClient();
-  const [activeTab, setActiveTab] = useState<'orders' | 'slips' | 'bank_accounts'>('orders');
+  const [activeTab, setActiveTab] = useState<'orders' | 'products' | 'slips' | 'bank_accounts' | 'settings'>('orders');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+
+  // Product Catalog State
+  const [productSearch, setProductSearch] = useState('');
+  const [isProductModalOpen, setIsProductModalOpen] = useState(false);
+  const [selectedProduct, setSelectedProduct] = useState<TenantProductItem | null>(null);
 
   // Queries
   const ordersQuery = useQuery({
@@ -56,6 +69,17 @@ export function CommerceOrdersWorkspace({ canManage }: { canManage: boolean }) {
     queryKey: ['commerce-order', selectedOrderId],
     queryFn: () => (selectedOrderId ? getCommerceOrder(selectedOrderId) : null),
     enabled: Boolean(selectedOrderId),
+  });
+
+  const productsQuery = useQuery({
+    queryKey: ['commerce-products', productSearch],
+    queryFn: () => getCommerceProducts({ search: productSearch || undefined, limit: 100 }),
+    enabled: activeTab === 'products',
+  });
+
+  const deleteProductMutation = useMutation({
+    mutationFn: (id: string) => deleteCommerceProduct(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['commerce-products'] }),
   });
 
   const bankAccountsQuery = useQuery({
@@ -182,27 +206,41 @@ export function CommerceOrdersWorkspace({ canManage }: { canManage: boolean }) {
     <div className="space-y-6">
       {/* Top Navigation Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant={activeTab === 'orders' ? 'default' : 'ghost'}
             size="sm"
             onClick={() => setActiveTab('orders')}
           >
-            <ShoppingBag className="size-4" /> Orders & Deliveries
+            <ShoppingBag className="size-4 mr-1.5" /> Orders & Deliveries
+          </Button>
+          <Button
+            variant={activeTab === 'products' ? 'default' : 'ghost'}
+            size="sm"
+            onClick={() => setActiveTab('products')}
+          >
+            <Package className="size-4 mr-1.5" /> Product Catalog
           </Button>
           <Button
             variant={activeTab === 'slips' ? 'default' : 'ghost'}
             size="sm"
             onClick={() => setActiveTab('slips')}
           >
-            <FileCheck className="size-4" /> Bank Slip Audits
+            <FileCheck className="size-4 mr-1.5" /> Bank Slip Audits
           </Button>
           <Button
             variant={activeTab === 'bank_accounts' ? 'default' : 'ghost'}
             size="sm"
             onClick={() => setActiveTab('bank_accounts')}
           >
-            <Building className="size-4" /> Store Bank Accounts
+            <Building className="size-4 mr-1.5" /> Store Bank Accounts
+          </Button>
+          <Button
+            variant={activeTab === 'settings' ? 'default' : 'ghost'}
+            size="sm"
+            onClick={() => setActiveTab('settings')}
+          >
+            <SlidersHorizontal className="size-4 mr-1.5" /> Checkout Settings
           </Button>
         </div>
 
@@ -670,6 +708,189 @@ export function CommerceOrdersWorkspace({ canManage }: { canManage: boolean }) {
           </Card>
         </div>
       )}
+
+      {/* 4. PRODUCTS CATALOG TAB */}
+      {activeTab === 'products' && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+              <Input
+                placeholder="Search products by name or SKU..."
+                value={productSearch}
+                onChange={(e) => setProductSearch(e.target.value)}
+                className="pl-8 text-xs"
+              />
+            </div>
+            {canManage && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setSelectedProduct(null);
+                  setIsProductModalOpen(true);
+                }}
+              >
+                <Plus className="size-4 mr-1.5" /> Add Product
+              </Button>
+            )}
+          </div>
+
+          {productsQuery.isLoading ? (
+            <div className="p-12 text-center text-xs text-muted-foreground">Loading product catalog...</div>
+          ) : (productsQuery.data?.products || []).length === 0 ? (
+            <Card>
+              <CardContent className="py-12 text-center space-y-3">
+                <div className="mx-auto grid size-12 place-items-center rounded-full bg-muted">
+                  <Package className="size-6 text-muted-foreground" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold text-foreground">No products in catalog</h3>
+                  <p className="text-xs text-muted-foreground max-w-md mx-auto">
+                    Directly upload product photos and configure inventory without requiring an external website or CDN.
+                  </p>
+                </div>
+                {canManage && (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setSelectedProduct(null);
+                      setIsProductModalOpen(true);
+                    }}
+                  >
+                    <Plus className="size-4 mr-1.5" /> Add First Product
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {(productsQuery.data?.products || []).map((p) => (
+                <Card key={p.id} className="overflow-hidden flex flex-col justify-between hover:border-primary/50 transition-colors">
+                  <div>
+                    <div className="relative h-44 w-full bg-muted/40 border-b flex items-center justify-center overflow-hidden">
+                      {p.image_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={p.image_url}
+                          alt={p.name}
+                          className="size-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center text-muted-foreground/50">
+                          <ImageIcon className="size-10 mb-1" />
+                          <span className="text-[10px]">No photo</span>
+                        </div>
+                      )}
+                      <div className="absolute top-2 right-2">
+                        <Badge
+                          variant={
+                            p.availability === 'in_stock'
+                              ? 'success'
+                              : p.availability === 'low_stock'
+                              ? 'warning'
+                              : 'neutral'
+                          }
+                          className="text-[10px] capitalize shadow-sm"
+                        >
+                          {p.availability.replace('_', ' ')}
+                        </Badge>
+                      </div>
+                      {p.category && (
+                        <div className="absolute bottom-2 left-2">
+                          <Badge variant="outline" className="bg-background/80 backdrop-blur-sm text-[10px]">
+                            {p.category}
+                          </Badge>
+                        </div>
+                      )}
+                    </div>
+
+                    <CardContent className="p-4 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h4 className="font-semibold text-sm line-clamp-1">{p.name}</h4>
+                          <span className="text-[11px] font-mono text-muted-foreground">SKU: {p.sku}</span>
+                        </div>
+                      </div>
+
+                      {p.description && (
+                        <p className="text-xs text-muted-foreground line-clamp-2">{p.description}</p>
+                      )}
+
+                      <div className="flex items-baseline gap-2 pt-1">
+                        {p.sale_price !== null && p.sale_price !== undefined ? (
+                          <>
+                            <span className="text-base font-bold text-foreground font-mono">
+                              Rs. {Number(p.sale_price).toLocaleString()}
+                            </span>
+                            <span className="text-xs text-muted-foreground line-through font-mono">
+                              Rs. {Number(p.price).toLocaleString()}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-base font-bold text-foreground font-mono">
+                            Rs. {Number(p.price).toLocaleString()}
+                          </span>
+                        )}
+                        <span className="text-[11px] text-muted-foreground ml-auto">
+                          Stock: <strong className="font-mono">{p.stock_quantity}</strong>
+                        </span>
+                      </div>
+                    </CardContent>
+                  </div>
+
+                  {canManage && (
+                    <div className="flex items-center justify-end gap-2 border-t px-4 py-2.5 bg-muted/20">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setSelectedProduct(p);
+                          setIsProductModalOpen(true);
+                        }}
+                      >
+                        <Edit2 className="size-3.5 mr-1" /> Edit
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="Delete product"
+                        onClick={() => {
+                          if (confirm(`Are you sure you want to delete ${p.name}?`)) {
+                            deleteProductMutation.mutate(p.id);
+                          }
+                        }}
+                        className="text-muted-foreground hover:text-destructive"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </div>
+                  )}
+                </Card>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 5. CHECKOUT SETTINGS TAB */}
+      {activeTab === 'settings' && (
+        <CommerceSettingsTab canManage={canManage} />
+      )}
+
+      {/* Product Add/Edit Modal */}
+      {isProductModalOpen && (
+        <ProductCreateModal
+          product={selectedProduct}
+          onClose={() => {
+            setIsProductModalOpen(false);
+            setSelectedProduct(null);
+          }}
+          onSuccess={() => {
+            productsQuery.refetch();
+          }}
+        />
+      )}
     </div>
   );
 }
+
