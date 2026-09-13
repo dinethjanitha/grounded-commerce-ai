@@ -15,6 +15,7 @@ import { Module5LifecycleWorker } from './modules/operations/module5-lifecycle.w
 import { publicWidgetRouter, publicWidgetConversationRouter, widgetManagementRouter } from './modules/widget/widget.controller.js';
 import { RetrievalService } from './modules/retrieval/retrieval.service.js';
 import { whatsappIntegrationRouter } from './modules/integrations/whatsapp/whatsapp.controller.js';
+import { commerceRouter } from './modules/commerce/commerce.controller.js';
 
 const allowedOrigins = new Set(
   env.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean)
@@ -54,6 +55,7 @@ app.use('/api/v1/tenant', publicTenantRouter);
 app.use('/api/v1/tenant/conversations', conversationRouter);
 app.use('/api/v1/tenant', operationsRouter);
 app.use('/api/v1/tenant/widget-installations', widgetManagementRouter);
+app.use('/api/v1/tenant/commerce', commerceRouter);
 app.use('/api/v1/tenant', tenantRouter);
 app.use('/api/v1/platform', platformRouter);
 

@@ -438,3 +438,107 @@ export async function confirmDocumentImport(importId: string) { return (await da
 export async function cancelDocumentImport(importId: string) { return (await dashboardApi.post(`/tenant/document-imports/${encodeURIComponent(importId)}/cancel`)).data; }
 export async function retryDocumentImport(jobId: string) { return (await dashboardApi.post(`/tenant/document-import-jobs/${encodeURIComponent(jobId)}/retry`)).data; }
 export async function cancelDocumentImportJob(jobId: string) { return (await dashboardApi.post(`/tenant/document-import-jobs/${encodeURIComponent(jobId)}/cancel`)).data; }
+
+// --- Commerce & Multimodal Orders ---
+export interface BankSlipVerificationItem {
+  id: string;
+  order_id: string | null;
+  media_attachment_id: string;
+  bank_name: string;
+  transaction_reference: string;
+  recipient_account_masked: string | null;
+  amount: number | string;
+  currency: string;
+  verification_status: string;
+  confidence: number | string;
+  transferred_at: string | null;
+  created_at: string;
+  order_number?: string;
+  order_total?: number | string;
+  shipping_name?: string;
+}
+
+export interface CommerceOrderItem {
+  sku: string;
+  name: string;
+  quantity: number;
+  unit_price: number | string;
+  total_price: number | string;
+}
+
+export interface CommerceOrderDetail {
+  id: string;
+  tenant_id: string;
+  conversation_id: string;
+  order_number: string;
+  status: string;
+  payment_method: string;
+  subtotal: number | string;
+  delivery_fee: number | string;
+  total_amount: number | string;
+  currency: string;
+  shipping_name: string | null;
+  shipping_phone: string | null;
+  shipping_address: string | null;
+  shipping_city: string | null;
+  shipping_district: string | null;
+  items: CommerceOrderItem[];
+  metadata: Record<string, any>;
+  created_at: string;
+  updated_at: string;
+  bank_slips?: BankSlipVerificationItem[];
+}
+
+export interface TenantBankAccountItem {
+  id: string;
+  bank_name: string;
+  account_number: string;
+  account_name: string;
+  branch_name: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export async function getCommerceOrders(filters: { status?: string; limit?: number; offset?: number } = {}) {
+  return (await dashboardApi.get<{ orders: CommerceOrderDetail[]; total: number }>('/tenant/commerce/orders', { params: filters })).data;
+}
+
+export async function getCommerceOrder(id: string) {
+  return (await dashboardApi.get<{ order: CommerceOrderDetail }>(`/tenant/commerce/orders/${encodeURIComponent(id)}`)).data.order;
+}
+
+export async function approveCommercePayment(id: string, body: { notes?: string; verifiedAmount?: number; transactionReference?: string } = {}) {
+  return (await dashboardApi.post<{ order: CommerceOrderDetail }>(`/tenant/commerce/orders/${encodeURIComponent(id)}/approve-payment`, body)).data.order;
+}
+
+export async function rejectCommercePayment(id: string, body: { reason: string }) {
+  return (await dashboardApi.post<{ order: CommerceOrderDetail }>(`/tenant/commerce/orders/${encodeURIComponent(id)}/reject-payment`, body)).data.order;
+}
+
+export async function dispatchCommerceOrder(id: string, body: { trackingNumber?: string; courierName?: string } = {}) {
+  return (await dashboardApi.post<{ order: CommerceOrderDetail }>(`/tenant/commerce/orders/${encodeURIComponent(id)}/dispatch`, body)).data.order;
+}
+
+export async function deliverCommerceOrder(id: string) {
+  return (await dashboardApi.post<{ order: CommerceOrderDetail }>(`/tenant/commerce/orders/${encodeURIComponent(id)}/deliver`, {})).data.order;
+}
+
+export async function cancelCommerceOrder(id: string, body: { reason?: string } = {}) {
+  return (await dashboardApi.post<{ order: CommerceOrderDetail }>(`/tenant/commerce/orders/${encodeURIComponent(id)}/cancel`, body)).data.order;
+}
+
+export async function getTenantBankAccounts() {
+  return (await dashboardApi.get<{ bank_accounts: TenantBankAccountItem[] }>('/tenant/commerce/bank-accounts')).data.bank_accounts;
+}
+
+export async function createTenantBankAccount(input: { bank_name: string; account_number: string; account_name: string; branch_name?: string | null }) {
+  return (await dashboardApi.post<{ bank_account: TenantBankAccountItem }>('/tenant/commerce/bank-accounts', input)).data.bank_account;
+}
+
+export async function deleteTenantBankAccount(id: string) {
+  return (await dashboardApi.delete(`/tenant/commerce/bank-accounts/${encodeURIComponent(id)}`)).data;
+}
+
+export async function getBankSlips(limit = 50) {
+  return (await dashboardApi.get<{ slips: BankSlipVerificationItem[] }>('/tenant/commerce/slips', { params: { limit } })).data.slips;
+}
