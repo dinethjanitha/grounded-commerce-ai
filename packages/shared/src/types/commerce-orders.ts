@@ -76,6 +76,7 @@ export type CommerceOrder = z.infer<typeof commerceOrderSchema>;
 
 export const createCommerceOrderSchema = z.object({
   conversation_id: z.string().uuid(),
+  idempotency_key: z.string().min(8).max(200).optional(),
   customer_id: z.string().uuid().nullable().optional(),
   payment_method: paymentMethodSchema.default('bank_transfer'),
   subtotal: z.coerce.number().min(0),

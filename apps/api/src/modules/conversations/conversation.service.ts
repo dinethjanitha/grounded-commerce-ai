@@ -181,6 +181,23 @@ export class ConversationService {
     });
   }
 
+  /** Persist an inbound WhatsApp media message without triggering text generation.
+   * The media worker will process the attachment asynchronously. */
+  static async recordMediaMessage(tenantId: string, conversationId: string, actor: Actor, operationId: string, content: string) {
+    return withTenantContext(tenantId, async (sql: any) => {
+      const [conversation] = await sql`SELECT * FROM conversations WHERE tenant_id=${tenantId} AND id=${conversationId} AND deletion_requested_at IS NULL FOR UPDATE`;
+      if (!conversation) throw new ConversationError('CONVERSATION_NOT_FOUND', 404);
+      const [existing] = await sql`SELECT id FROM messages WHERE tenant_id=${tenantId} AND conversation_id=${conversationId} AND operation_id=${operationId} AND role='customer'`;
+      if (existing) return existing.id as string;
+      const sequence = Number(conversation.next_sequence);
+      const [message] = await sql`INSERT INTO messages (tenant_id,conversation_id,sender_type,content,sequence_number,role,operation_id,message_status,encryption_version,retention_expires_at)
+        VALUES (${tenantId},${conversationId},'customer',${encryptConversationValue(content.slice(0, 4000))},${sequence},'customer',${operationId},'completed',1,${conversation.retention_expires_at}) RETURNING id`;
+      await sql`UPDATE conversations SET next_sequence=next_sequence+1,last_message_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${tenantId} AND id=${conversationId}`;
+      await addEvent(sql,tenantId,conversationId,'media_message_received',actor,operationId,conversation.handling_mode,conversation.handling_mode,new Date(conversation.retention_expires_at),{ sequence_number: sequence });
+      return message.id as string;
+    });
+  }
+
   private static async accept(tenantId: string, conversationId: string, actor: Actor, operationId: string, content: string): Promise<AcceptedTurn> {
     return withTenantContext(tenantId, async (sql: any) => {
       const [conversation] = await sql`SELECT * FROM conversations WHERE id=${conversationId} FOR UPDATE`;

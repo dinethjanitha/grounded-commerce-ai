@@ -456,6 +456,7 @@ export interface BankSlipVerificationItem {
   order_number?: string;
   order_total?: number | string;
   shipping_name?: string;
+  media_processing_status?: 'queued' | 'processing' | 'completed' | 'failed';
 }
 
 export interface CommerceOrderItem {
@@ -541,6 +542,9 @@ export async function deleteTenantBankAccount(id: string) {
 
 export async function getBankSlips(limit = 50) {
   return (await dashboardApi.get<{ slips: BankSlipVerificationItem[] }>('/tenant/commerce/slips', { params: { limit } })).data.slips;
+}
+export async function retryCommerceMedia(attachmentId: string) {
+  return (await dashboardApi.post<{ job: { id: string; status: string } }>(`/tenant/commerce/media/${encodeURIComponent(attachmentId)}`, {})).data.job;
 }
 
 export interface TenantProductItem {

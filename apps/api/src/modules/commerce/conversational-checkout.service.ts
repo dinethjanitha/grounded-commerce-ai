@@ -19,6 +19,7 @@ export interface FinalizeOrderInput {
   paymentMethod?: 'bank_transfer' | 'cod';
   customValues?: Record<string, unknown>;
   customerId?: string | null;
+  idempotencyKey?: string;
 }
 
 export interface FinalizeOrderResult {
@@ -45,13 +46,29 @@ export class ConversationalCheckoutService {
       paymentMethod = 'bank_transfer',
       customValues = {},
       customerId,
+      idempotencyKey,
     } = input;
 
     return withTenantContext(tenantId, async (sql: any) => {
+      if (idempotencyKey) {
+        const [existingOrder] = await sql`
+          SELECT * FROM commerce_orders
+          WHERE tenant_id = ${tenantId} AND metadata->>'idempotency_key' = ${idempotencyKey}
+          LIMIT 1
+        `;
+        if (existingOrder) {
+          return {
+            order: existingOrder as CommerceOrder,
+            messageToCustomer: `Your order ${existingOrder.order_number} has already been created.`,
+            bankDetails: [],
+          };
+        }
+      }
       // 1. Authoritative price lookup directly from knowledge_items (ANTI-HALLUCINATION)
       const [item] = await sql`
         SELECT id, title, metadata FROM knowledge_items
         WHERE tenant_id = ${tenantId} AND id = ${productId} AND kind = 'product'
+        FOR UPDATE
       `;
 
       if (!item) {
@@ -63,6 +80,16 @@ export class ConversationalCheckoutService {
       const currency = (meta.currency || 'LKR').toUpperCase();
       const sku = meta.sku || 'SKU-GEN';
       const productName = item.title;
+      const requestedQuantity = Math.max(1, Math.floor(quantity));
+
+      // Reserve catalog stock atomically when the catalog exposes a quantity.
+      // Legacy products without stock metadata remain compatible and are not
+      // treated as out of stock.
+      const hasStock = Object.prototype.hasOwnProperty.call(meta, 'stock_quantity');
+      const availableStock = hasStock ? Math.max(0, Number(meta.stock_quantity) || 0) : null;
+      if (availableStock !== null && availableStock < requestedQuantity) {
+        throw new Error(`INSUFFICIENT_STOCK: Only ${availableStock} unit(s) of ${productName} are available.`);
+      }
 
       if (unitPrice <= 0) {
         throw new Error(`INVALID_CATALOG_PRICE: Product ${productName} does not have an active verified price.`);
@@ -77,7 +104,7 @@ export class ConversationalCheckoutService {
       }
 
       // 3. Compute delivery fee & total
-      const subtotal = Math.round(unitPrice * Math.max(1, quantity) * 100) / 100;
+      const subtotal = Math.round(unitPrice * requestedQuantity * 100) / 100;
       const deliveryFee = CommerceOrderService.calculateDeliveryFee(shippingCity || shippingAddress || null, subtotal, settings);
       const totalAmount = Math.round((subtotal + deliveryFee) * 100) / 100;
 
@@ -101,15 +128,29 @@ export class ConversationalCheckoutService {
             sku,
             name: productName,
             price: unitPrice,
-            quantity: Math.max(1, quantity),
+            quantity: requestedQuantity,
             total: subtotal,
           },
         ],
         metadata: {
           custom_values: customValues,
           created_via: 'conversational_checkout',
+          idempotency_key: idempotencyKey || null,
+          inventory_reserved: availableStock !== null,
         },
+        idempotency_key: idempotencyKey,
       });
+
+      if (availableStock !== null) {
+        const nextStock = availableStock - requestedQuantity;
+        const nextAvailability = nextStock === 0 ? 'out_of_stock' : nextStock <= 5 ? 'low_stock' : 'in_stock';
+        await sql`
+          UPDATE knowledge_items
+          SET metadata = ${sql.json({ ...meta, stock_quantity: nextStock, availability: nextAvailability })},
+              updated_at = CURRENT_TIMESTAMP
+          WHERE tenant_id = ${tenantId} AND id = ${productId}
+        `;
+      }
 
       // 5. If Bank Transfer, retrieve active tenant bank accounts
       let bankAccounts: any[] = [];

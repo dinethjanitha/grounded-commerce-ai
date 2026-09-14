@@ -17,6 +17,18 @@ export class MediaStorageService {
   private static readonly MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
   private static readonly BASE_UPLOAD_DIR = path.resolve(process.cwd(), 'uploads/tenants');
 
+  static async storeConversationMedia(tenantId: string, attachmentId: string, buffer: Buffer, mimeType: string): Promise<string> {
+    if (!buffer.length || buffer.length > this.MAX_FILE_SIZE_BYTES) throw new Error('MEDIA_STORAGE_SIZE_INVALID');
+    const extension = mimeType === 'image/png' ? '.png' : mimeType === 'image/webp' ? '.webp' : mimeType === 'audio/ogg' ? '.ogg' : mimeType === 'audio/mp4' ? '.m4a' : mimeType === 'application/pdf' ? '.pdf' : '.bin';
+    const targetDir = path.join(this.BASE_UPLOAD_DIR, tenantId, 'private');
+    await fs.mkdir(targetDir, { recursive: true });
+    const targetPath = path.join(targetDir, `${attachmentId}${extension}`);
+    await fs.writeFile(targetPath, buffer, { flag: 'wx' }).catch(async (error: any) => {
+      if (error?.code !== 'EEXIST') throw error;
+    });
+    return targetPath;
+  }
+
   /**
    * Validate buffer against image magic bytes
    */

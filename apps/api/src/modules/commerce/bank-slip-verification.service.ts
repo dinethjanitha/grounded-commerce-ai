@@ -30,6 +30,14 @@ function maskAccountNumber(acc: string): string {
   return '••••••' + acc.slice(-4);
 }
 
+function normalizeBankName(value: string): string {
+  return String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function normalizeAccountNumber(value: string): string {
+  return String(value || '').replace(/\D/g, '');
+}
+
 export class BankSlipVerificationService {
   private static readonly HIGH_VALUE_APPROVAL_THRESHOLD = 25000; // Rs. 25,000 threshold
 
@@ -185,18 +193,23 @@ Output strictly valid JSON with no markdown fences:
 
       // 3. Beneficiary Account Whitelist Verification (Anti-Impersonation)
       const tenantAccounts = await sql`
-        SELECT account_number FROM tenant_bank_accounts
+        SELECT account_number, bank_name FROM tenant_bank_accounts
         WHERE tenant_id = ${tenantId} AND is_active = true
       `;
 
-      const normalizedSlipAcc = extracted.recipient_account_number.replace(/\D/g, '');
+      const normalizedSlipAcc = normalizeAccountNumber(extracted.recipient_account_number);
       const isBeneficiaryMatched = tenantAccounts.some((acc: any) => {
-        const normalizedStoreAcc = String(acc.account_number).replace(/\D/g, '');
-        return normalizedStoreAcc && normalizedSlipAcc && (normalizedStoreAcc.endsWith(normalizedSlipAcc) || normalizedSlipAcc.endsWith(normalizedStoreAcc));
+        const normalizedStoreAcc = normalizeAccountNumber(acc.account_number);
+        return normalizeBankName(acc.bank_name) === normalizeBankName(extracted.bank_name)
+          && normalizedStoreAcc.length > 0
+          && normalizedSlipAcc.length > 0
+          && normalizedStoreAcc === normalizedSlipAcc;
       });
 
-      // If store has registered accounts but slip doesn't match any
-      if (tenantAccounts.length > 0 && normalizedSlipAcc && !isBeneficiaryMatched) {
+      // If store has registered accounts, missing or non-exact beneficiary data
+      // is never considered safe enough for automatic verification.
+      if (tenantAccounts.length > 0 && !isBeneficiaryMatched) {
+        const status: SlipVerificationStatus = normalizedSlipAcc ? 'unmatched_beneficiary' : 'needs_review';
         await sql`
           INSERT INTO bank_slip_verifications (
             tenant_id, media_attachment_id, payment_rail, bank_name,
@@ -204,17 +217,19 @@ Output strictly valid JSON with no markdown fences:
           ) VALUES (
             ${tenantId}, ${mediaAttachmentId}, 'bank_transfer', ${extracted.bank_name},
             ${extracted.transaction_reference}, ${maskAccountNumber(extracted.recipient_account_number)},
-            ${extracted.amount}, 'unmatched_beneficiary', ${extracted.confidence}
+            ${extracted.amount}, ${status}, ${extracted.confidence}
           )
         `;
         return {
-          status: 'unmatched_beneficiary',
+          status,
           bankName: extracted.bank_name,
           transactionReference: extracted.transaction_reference,
           recipientAccountMasked: maskAccountNumber(extracted.recipient_account_number),
           amount: extracted.amount,
           autoVerified: false,
-          messageToCustomer: 'The account number on this payment receipt does not match our official store bank account. Please check that you transferred to our official store details.',
+          messageToCustomer: normalizedSlipAcc
+            ? 'The account number on this payment receipt does not match our official store bank account exactly. Please check the beneficiary details or contact our support team for help.'
+            : 'We could not clearly read the beneficiary account on this payment receipt. Our team will review it and contact you shortly.',
         };
       }
 
@@ -250,6 +265,37 @@ Output strictly valid JSON with no markdown fences:
       // 5. Amount Reconciliation (Underpayment Guard)
       const requiredTotal = Number(pendingOrder.total_amount);
 
+      const [commerceSettings] = await sql`
+        SELECT currency, high_value_threshold
+        FROM tenant_commerce_settings
+        WHERE tenant_id = ${tenantId}
+      `;
+      const expectedCurrency = String(commerceSettings?.currency || pendingOrder.currency || 'LKR').toUpperCase();
+      if (String(extracted.currency || '').toUpperCase() !== expectedCurrency) {
+        await sql`
+          INSERT INTO bank_slip_verifications (
+            tenant_id, order_id, media_attachment_id, payment_rail, bank_name,
+            transaction_reference, recipient_account_masked, recipient_account_encrypted,
+            amount, currency, verification_status, confidence
+          ) VALUES (
+            ${tenantId}, ${pendingOrder.id}, ${mediaAttachmentId}, 'bank_transfer', ${extracted.bank_name},
+            ${extracted.transaction_reference}, ${maskedAcc}, ${encryptedAcc},
+            ${extracted.amount}, ${extracted.currency || 'UNKNOWN'}, 'needs_review', ${extracted.confidence}
+          )
+        `;
+        await CommerceOrderService.transitionStatus(tenantId, pendingOrder.id, 'payment_review', {
+          reason: 'CURRENCY_MISMATCH',
+          received_currency: extracted.currency || null,
+          expected_currency: expectedCurrency,
+        }, sql);
+        return {
+          status: 'needs_review', orderId: pendingOrder.id, bankName: extracted.bank_name,
+          transactionReference: extracted.transaction_reference, recipientAccountMasked: maskedAcc,
+          amount: extracted.amount, autoVerified: false,
+          messageToCustomer: `We received your payment slip, but the currency does not match this order (${expectedCurrency}). Our team will review it shortly.`,
+        };
+      }
+
       if (extracted.amount < requiredTotal) {
         const shortfall = requiredTotal - extracted.amount;
         await sql`
@@ -282,8 +328,34 @@ Output strictly valid JSON with no markdown fences:
         };
       }
 
+      if (extracted.amount > requiredTotal) {
+        await sql`
+          INSERT INTO bank_slip_verifications (
+            tenant_id, order_id, media_attachment_id, payment_rail, bank_name,
+            transaction_reference, recipient_account_masked, recipient_account_encrypted,
+            amount, currency, verification_status, confidence
+          ) VALUES (
+            ${tenantId}, ${pendingOrder.id}, ${mediaAttachmentId}, 'bank_transfer', ${extracted.bank_name},
+            ${extracted.transaction_reference}, ${maskedAcc}, ${encryptedAcc},
+            ${extracted.amount}, ${expectedCurrency}, 'needs_review', ${extracted.confidence}
+          )
+        `;
+        await CommerceOrderService.transitionStatus(tenantId, pendingOrder.id, 'payment_review', {
+          reason: 'OVERPAYMENT_REQUIRES_REVIEW',
+          received_amount: extracted.amount,
+          order_total: requiredTotal,
+        }, sql);
+        return {
+          status: 'needs_review', orderId: pendingOrder.id, bankName: extracted.bank_name,
+          transactionReference: extracted.transaction_reference, recipientAccountMasked: maskedAcc,
+          amount: extracted.amount, autoVerified: false,
+          messageToCustomer: `We received Rs. ${extracted.amount.toLocaleString()}, which is higher than the order total of Rs. ${requiredTotal.toLocaleString()}. Our team will review the payment before confirming your order.`,
+        };
+      }
+
       // 6. High-Value Order Rule: If total > threshold, require merchant approval
-      const isHighValue = requiredTotal > this.HIGH_VALUE_APPROVAL_THRESHOLD;
+      const highValueThreshold = Number(commerceSettings?.high_value_threshold ?? this.HIGH_VALUE_APPROVAL_THRESHOLD);
+      const isHighValue = requiredTotal > highValueThreshold;
 
       if (isHighValue) {
         await sql`
@@ -316,7 +388,7 @@ Output strictly valid JSON with no markdown fences:
       }
 
       // 7. Auto-Verification for Valid Standard Order
-      await sql`
+      const [verifiedSlip] = await sql`
         INSERT INTO bank_slip_verifications (
           tenant_id, order_id, media_attachment_id, payment_rail, bank_name,
           transaction_reference, recipient_account_masked, recipient_account_encrypted,
@@ -326,7 +398,18 @@ Output strictly valid JSON with no markdown fences:
           ${extracted.transaction_reference}, ${maskedAcc}, ${encryptedAcc},
           ${extracted.amount}, 'verified', ${extracted.confidence}
         )
+        ON CONFLICT DO NOTHING
+        RETURNING id
       `;
+
+      if (!verifiedSlip) {
+        return {
+          status: 'duplicate_reference', orderId: pendingOrder.id, bankName: extracted.bank_name,
+          transactionReference: extracted.transaction_reference, recipientAccountMasked: maskedAcc,
+          amount: extracted.amount, autoVerified: false,
+          messageToCustomer: 'This payment reference has already been used. Our team will review it if you believe this is an error.',
+        };
+      }
 
       // Deterministic state transition to payment_verified, then confirmed
       await CommerceOrderService.transitionStatus(tenantId, pendingOrder.id, 'payment_review', undefined, sql);

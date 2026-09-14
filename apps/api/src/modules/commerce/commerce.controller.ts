@@ -1,4 +1,6 @@
 import express, { Router, Response } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
 import { z } from 'zod';
 import { authenticateJwt, requireRoles, type AuthenticatedRequest } from '../../middleware/auth.middleware.js';
 import { tenantRateLimiter } from '../../middleware/rate-limiter.middleware.js';
@@ -239,6 +241,35 @@ commerceRouter.get('/slips', async (req: AuthenticatedRequest, res: Response) =>
   } catch (e) {
     fail(req, res, e);
   }
+});
+
+// Private conversation media for authorized tenant reviewers. This endpoint
+// never exposes storage paths and only streams records belonging to req.tenantId.
+commerceRouter.get('/media/:attachmentId', requireRoles('owner', 'admin', 'agent'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const id = z.string().uuid().parse(req.params.attachmentId);
+    const asset = await withTenantContext(req.tenantId!, async (sql: any) => {
+      const [row] = await sql`SELECT storage_path, mime_type, file_size FROM conversation_media_attachments WHERE tenant_id=${req.tenantId!} AND id=${id}`;
+      return row;
+    });
+    if (!asset?.storage_path) { res.status(404).json({ error: 'MEDIA_NOT_FOUND' }); return; }
+    const resolved = path.resolve(asset.storage_path);
+    const privateRoot = path.resolve(process.cwd(), 'uploads', 'tenants', req.tenantId!, 'private') + path.sep;
+    if (!resolved.startsWith(privateRoot) || !fs.existsSync(resolved)) { res.status(404).json({ error: 'MEDIA_NOT_FOUND' }); return; }
+    res.setHeader('Content-Type', asset.mime_type || 'application/octet-stream');
+    res.setHeader('Content-Length', String(asset.file_size || fs.statSync(resolved).size));
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    fs.createReadStream(resolved).on('error', () => { if (!res.headersSent) res.status(500).json({ error: 'MEDIA_STREAM_FAILED' }); }).pipe(res);
+  } catch (e) { fail(req, res, e); }
+});
+
+commerceRouter.post('/media/:attachmentId/retry', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const id = z.string().uuid().parse(req.params.attachmentId);
+    res.json({ job: await CommerceOrderService.retryMediaProcessing(req.tenantId!, id) });
+  } catch (e) { fail(req, res, e); }
 });
 
 // 10. Direct Media Upload (For Products, FAQs, Documents)

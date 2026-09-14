@@ -8,6 +8,7 @@ import { ConversationService } from '../../conversations/conversation.service.js
 import { WhatsAppOutboundService } from './whatsapp-outbound.service.js';
 import { RetrievalService } from '../../retrieval/retrieval.service.js';
 import { diagnosticLog, diagnosticError } from '../../../utils/diagnostic-log.js';
+import { MediaStorageService } from '../../tenant/media-storage.service.js';
 
 const WORKER_ID = `media-worker-${crypto.randomBytes(4).toString('hex')}`;
 
@@ -77,10 +78,18 @@ export class MediaProcessorWorker {
             attachment.media_type as 'image' | 'audio' | 'document'
           );
 
+          const privateStoragePath = await MediaStorageService.storeConversationMedia(
+            tenantId,
+            attachmentId,
+            downloadResult.buffer,
+            downloadResult.mimeType,
+          );
+
           // Update attachment file size and mime type
           await tx`
             UPDATE conversation_media_attachments
             SET mime_type = ${downloadResult.mimeType},
+                storage_path = ${privateStoragePath},
                 file_size = ${downloadResult.fileSize},
                 updated_at = CURRENT_TIMESTAMP
             WHERE tenant_id = ${tenantId} AND id = ${attachmentId}

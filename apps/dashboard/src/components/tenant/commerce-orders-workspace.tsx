@@ -40,6 +40,7 @@ import {
   createTenantBankAccount,
   deleteTenantBankAccount,
   getBankSlips,
+  retryCommerceMedia,
   getCommerceProducts,
   deleteCommerceProduct,
   type CommerceOrderDetail,
@@ -109,6 +110,14 @@ export function CommerceOrdersWorkspace({ canManage }: { canManage: boolean }) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['commerce-orders'] });
       qc.invalidateQueries({ queryKey: ['commerce-order', selectedOrderId] });
+    },
+  });
+
+  const retryMediaMutation = useMutation({
+    mutationFn: retryCommerceMedia,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['commerce-order', selectedOrderId] });
+      qc.invalidateQueries({ queryKey: ['commerce-slips'] });
     },
   });
 
@@ -436,6 +445,27 @@ export function CommerceOrdersWorkspace({ canManage }: { canManage: boolean }) {
                                 <span className="text-muted-foreground block text-[10px]">Recipient Account</span>
                                 <span className="font-mono text-foreground">{slip.recipient_account_masked || 'Whitelisted'}</span>
                               </div>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <a
+                                href={`/api/bff/tenant/commerce/media/${encodeURIComponent(slip.media_attachment_id)}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+                              >
+                                <ImageIcon className="size-3.5" /> View attachment
+                              </a>
+                              {slip.media_processing_status === 'failed' && slip.media_attachment_id && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => retryMediaMutation.mutate(slip.media_attachment_id)}
+                                  disabled={retryMediaMutation.isPending}
+                                >
+                                  <RefreshCw className="size-3.5" />
+                                  {retryMediaMutation.isPending ? 'Retrying...' : 'Retry processing'}
+                                </Button>
+                              )}
                             </div>
                           </div>
                         ))}
@@ -893,4 +923,3 @@ export function CommerceOrdersWorkspace({ canManage }: { canManage: boolean }) {
     </div>
   );
 }
-

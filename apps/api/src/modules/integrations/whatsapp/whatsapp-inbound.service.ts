@@ -47,10 +47,19 @@ export class WhatsAppInboundService {
             const mediaType = (type === 'voice' || type === 'audio') ? 'audio' : (type === 'document' ? 'document' : 'image');
             const mimeType = typeof mediaObj?.mime_type === 'string' ? mediaObj.mime_type : (mediaType === 'audio' ? 'audio/ogg' : 'image/jpeg');
             const caption = typeof mediaObj?.caption === 'string' ? mediaObj.caption.trim().slice(0, 1000) : null;
+            const mediaOperationId = operationId(wamId);
+            const sourceMessageId = await ConversationService.recordMediaMessage(
+              route.tenantId,
+              conversation.id,
+              { userId: '', role: 'customer', requestId },
+              mediaOperationId,
+              caption || `[${mediaType} received]`,
+            );
 
             await MediaQueueService.enqueue({
               tenantId: route.tenantId,
               conversationId: conversation.id,
+              messageId: sourceMessageId,
               whatsappMediaId: mediaId,
               mediaType,
               mimeType,

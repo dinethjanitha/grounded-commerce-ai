@@ -124,9 +124,21 @@ export class CommerceOrderService {
           ${tenantId}, ${input.conversation_id}, ${input.customer_id || null}, ${orderNumber}, ${status}, ${input.payment_method},
           ${input.subtotal}, ${input.delivery_fee}, ${input.total_amount}, ${input.currency || 'LKR'},
           ${cleanName}, ${cleanPhone}, ${cleanAddress}, ${cleanCity}, ${cleanDistrict},
-          ${sql.json(input.items)}, ${sql.json(input.metadata || {})}
-        ) RETURNING *
+          ${sql.json(input.items)}, ${sql.json({ ...(input.metadata || {}), idempotency_key: input.idempotency_key || null })}
+        )
+        ON CONFLICT DO NOTHING
+        RETURNING *
       `;
+
+      if (!row && input.idempotency_key) {
+        const [existing] = await sql`
+          SELECT * FROM commerce_orders
+          WHERE tenant_id = ${tenantId} AND metadata->>'idempotency_key' = ${input.idempotency_key}
+          LIMIT 1
+        `;
+        if (existing) return existing as CommerceOrder;
+      }
+      if (!row) throw new Error('ORDER_CREATION_CONFLICT: Could not create the order safely. Please retry.');
 
       return row as CommerceOrder;
     });
@@ -161,6 +173,29 @@ export class CommerceOrderService {
         ...(metadataUpdate || {}),
         transitioned_at: new Date().toISOString(),
       };
+
+      if (targetStatus === 'cancelled' && current.metadata?.inventory_reserved && Array.isArray(current.items)) {
+        for (const item of current.items) {
+          if (!item?.product_id || !Number.isInteger(item.quantity) || item.quantity <= 0) continue;
+          const [product] = await sql`
+            SELECT metadata FROM knowledge_items
+            WHERE tenant_id = ${tenantId} AND id = ${item.product_id} AND kind = 'product'
+            FOR UPDATE
+          `;
+          if (!product) continue;
+          const metadata = product.metadata || {};
+          if (!Object.prototype.hasOwnProperty.call(metadata, 'stock_quantity')) continue;
+          const stock = Math.max(0, Number(metadata.stock_quantity) || 0) + item.quantity;
+          await sql`
+            UPDATE knowledge_items
+            SET metadata = ${sql.json({ ...metadata, stock_quantity: stock, availability: stock === 0 ? 'out_of_stock' : stock <= 5 ? 'low_stock' : 'in_stock' })},
+                updated_at = CURRENT_TIMESTAMP
+            WHERE tenant_id = ${tenantId} AND id = ${item.product_id}
+          `;
+        }
+        mergedMetadata.inventory_reserved = false;
+        mergedMetadata.inventory_released_at = new Date().toISOString();
+      }
 
       const [updated] = await sql`
         UPDATE commerce_orders
@@ -247,7 +282,7 @@ export class CommerceOrderService {
       if (!order) return null;
 
       const slips = await sql`
-        SELECT s.*, m.whatsapp_media_id, m.mime_type AS media_mime_type, m.file_size AS media_file_size
+        SELECT s.*, m.whatsapp_media_id, m.mime_type AS media_mime_type, m.file_size AS media_file_size, m.processing_status AS media_processing_status
         FROM bank_slip_verifications s
         LEFT JOIN conversation_media_attachments m ON m.id = s.media_attachment_id AND m.tenant_id = s.tenant_id
         WHERE s.tenant_id = ${tenantId} AND s.order_id = ${orderId}
@@ -314,13 +349,35 @@ export class CommerceOrderService {
   static async listSlips(tenantId: string, limit = 50) {
     return withTenantContext(tenantId, async (sql: any) => {
       return sql`
-        SELECT s.*, o.order_number, o.total_amount AS order_total, o.shipping_name
+        SELECT s.*, o.order_number, o.total_amount AS order_total, o.shipping_name, m.processing_status AS media_processing_status
         FROM bank_slip_verifications s
         LEFT JOIN commerce_orders o ON o.id = s.order_id AND o.tenant_id = s.tenant_id
+        LEFT JOIN conversation_media_attachments m ON m.id = s.media_attachment_id AND m.tenant_id = s.tenant_id
         WHERE s.tenant_id = ${tenantId}
         ORDER BY s.created_at DESC
         LIMIT ${limit}
       `;
+    });
+  }
+
+  static async retryMediaProcessing(tenantId: string, attachmentId: string) {
+    return withTenantContext(tenantId, async (sql: any) => {
+      const [job] = await sql`
+        UPDATE media_processing_jobs j
+        SET status = 'queued', attempts = 0, worker_id = NULL, lock_token = NULL,
+            locked_at = NULL, heartbeat_at = NULL, available_at = CURRENT_TIMESTAMP,
+            error_details = NULL, updated_at = CURRENT_TIMESTAMP
+        WHERE j.tenant_id = ${tenantId} AND j.media_attachment_id = ${attachmentId}
+          AND j.status = 'failed'
+        RETURNING j.id, j.media_attachment_id, j.status, j.attempts
+      `;
+      if (!job) throw new Error('MEDIA_RETRY_NOT_AVAILABLE: No failed media job is available for retry.');
+      await sql`
+        UPDATE conversation_media_attachments
+        SET processing_status = 'queued', extracted_data = '{}'::jsonb
+        WHERE tenant_id = ${tenantId} AND id = ${attachmentId}
+      `;
+      return job;
     });
   }
 
