@@ -34,10 +34,47 @@ export class WhatsAppOutboundService {
       else {
         const token = decryptSecret(connection.access_token_ciphertext);
         const recipient = decryptConversationValue(claimed.recipient_ciphertext, 1);
-        const content = decryptConversationValue(claimed.content_ciphertext, 1);
-        const response = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${connection.phone_number_id}/messages`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to: recipient, type: 'text', text: { preview_url: false, body: content.slice(0, 4096) } }), signal: AbortSignal.timeout(15_000) });
-        if (!response.ok) outcome = { kind: response.status >= 500 || response.status === 429 ? 'retry' : 'failed', code: redactError(response.status) } as Outcome;
-        else { const body = await response.json() as any; const providerId = typeof body?.messages?.[0]?.id === 'string' ? body.messages[0].id : null; outcome = providerId ? { kind: 'delivered', providerId } : { kind: 'retry', code: 'TEMPORARY_PROVIDER_FAILURE' }; }
+        let payload: any;
+        if (claimed.delivery_type === 'image' && claimed.media_url) {
+          payload = {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: recipient,
+            type: 'image',
+            image: {
+              link: claimed.media_url,
+              ...(claimed.media_caption ? { caption: claimed.media_caption.slice(0, 1024) } : {})
+            }
+          };
+        } else {
+          const content = claimed.content_ciphertext ? decryptConversationValue(claimed.content_ciphertext, 1) : (claimed.media_caption || '');
+          payload = {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: recipient,
+            type: 'text',
+            text: { preview_url: false, body: content.slice(0, 4096) }
+          };
+        }
+        const response = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${connection.phone_number_id}/messages`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(15_000) });
+        if (!response.ok) {
+          let errBody: any = null;
+          try { errBody = await response.json(); } catch {}
+          const fbErrorCode = errBody?.error?.code;
+          const fbErrorSubcode = errBody?.error?.error_subcode;
+          const isMediaError = claimed.delivery_type === 'image' && (response.status === 400 || fbErrorCode === 131053 || fbErrorSubcode === 131053);
+          if (isMediaError) {
+            outcome = { kind: 'failed', code: 'PERMANENT_PROVIDER_FAILURE' };
+          } else if (response.status >= 500 || response.status === 429) {
+            outcome = { kind: 'retry', code: 'TEMPORARY_PROVIDER_FAILURE' };
+          } else {
+            outcome = { kind: 'failed', code: redactError(response.status) as 'PERMANENT_PROVIDER_FAILURE' | 'INVALID_DESTINATION' };
+          }
+        } else {
+          const body = await response.json() as any;
+          const providerId = typeof body?.messages?.[0]?.id === 'string' ? body.messages[0].id : null;
+          outcome = providerId ? { kind: 'delivered', providerId } : { kind: 'retry', code: 'TEMPORARY_PROVIDER_FAILURE' };
+        }
       }
     } catch (error: any) { outcome = error?.name === 'TimeoutError' ? { kind: 'retry', code: 'DELIVERY_TIMEOUT' } : { kind: 'retry', code: 'TEMPORARY_PROVIDER_FAILURE' }; }
     await withTenantContext(tenantId, async (sql: any) => {
@@ -52,7 +89,7 @@ export class WhatsAppOutboundService {
     const rows = await sql`SELECT tenant_id FROM claim_whatsapp_outbound_tenants(${Math.min(Math.max(batch, 1), 100)})` as any[];
     let processed = 0;
     for (const tenant of rows) {
-      const deliveries = await withTenantContext(tenant.tenant_id, (tx: any) => tx`SELECT id FROM whatsapp_outbound_deliveries WHERE tenant_id=${tenant.tenant_id} AND state IN ('pending','retry_scheduled') AND next_attempt_at<=CURRENT_TIMESTAMP ORDER BY next_attempt_at,id LIMIT ${Math.min(Math.max(batch, 1), 100)}`) as any[];
+      const deliveries = await withTenantContext(tenant.tenant_id, (tx: any) => tx`SELECT id FROM whatsapp_outbound_deliveries WHERE tenant_id=${tenant.tenant_id} AND state IN ('pending','retry_scheduled') AND next_attempt_at<=CURRENT_TIMESTAMP ORDER BY next_attempt_at,step_order ASC,id LIMIT ${Math.min(Math.max(batch, 1), 100)}`) as any[];
       for (const row of deliveries) { await this.deliver(tenant.tenant_id, row.id); processed++; }
     }
     return processed;

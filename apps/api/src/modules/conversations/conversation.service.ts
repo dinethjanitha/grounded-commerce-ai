@@ -328,8 +328,23 @@ export class ConversationService {
         (tenant_id,message_id,reference_id,knowledge_item_id,revision_id,chunk_id,label,source_title,page,retention_expires_at)
         VALUES (${tenantId},${message.id},${citation.reference_id},${reference.knowledge_item_id},${reference.revision_id},${reference.chunk_id},${citation.label},${citation.source_title},${citation.page},${retention})`;}
       if (conversation.channel === 'whatsapp' && conversation.whatsapp_connection_id) {
-        await sql`INSERT INTO whatsapp_outbound_deliveries (tenant_id,connection_id,conversation_id,message_id,recipient_ciphertext,content_ciphertext,retention_expires_at)
-          VALUES (${tenantId},${conversation.whatsapp_connection_id},${conversationId},${message.id},${conversation.whatsapp_recipient_ciphertext},${encryptConversationValue(turn.message)},${retention})`;
+        const cardWithImage = cards.find((c) => Boolean(c.image_url));
+        if (cardWithImage?.image_url) {
+          const priceNum = Number(cardWithImage.sale_price || cardWithImage.price);
+          const formattedPrice = !isNaN(priceNum) && priceNum > 0
+            ? `${cardWithImage.currency || 'LKR'} ${priceNum.toLocaleString()}`
+            : `${cardWithImage.currency || ''} ${cardWithImage.price || ''}`.trim();
+          const availability = cardWithImage.availability ? cardWithImage.availability.replace(/_/g, ' ') : 'in stock';
+          const caption = [`🛍️ ${cardWithImage.name}`, formattedPrice ? `💰 Price: ${formattedPrice} | Status: ${availability}` : `Status: ${availability}`].join('\n').slice(0, 1024);
+
+          await sql`INSERT INTO whatsapp_outbound_deliveries (tenant_id,connection_id,conversation_id,message_id,recipient_ciphertext,content_ciphertext,delivery_type,media_url,media_caption,step_order,next_attempt_at,retention_expires_at)
+            VALUES (${tenantId},${conversation.whatsapp_connection_id},${conversationId},${message.id},${conversation.whatsapp_recipient_ciphertext},${encryptConversationValue(caption)},'image',${cardWithImage.image_url},${caption},1,CURRENT_TIMESTAMP,${retention})`;
+          await sql`INSERT INTO whatsapp_outbound_deliveries (tenant_id,connection_id,conversation_id,message_id,recipient_ciphertext,content_ciphertext,delivery_type,step_order,next_attempt_at,retention_expires_at)
+            VALUES (${tenantId},${conversation.whatsapp_connection_id},${conversationId},${message.id},${conversation.whatsapp_recipient_ciphertext},${encryptConversationValue(turn.message)},'text',2,CURRENT_TIMESTAMP + INTERVAL '1 second',${retention})`;
+        } else {
+          await sql`INSERT INTO whatsapp_outbound_deliveries (tenant_id,connection_id,conversation_id,message_id,recipient_ciphertext,content_ciphertext,delivery_type,step_order,next_attempt_at,retention_expires_at)
+            VALUES (${tenantId},${conversation.whatsapp_connection_id},${conversationId},${message.id},${conversation.whatsapp_recipient_ciphertext},${encryptConversationValue(turn.message)},'text',1,CURRENT_TIMESTAMP,${retention})`;
+        }
       }
       await sql`UPDATE messages SET message_status='completed',usage_request_ledger_id=${ledgerId} WHERE id=${customerMessageId}`;
       await sql`UPDATE conversations SET next_sequence=next_sequence+1,active_operation_id=NULL,active_generation_started_at=NULL,generation_status='completed',

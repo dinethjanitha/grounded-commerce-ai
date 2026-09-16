@@ -1,4 +1,7 @@
+import path from 'node:path';
 import { withTenantContext, type CreateProductDto, type UpdateProductDto } from '@ai-saas/shared';
+import { MediaStorageService } from '../tenant/media-storage.service.js';
+import { fetchExternalImageBuffer } from '../../security/ssrf-filter.js';
 
 export interface ProductRecord {
   id: string;
@@ -23,6 +26,67 @@ export interface ProductRecord {
 }
 
 export class ProductManagementService {
+  /**
+   * Asynchronously mirrors an external product image into tenant_media_assets
+   * to guarantee high availability and protect against broken external CDN links.
+   */
+  static async mirrorExternalImage(tenantId: string, productId: string, externalUrl: string): Promise<void> {
+    try {
+      if (!externalUrl.startsWith('http://') && !externalUrl.startsWith('https://')) {
+        return;
+      }
+      if (externalUrl.includes('/api/v1/public/media/')) {
+        return;
+      }
+
+      const { buffer, mimeType } = await fetchExternalImageBuffer(externalUrl);
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(externalUrl);
+      } catch {
+        parsedUrl = new URL('https://placeholder.internal/photo.jpg');
+      }
+      const rawBase = path.basename(parsedUrl.pathname);
+      const originalFileName = rawBase && rawBase.includes('.') ? rawBase : 'product_image.jpg';
+
+      const asset = await MediaStorageService.uploadMedia({
+        tenantId,
+        originalFileName,
+        buffer,
+        mimeType: mimeType || 'image/jpeg',
+        assetKind: 'product',
+        metadata: { mirrored_from: externalUrl, product_id: productId }
+      });
+
+      if (!asset?.public_url) return;
+
+      await withTenantContext(tenantId, async (sql: any) => {
+        const [existing] = await sql`
+          SELECT metadata FROM knowledge_items WHERE tenant_id = ${tenantId} AND id = ${productId}
+        `;
+        if (!existing) return;
+        const currentMeta = (existing.metadata || {}) as Record<string, any>;
+        const updatedMeta = { ...currentMeta, image_url: asset.public_url, media_asset_id: asset.id };
+
+        await sql`
+          UPDATE knowledge_items
+          SET metadata = ${sql.json(updatedMeta)}, updated_at = CURRENT_TIMESTAMP
+          WHERE tenant_id = ${tenantId} AND id = ${productId}
+        `;
+
+        await sql`
+          UPDATE knowledge_item_versions
+          SET structured_data = ${sql.json(updatedMeta)}
+          WHERE tenant_id = ${tenantId} AND knowledge_item_id = ${productId} AND version = (
+            SELECT MAX(version) FROM knowledge_item_versions WHERE tenant_id = ${tenantId} AND knowledge_item_id = ${productId}
+          )
+        `;
+      });
+    } catch (err: any) {
+      console.warn(`[ProductManagementService] Background image mirror skipped for product ${productId}:`, err?.message || err);
+    }
+  }
+
   /**
    * Formats product fields into text content for embedding and RAG search
    */
@@ -49,7 +113,7 @@ export class ProductManagementService {
    * Creates a single product with direct image and structured metadata
    */
   static async createProduct(tenantId: string, dto: CreateProductDto, actorId?: string): Promise<ProductRecord> {
-    return withTenantContext(tenantId, async (sql: any) => {
+    const result = await withTenantContext(tenantId, async (sql: any) => {
       // 1. If media_asset_id provided but image_url is missing, resolve public_url from tenant_media_assets
       let resolvedImageUrl = dto.image_url || null;
       if (dto.media_asset_id && !resolvedImageUrl) {
@@ -114,6 +178,12 @@ export class ProductManagementService {
         updated_at: knowledgeItem.updated_at,
       };
     });
+
+    if (result.image_url && !result.image_url.includes('/api/v1/public/media/')) {
+      this.mirrorExternalImage(tenantId, result.id, result.image_url).catch(() => {});
+    }
+
+    return result;
   }
 
   /**
@@ -125,7 +195,7 @@ export class ProductManagementService {
     dto: UpdateProductDto,
     actorId?: string
   ): Promise<ProductRecord> {
-    return withTenantContext(tenantId, async (sql: any) => {
+    const result = await withTenantContext(tenantId, async (sql: any) => {
       const [existing] = await sql`
         SELECT * FROM knowledge_items
         WHERE tenant_id = ${tenantId} AND id = ${productId} AND kind = 'product'
@@ -202,6 +272,12 @@ export class ProductManagementService {
         updated_at: updated.updated_at,
       } as ProductRecord;
     });
+
+    if (result.image_url && !result.image_url.includes('/api/v1/public/media/')) {
+      this.mirrorExternalImage(tenantId, result.id, result.image_url).catch(() => {});
+    }
+
+    return result;
   }
 
   /**

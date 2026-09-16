@@ -7,7 +7,8 @@ ALTER TABLE whatsapp_outbound_deliveries
   ADD COLUMN IF NOT EXISTS step_order INTEGER NOT NULL DEFAULT 1;
 
 ALTER TABLE whatsapp_outbound_deliveries
-  ALTER COLUMN content_ciphertext DROP NOT NULL;
+  ALTER COLUMN content_ciphertext DROP NOT NULL,
+  ALTER COLUMN next_attempt_at DROP NOT NULL;
 
 ALTER TABLE whatsapp_outbound_deliveries
   DROP CONSTRAINT IF EXISTS whatsapp_outbound_deliveries_tenant_id_message_id_key;
