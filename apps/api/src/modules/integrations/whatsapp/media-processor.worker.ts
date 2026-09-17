@@ -272,10 +272,11 @@ export class MediaProcessorWorker {
       const assistant = messages.messages.filter((item: any) => item.role === 'assistant').at(-1) as any;
       if (assistant) {
         const rows: any[] = await withTenantContext(tenantId, (sql: any) =>
-          sql`SELECT id FROM whatsapp_outbound_deliveries WHERE tenant_id=${tenantId} AND message_id=${assistant.id}`
+          sql`SELECT id FROM whatsapp_outbound_deliveries WHERE tenant_id=${tenantId} AND message_id=${assistant.id} ORDER BY step_order ASC, id ASC`
         );
-        const row = rows[0];
-        if (row) await WhatsAppOutboundService.deliver(tenantId, row.id);
+        for (const row of rows) {
+          await WhatsAppOutboundService.deliver(tenantId, row.id);
+        }
       }
     } catch (err) {
       diagnosticLog('deliver_last_assistant_message_failed', { ...diagnosticError(err) });

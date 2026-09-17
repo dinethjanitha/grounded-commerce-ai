@@ -8,6 +8,7 @@ import { MediaProcessorWorker } from './media-processor.worker.js';
 import { diagnosticLog, diagnosticError } from '../../../utils/diagnostic-log.js';
 
 function operationId(id: string) { return crypto.createHash('sha256').update(`whatsapp:${id}`).digest('hex').slice(0, 32).replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, '$1-$2-$3-$4-$5'); }
+
 export class WhatsAppInboundService {
   static async process(payload: unknown, requestId: string) {
     const root = payload as any;
@@ -27,6 +28,9 @@ export class WhatsAppInboundService {
           const contactName = typeof value?.contacts?.[0]?.profile?.name === 'string' ? value.contacts[0].profile.name.slice(0, 255) : null;
           const conversation = await ConversationService.createWhatsApp(route.tenantId, route.connectionId, from, contactName, 'en', requestId);
 
+          // Proactively send typing indicator & mark incoming message as read
+          await WhatsAppOutboundService.sendTypingIndicator(route.tenantId, route.connectionId, wamId).catch(() => false);
+
           if (type === 'text') {
             const text = typeof message?.text?.body === 'string' ? message.text.body.trim().slice(0, 4000) : '';
             if (!text) continue;
@@ -35,9 +39,12 @@ export class WhatsAppInboundService {
             const assistant = messages.messages.filter((item: any) => item.role === 'assistant').at(-1) as any;
             if (assistant) {
               const { withTenantContext } = await import('@ai-saas/shared');
-              const rows: any[] = await withTenantContext(route.tenantId, (sql: any) => sql`SELECT id FROM whatsapp_outbound_deliveries WHERE tenant_id=${route.tenantId} AND message_id=${assistant.id}`);
-              const row = rows[0];
-              if (row) await WhatsAppOutboundService.deliver(route.tenantId, row.id);
+              const rows: any[] = await withTenantContext(route.tenantId, (sql: any) =>
+                sql`SELECT id FROM whatsapp_outbound_deliveries WHERE tenant_id=${route.tenantId} AND message_id=${assistant.id} ORDER BY step_order ASC, id ASC`
+              );
+              for (const row of rows) {
+                await WhatsAppOutboundService.deliver(route.tenantId, row.id);
+              }
             }
           } else if (type === 'image' || type === 'audio' || type === 'voice' || type === 'document') {
             const mediaObj = message[type === 'voice' ? 'voice' : type] || message.audio || message.image || message.document;

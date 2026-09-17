@@ -2,6 +2,7 @@ import { decryptConversationValue } from '../../conversations/conversation.crypt
 import { decryptSecret } from '../../../security/secret-encryption.js';
 import { getDbClient, withTenantContext } from '@ai-saas/shared';
 import { env } from '../../../config/env.js';
+import { diagnosticLog } from '../../../utils/diagnostic-log.js';
 
 type Outcome = { kind: 'delivered'; providerId: string } | { kind: 'retry'; code: 'TEMPORARY_PROVIDER_FAILURE' | 'DELIVERY_TIMEOUT' } | { kind: 'failed'; code: 'PERMANENT_PROVIDER_FAILURE' | 'INVALID_DESTINATION' };
 const GRAPH_VERSION = env.WHATSAPP_GRAPH_VERSION;
@@ -103,5 +104,91 @@ export class WhatsAppOutboundService {
     if (!rows.length) return false;
     await withTenantContext(rows[0].tenant_id, (tx: any) => tx`UPDATE whatsapp_outbound_deliveries SET state=${mapped},safe_error_code=${mapped === 'permanently_failed' ? (errorCode || 'PERMANENT_PROVIDER_FAILURE') : null},delivered_at=${mapped === 'delivered' ? new Date() : null},failed_at=${mapped === 'permanently_failed' ? new Date() : null},updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${rows[0].tenant_id} AND provider_message_id=${providerMessageId}`);
     return true;
+  }
+
+  /**
+   * Dispatches a real-time typing indicator ("typing...") and marks the customer's incoming message as read.
+   * Runs non-blocking to give the customer immediate conversational feedback while the AI generates.
+   */
+  static async sendTypingIndicator(tenantId: string, connectionId: string, messageId: string): Promise<boolean> {
+    try {
+      const connectionRows: any[] = await withTenantContext(tenantId, (sql: any) =>
+        sql`SELECT phone_number_id, access_token_ciphertext FROM tenant_whatsapp_connections WHERE tenant_id=${tenantId} AND id=${connectionId} AND status='active'`
+      );
+      const connection = connectionRows[0];
+      if (!connection) return false;
+
+      const token = decryptSecret(connection.access_token_ciphertext);
+
+      const payload = {
+        messaging_product: 'whatsapp',
+        status: 'read',
+        message_id: messageId,
+        typing_indicator: {
+          type: 'text',
+        },
+      };
+
+      const response = await fetch(
+        `https://graph.facebook.com/${GRAPH_VERSION}/${connection.phone_number_id}/messages`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(3_000),
+        }
+      );
+
+      const resBody = await response.text();
+      diagnosticLog('whatsapp_typing_indicator_result', {
+        status: response.status,
+        ok: response.ok,
+        messageId,
+        body: resBody.slice(0, 300),
+      });
+
+      if (response.ok) {
+        return true;
+      }
+
+      // Fallback: If typing_indicator isn't accepted on specific API versions, fallback to standard mark-as-read
+      if (response.status === 400) {
+        const fallbackResponse = await fetch(
+          `https://graph.facebook.com/${GRAPH_VERSION}/${connection.phone_number_id}/messages`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              messaging_product: 'whatsapp',
+              status: 'read',
+              message_id: messageId,
+            }),
+            signal: AbortSignal.timeout(3_000),
+          }
+        );
+        const fallbackBody = await fallbackResponse.text();
+        diagnosticLog('whatsapp_typing_indicator_fallback_result', {
+          status: fallbackResponse.status,
+          ok: fallbackResponse.ok,
+          messageId,
+          body: fallbackBody.slice(0, 300),
+        });
+        return fallbackResponse.ok;
+      }
+
+      return false;
+    } catch (err: any) {
+      diagnosticLog('whatsapp_typing_indicator_failed', {
+        messageId,
+        error: err?.message || 'unknown_error',
+      });
+      return false;
+    }
   }
 }
