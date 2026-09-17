@@ -32,6 +32,7 @@ import { AgentService } from './agent.service.js';
 import { AssistantBehaviorService } from '../assistant/assistant-behavior.service.js';
 import { WhatsAppConnectionService } from '../integrations/whatsapp/whatsapp-connection.service.js';
 import { env } from '../../config/env.js';
+import { DashboardOverviewService } from './dashboard-overview.service.js';
 
 export const publicTenantRouter = Router();
 export const tenantRouter = Router();
@@ -127,6 +128,9 @@ const usageRangeSchema = z.object({
 const usageBudgetSchema = z.object({
   budget_usd: z.string().regex(/^\d+(?:\.\d{1,2})?$/).nullable(),
 }).strict();
+const dashboardOverviewQuerySchema = z.object({
+  days: z.coerce.number().int().refine((value) => [7, 30, 90].includes(value)).default(7),
+}).strict();
 const whatsappConnectionSchema = z.object({
   business_account_id: z.string().trim().min(1).max(128),
   phone_number_id: z.string().trim().min(1).max(128),
@@ -193,6 +197,13 @@ tenantRouter.get('/usage/summary', async (req: AuthenticatedRequest, res: Respon
     if (from >= to || to.getTime() - from.getTime() > 366 * 24 * 60 * 60 * 1000) throw new Error('Usage date range is invalid.');
     res.json(await UsageService.tenantSummary(req.tenantId!, from, to));
   } catch (error) { sendError(res, error, 'Usage summary could not be loaded.'); }
+});
+
+tenantRouter.get('/dashboard/overview', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { days } = dashboardOverviewQuerySchema.parse(req.query);
+    res.json(await DashboardOverviewService.get(req.tenantId!, req.user!.userId, days as 7 | 30 | 90));
+  } catch (error) { sendError(res, error, 'Dashboard overview could not be loaded.'); }
 });
 
 tenantRouter.patch('/usage/budget', requireRoles('owner', 'admin'), async (req: AuthenticatedRequest, res: Response) => {
