@@ -136,7 +136,7 @@ export function finalizeGeneratedResponse(
   if (parsed.state !== preview.state || parsed.handoff !== preview.handoff) {
     throw new Error('DETERMINISTIC_STATE_TAMPERING');
   }
-  parsed.product_cards = [];
+  if (parsed.product_cards.length > 0) throw new Error('MODEL_PRODUCT_CARDS_REJECTED');
   if (!parsed.answer.trim() || parsed.citations.length === 0) throw new Error('CITATIONS_REQUIRED');
   if (htmlPattern.test(parsed.answer) || internalPattern.test(parsed.answer)) throw new Error('UNSAFE_ANSWER_CONTENT');
 

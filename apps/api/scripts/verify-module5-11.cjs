@@ -31,7 +31,7 @@ assert.match(migration,/human delivery attempt history is immutable/);
 for(const fn of ['reject_operational_event_mutation','reject_takeover_operation_mutation','reject_human_message_operation_mutation','reject_supervisor_operation_mutation','guard_human_delivery_attempt_history'])assert.match(purgeMigration,new RegExp(fn));
 assert.match(purgeMigration,/app\.conversation_purge/);
 assert.match(policyAclMigration,/GRANT SELECT,INSERT,UPDATE ON tenant_handoff_policies/);
-assert(fs.existsSync(path.join(root,'MODULE5_SECURITY_AND_LIFECYCLE.md')));
+assert(fs.existsSync(path.join(root,'docs/architecture/MODULE5_SECURITY_AND_LIFECYCLE.md')));
 const duplicateRoot=path.join(root,'apps/dashboard/src/app/dashboard');
 const duplicateFiles=fs.existsSync(duplicateRoot)?fs.readdirSync(duplicateRoot,{recursive:true}).filter(value=>fs.statSync(path.join(duplicateRoot,String(value))).isFile()):[];
 assert.equal(duplicateFiles.length,0);

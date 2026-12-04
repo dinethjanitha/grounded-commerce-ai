@@ -73,6 +73,12 @@ function cleanCollectionCandidate(value: string): string {
     .trim();
 }
 
+const nonPluralWords = /^(?:details?|prices?|features?|specifications?|information|thanks?|this|that|it|them|these|is|us|yes|plus|was|has|does|his|its|ours|yours|theirs|always|perhaps|sometimes|unless|across|towards)$/i;
+
+function hasRealPluralNoun(value: string): boolean {
+  return [...value.matchAll(/\b[a-z][a-z'-]{2,}s\b/gi)].some((match) => !nonPluralWords.test(match[0]));
+}
+
 function inferCollectionMention(message: string): { mention: string; entityType: 'brand' | 'category' } | null {
   const text = compact(message);
   const match = text.match(/\b(?:any|which|what|list|show|do you have|can you give me|give me|tell me)\s+(?:details?\s+(?:about|on|for)\s+)?([a-z0-9][a-z0-9 &'/-]{1,80}?)\s+(products?|items?|models?|options?)\b/i)
@@ -83,12 +89,12 @@ function inferCollectionMention(message: string): { mention: string; entityType:
   if (!mention) {
     const about = text.match(/\b(?:about|for|from|of)\s+([^?!.,]{2,80})/i);
     const candidate = about?.[1] ? cleanCollectionCandidate(about[1]) : null;
-    if (candidate && !/\b[a-z]{2,}\s*\d{1,4}[a-z]?\b/i.test(candidate) && /\b[a-z][a-z'-]{2,}s\b/i.test(candidate)) mention = candidate;
+    if (candidate && !/\b[a-z]{2,}\s*\d{1,4}[a-z]?\b/i.test(candidate) && hasRealPluralNoun(candidate)) mention = candidate;
   }
   if (!mention) {
     const broad = text.match(/\b(?:any|which|what|show|list|do you have|is there(?:\s+any)?|are there(?:\s+any)?|there is(?:\s+any)?|there are(?:\s+any)?)\s+([^?!.,]{2,80})/i);
     const candidate = broad?.[1] ? cleanCollectionCandidate(broad[1]) : null;
-    if (candidate && !/\b[a-z]{2,}\s*\d{1,4}[a-z]?\b/i.test(candidate) && /\b[a-z][a-z'-]{2,}s\b/i.test(candidate)) mention = candidate;
+    if (candidate && !/\b[a-z]{2,}\s*\d{1,4}[a-z]?\b/i.test(candidate) && hasRealPluralNoun(candidate)) mention = candidate;
   }
   if (!mention || mention.length < 2) return null;
   if (/^(?:this|that|it|them|these|item|product|something|details?|information)$/i.test(mention)) return null;
@@ -101,8 +107,6 @@ function inferCollectionMention(message: string): { mention: string; entityType:
   const entityType = isBrand ? 'brand' : 'category';
   return { mention, entityType };
 }
-
-const nonPluralWords = /^(?:details?|prices?|features?|specifications?|information|thanks?|this|that|it|them|these|is|us|yes|plus)$/i;
 
 /** Correct provider output when a plural/category request was collapsed into
  * a specific lookup. Model numbers always retain specific semantics. */

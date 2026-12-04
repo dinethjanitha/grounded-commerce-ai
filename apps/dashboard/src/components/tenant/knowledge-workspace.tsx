@@ -2,7 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, BookOpenText, Check, FileClock, HelpCircle, LoaderCircle, Plus, Search, Send, ShieldCheck, Sparkles, Truck, Upload, X } from 'lucide-react';
+import { Archive, BookOpenText, Check, FileClock, LoaderCircle, Plus, Search, Send, Sparkles, Upload, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';

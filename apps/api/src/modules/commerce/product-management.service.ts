@@ -26,6 +26,51 @@ export interface ProductRecord {
 }
 
 export class ProductManagementService {
+  private static async enqueueKnowledgeJob(
+    sql: any,
+    tenantId: string,
+    itemId: string,
+    versionNumber: number | null,
+    jobType: 'index' | 'delete',
+  ): Promise<void> {
+    if (jobType === 'delete') {
+      await sql`
+        INSERT INTO knowledge_jobs (tenant_id, knowledge_item_id, job_type)
+        VALUES (${tenantId}, ${itemId}, 'delete')
+        ON CONFLICT DO NOTHING
+      `;
+      return;
+    }
+
+    if (versionNumber == null) return;
+
+    await sql`
+      INSERT INTO knowledge_jobs (tenant_id, knowledge_item_id, version_id, job_type, generation_id, configuration_checksum)
+      SELECT ${tenantId}, ${itemId}, v.id, 'index', g.id, g.configuration_checksum
+      FROM knowledge_item_versions v
+      CROSS JOIN LATERAL (
+        SELECT id, configuration_checksum
+        FROM embedding_index_generations
+        WHERE status IN ('building', 'active')
+        ORDER BY CASE status WHEN 'building' THEN 0 ELSE 1 END, created_at DESC
+        LIMIT 1
+      ) g
+      WHERE v.tenant_id = ${tenantId} AND v.knowledge_item_id = ${itemId} AND v.version = ${versionNumber}
+      ON CONFLICT DO NOTHING
+    `;
+
+    await sql`
+      INSERT INTO knowledge_jobs (tenant_id, knowledge_item_id, version_id, job_type)
+      SELECT ${tenantId}, ${itemId}, v.id, 'index'
+      FROM knowledge_item_versions v
+      WHERE v.tenant_id = ${tenantId}
+        AND v.knowledge_item_id = ${itemId}
+        AND v.version = ${versionNumber}
+        AND NOT EXISTS (SELECT 1 FROM embedding_index_generations WHERE status IN ('building', 'active'))
+      ON CONFLICT DO NOTHING
+    `;
+  }
+
   /**
    * Asynchronously mirrors an external product image into tenant_media_assets
    * to guarantee high availability and protect against broken external CDN links.
@@ -81,6 +126,11 @@ export class ProductManagementService {
             SELECT MAX(version) FROM knowledge_item_versions WHERE tenant_id = ${tenantId} AND knowledge_item_id = ${productId}
           )
         `;
+
+        const [latest] = await sql`
+          SELECT published_version FROM knowledge_items WHERE tenant_id = ${tenantId} AND id = ${productId}
+        `;
+        await this.enqueueKnowledgeJob(sql, tenantId, productId, latest?.published_version ? Number(latest.published_version) : null, 'index');
       });
     } catch (err: any) {
       console.warn(`[ProductManagementService] Background image mirror skipped for product ${productId}:`, err?.message || err);
@@ -167,6 +217,8 @@ export class ProductManagementService {
           ${sql.json(structuredData)}, ${actorId || null}
         )
       `;
+
+      await this.enqueueKnowledgeJob(sql, tenantId, knowledgeItem.id, 1, 'index');
 
       return {
         id: knowledgeItem.id,
@@ -261,6 +313,8 @@ export class ProductManagementService {
         WHERE tenant_id = ${tenantId} AND id = ${productId}
         RETURNING *
       `;
+
+      await this.enqueueKnowledgeJob(sql, tenantId, productId, newVersion, 'index');
 
       return {
         id: updated.id,
@@ -386,6 +440,9 @@ export class ProductManagementService {
         WHERE tenant_id = ${tenantId} AND id = ${productId} AND kind = 'product'
         RETURNING id
       `;
+      if (updated?.id) {
+        await this.enqueueKnowledgeJob(sql, tenantId, productId, null, 'delete');
+      }
       return Boolean(updated?.id);
     });
   }

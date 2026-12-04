@@ -1,13 +1,12 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   Bot,
   Check,
   CreditCard,
-  HelpCircle,
   ListPlus,
   LoaderCircle,
   Plus,
@@ -22,7 +21,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
+import { getApiErrorMessage } from '@/lib/auth/client';
 import {
   getCommerceSettings,
   updateCommerceSettings,
@@ -30,34 +29,69 @@ import {
   type TenantCommerceSettingsData,
 } from '@/lib/tenant/client';
 
-export function CommerceSettingsTab({ canManage }: { canManage: boolean }) {
-  const qc = useQueryClient();
+type PaymentMethod = TenantCommerceSettingsData['enabled_payment_methods'][number];
+type CustomFieldType = CustomCheckoutFieldItem['type'];
 
+export function CommerceSettingsTab({ canManage }: { canManage: boolean }) {
   const settingsQuery = useQuery({
     queryKey: ['commerce-settings'],
     queryFn: getCommerceSettings,
   });
 
-  // Form State
-  const [currency, setCurrency] = useState('LKR');
-  const [paymentMethods, setPaymentMethods] = useState<string[]>(['bank_transfer', 'cod']);
-  const [requiredFields, setRequiredFields] = useState<string[]>([
-    'customer_name',
-    'shipping_address',
-    'shipping_city',
-    'shipping_phone',
-  ]);
-  const [customFields, setCustomFields] = useState<CustomCheckoutFieldItem[]>([]);
-  const [feeColombo, setFeeColombo] = useState('250');
-  const [feeOutstation, setFeeOutstation] = useState('350');
-  const [freeThreshold, setFreeThreshold] = useState('');
-  const [coverage, setCoverage] = useState<'islandwide' | 'colombo_only' | 'custom'>('islandwide');
-  const [highValueThreshold, setHighValueThreshold] = useState('25000');
-  const [specialInstructions, setSpecialInstructions] = useState('');
+  if (settingsQuery.isLoading || !settingsQuery.data) {
+    return (
+      <div className="flex h-64 items-center justify-center">
+        <LoaderCircle className="size-8 animate-spin text-primary" />
+        <span className="ml-2 text-sm text-muted-foreground">Loading checkout rules...</span>
+      </div>
+    );
+  }
+
+  return (
+    <CommerceSettingsForm
+      key={settingsQuery.dataUpdatedAt}
+      initial={settingsQuery.data}
+      canManage={canManage}
+    />
+  );
+}
+
+function CommerceSettingsForm({
+  initial,
+  canManage,
+}: {
+  initial: TenantCommerceSettingsData;
+  canManage: boolean;
+}) {
+  const qc = useQueryClient();
+
+  // Form State initialized directly from loaded settings
+  const [currency] = useState(initial.currency || 'LKR');
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>(
+    initial.enabled_payment_methods || ['bank_transfer', 'cod']
+  );
+  const [requiredFields, setRequiredFields] = useState<string[]>(
+    initial.required_checkout_fields || ['customer_name', 'shipping_address', 'shipping_city', 'shipping_phone']
+  );
+  const [customFields, setCustomFields] = useState<CustomCheckoutFieldItem[]>(
+    initial.custom_checkout_fields || []
+  );
+  const [feeColombo, setFeeColombo] = useState(String(initial.delivery_fee_colombo ?? 250));
+  const [feeOutstation, setFeeOutstation] = useState(String(initial.delivery_fee_outstation ?? 350));
+  const [freeThreshold, setFreeThreshold] = useState(
+    initial.free_delivery_threshold !== null && initial.free_delivery_threshold !== undefined
+      ? String(initial.free_delivery_threshold)
+      : ''
+  );
+  const [coverage] = useState<'islandwide' | 'colombo_only' | 'custom'>(
+    initial.delivery_coverage || 'islandwide'
+  );
+  const [highValueThreshold] = useState(String(initial.high_value_threshold ?? 25000));
+  const [specialInstructions, setSpecialInstructions] = useState(initial.special_instructions || '');
 
   // New Custom Field Inputs
   const [newFieldLabel, setNewFieldLabel] = useState('');
-  const [newFieldType, setNewFieldType] = useState<'text' | 'number' | 'select' | 'date'>('text');
+  const [newFieldType, setNewFieldType] = useState<CustomFieldType>('text');
   const [newFieldOptions, setNewFieldOptions] = useState('');
   const [newFieldRequired, setNewFieldRequired] = useState(false);
   const [newFieldPlaceholder, setNewFieldPlaceholder] = useState('');
@@ -66,23 +100,6 @@ export function CommerceSettingsTab({ canManage }: { canManage: boolean }) {
   // Status feedback
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  // Sync state from query data
-  useEffect(() => {
-    if (settingsQuery.data) {
-      const s = settingsQuery.data;
-      setCurrency(s.currency || 'LKR');
-      setPaymentMethods(s.enabled_payment_methods || ['bank_transfer', 'cod']);
-      setRequiredFields(s.required_checkout_fields || ['customer_name', 'shipping_address', 'shipping_city', 'shipping_phone']);
-      setCustomFields(s.custom_checkout_fields || []);
-      setFeeColombo(String(s.delivery_fee_colombo ?? 250));
-      setFeeOutstation(String(s.delivery_fee_outstation ?? 350));
-      setFreeThreshold(s.free_delivery_threshold !== null && s.free_delivery_threshold !== undefined ? String(s.free_delivery_threshold) : '');
-      setCoverage(s.delivery_coverage || 'islandwide');
-      setHighValueThreshold(String(s.high_value_threshold ?? 25000));
-      setSpecialInstructions(s.special_instructions || '');
-    }
-  }, [settingsQuery.data]);
 
   const updateMutation = useMutation({
     mutationFn: async () => {
@@ -96,7 +113,7 @@ export function CommerceSettingsTab({ canManage }: { canManage: boolean }) {
 
       const payload: Partial<TenantCommerceSettingsData> = {
         currency,
-        enabled_payment_methods: paymentMethods as any,
+        enabled_payment_methods: paymentMethods,
         required_checkout_fields: requiredFields,
         custom_checkout_fields: customFields,
         delivery_fee_colombo: parsedColombo,
@@ -114,12 +131,12 @@ export function CommerceSettingsTab({ canManage }: { canManage: boolean }) {
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3500);
     },
-    onError: (err: any) => {
-      setErrorMessage(err?.response?.data?.error || err.message || 'Failed to update commerce settings.');
+    onError: (err: unknown) => {
+      setErrorMessage(getApiErrorMessage(err, 'Failed to update commerce settings.'));
     },
   });
 
-  function togglePaymentMethod(method: string) {
+  function togglePaymentMethod(method: PaymentMethod) {
     if (paymentMethods.includes(method)) {
       if (paymentMethods.length === 1) return; // Must keep at least one
       setPaymentMethods(paymentMethods.filter((m) => m !== method));
@@ -168,15 +185,6 @@ export function CommerceSettingsTab({ canManage }: { canManage: boolean }) {
 
   function handleDeleteCustomField(id: string) {
     setCustomFields(customFields.filter((f) => f.id !== id));
-  }
-
-  if (settingsQuery.isLoading) {
-    return (
-      <div className="flex h-64 items-center justify-center">
-        <LoaderCircle className="size-8 animate-spin text-primary" />
-        <span className="ml-2 text-sm text-muted-foreground">Loading checkout rules...</span>
-      </div>
-    );
   }
 
   return (
@@ -385,7 +393,7 @@ export function CommerceSettingsTab({ canManage }: { canManage: boolean }) {
                   <Label className="text-[11px]">Input Type</Label>
                   <select
                     value={newFieldType}
-                    onChange={(e: any) => setNewFieldType(e.target.value)}
+                    onChange={(e) => setNewFieldType(e.target.value as CustomFieldType)}
                     className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-xs font-medium h-8"
                   >
                     <option value="text">Text / String</option>
@@ -578,7 +586,7 @@ export function CommerceSettingsTab({ canManage }: { canManage: boolean }) {
             className="w-full rounded-md border border-input bg-background p-3 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           />
           <p className="text-[11px] text-muted-foreground">
-            These instructions are injected into the chatbot's system prompt during order discussions.
+            These instructions are injected into the chatbot&apos;s system prompt during order discussions.
           </p>
         </CardContent>
       </Card>

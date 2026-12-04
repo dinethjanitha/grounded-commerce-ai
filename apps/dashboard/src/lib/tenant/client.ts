@@ -472,8 +472,11 @@ export interface CommerceOrderItem {
   sku: string;
   name: string;
   quantity: number;
-  unit_price: number | string;
-  total_price: number | string;
+  product_id?: string;
+  price?: number | string;
+  total?: number | string;
+  unit_price?: number | string;
+  total_price?: number | string;
 }
 
 export interface CommerceOrderDetail {
@@ -493,7 +496,7 @@ export interface CommerceOrderDetail {
   shipping_city: string | null;
   shipping_district: string | null;
   items: CommerceOrderItem[];
-  metadata: Record<string, any>;
+  metadata: Record<string, unknown>;
   created_at: string;
   updated_at: string;
   bank_slips?: BankSlipVerificationItem[];
@@ -610,7 +613,7 @@ export interface TenantMediaAssetItem {
   storage_path: string;
   public_url: string;
   asset_kind: 'product' | 'faq' | 'document' | 'general';
-  metadata: Record<string, any>;
+  metadata: Record<string, unknown>;
   created_at: string;
 }
 

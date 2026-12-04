@@ -48,7 +48,14 @@ app.use(cors({
   },
   credentials: true,
 }));
-app.use(express.json({ limit: '100kb' }));
+const standardJsonParser = express.json({ limit: '100kb' });
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (req.path === '/api/v1/tenant/commerce/media/upload') {
+    next();
+    return;
+  }
+  standardJsonParser(req, res, next);
+});
 
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/auth', accountRouter);

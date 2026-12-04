@@ -132,7 +132,6 @@ export function validateGroundedResponse(output: unknown, suppliedReferences: Gr
   if (output && typeof output === 'object') {
     const raw = output as Record<string, any>;
     if (typeof raw.template_version === 'string') raw.template_version = '4.3.0';
-    if (Array.isArray(raw.product_cards)) raw.product_cards = [];
   }
   const response = groundedResponseSchema.parse(output);
   const allowed = new Set(suppliedReferences.map((reference) => reference.reference_id));
@@ -233,8 +232,11 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
         .filter((value): value is string => Boolean(value)).map(normalizeEntity);
       return normalizedMentions.some((mention) => {
         const cleanMention = mention.replace(/\s+(?:products?|items?|models?|options?|devices?)$/i, '').trim();
-        const singular = cleanMention.replace(/s$/, '');
-        const mentionTokens = new Set([cleanMention, ...cleanMention.split(' ')].filter((token) => token.length > 2));
+        const singular = cleanMention
+          .replace(/(?:ches|shes|xes|zes|sses)$/i, (m) => m.slice(0, -2))
+          .replace(/ies$/i, 'y')
+          .replace(/s$/i, '');
+        const mentionTokens = new Set([cleanMention, singular, ...cleanMention.split(' ')].filter((token) => token.length > 2));
         return identities.some((identity) => identity === mention || identity === cleanMention
           || identity.includes(cleanMention) || identity.includes(singular) || cleanMention.includes(identity)
           || [...mentionTokens].some((token) => identity.split(' ').some((candidate) => candidate === token || candidate.startsWith(token))));
@@ -267,6 +269,13 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
     // not evidence. Unknown/open-ended requests may still use the bounded
     // retrieval candidates for recommendation-style answers.
     : input.entityType === 'unknown' ? productCards : [];
+  const candidateCardsForConflict = effectiveLookupMode === 'collection'
+    ? collectionCards
+    : input.answerType === 'comparison'
+      ? (resolvedExactProducts.length ? resolvedExactProducts : productCards.slice(0, 2))
+      : normalizedMentions.length
+        ? (resolvedExactProducts.length ? resolvedExactProducts : alternativeProducts)
+        : exactProducts.length ? exactProducts : productCards;
   const selectedProductCards = effectiveLookupMode === 'collection'
     ? collectionCards
     : input.answerType === 'comparison'
@@ -275,7 +284,7 @@ export function buildGroundedContract(input: { query: string; answerType?: 'gene
         ? (resolvedExactProducts.length ? resolvedExactProducts.slice(0, 1) : alternativeProducts.slice(0, 1))
         : exactProducts.length ? exactProducts.slice(0, 1) : productCards.slice(0, 1);
   const productKeys = new Map<string, string>(); let conflict = false;
-  for (const card of selectedProductCards) { const key = card.sku?.toLowerCase(); if (!key) continue; const value = JSON.stringify([card.price, card.sale_price, card.currency, card.availability]); if (productKeys.has(key) && productKeys.get(key) !== value) conflict = true; productKeys.set(key, value); }
+  for (const card of candidateCardsForConflict) { const key = card.sku?.toLowerCase(); if (!key) continue; const value = JSON.stringify([card.price, card.sale_price, card.currency, card.availability]); if (productKeys.has(key) && productKeys.get(key) !== value) conflict = true; productKeys.set(key, value); }
   const orderedCards = [...selectedProductCards].sort((a, b) => {
     const identity = (card: ProductCard) => (card.sku || card.name).normalize('NFKC').toLocaleLowerCase();
     return identity(a).localeCompare(identity(b)) || a.source_reference.localeCompare(b.source_reference);

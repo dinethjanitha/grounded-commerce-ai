@@ -30,17 +30,19 @@ export class MediaProcessorWorker {
       const attachmentId = job.media_attachment_id;
 
       try {
-        await withTenantContext(tenantId, async (tx: any) => {
-          // Fetch attachment & conversation details
-          const [attachment] = await tx`
+        const attachment = await withTenantContext(tenantId, async (tx: any) => {
+          const [row] = await tx`
             SELECT m.*, c.whatsapp_connection_id, c.id AS conversation_id
             FROM conversation_media_attachments m
             JOIN conversations c ON c.id = m.conversation_id AND c.tenant_id = m.tenant_id
             WHERE m.tenant_id = ${tenantId} AND m.id = ${attachmentId}
           `;
+          return row || null;
+        });
 
-          if (!attachment) {
-            diagnosticLog('media_processor_attachment_missing', { jobId, attachmentId, tenantId });
+        if (!attachment) {
+          diagnosticLog('media_processor_attachment_missing', { jobId, attachmentId, tenantId });
+          await withTenantContext(tenantId, async (tx: any) => {
             await tx`
               UPDATE media_processing_jobs
               SET status = 'failed',
@@ -48,11 +50,13 @@ export class MediaProcessorWorker {
                   updated_at = CURRENT_TIMESTAMP
               WHERE tenant_id = ${tenantId} AND id = ${jobId}
             `;
-            return;
-          }
+          });
+          continue;
+        }
 
-          if (!attachment.whatsapp_connection_id) {
-            diagnosticLog('media_processor_connection_missing', { jobId, attachmentId, tenantId, conversationId: attachment.conversation_id });
+        if (!attachment.whatsapp_connection_id) {
+          diagnosticLog('media_processor_connection_missing', { jobId, attachmentId, tenantId, conversationId: attachment.conversation_id });
+          await withTenantContext(tenantId, async (tx: any) => {
             await tx`
               UPDATE media_processing_jobs
               SET status = 'failed',
@@ -67,152 +71,173 @@ export class MediaProcessorWorker {
                   updated_at = CURRENT_TIMESTAMP
               WHERE tenant_id = ${tenantId} AND id = ${attachmentId}
             `;
-            return;
-          }
+          });
+          continue;
+        }
 
-          // 2. Securely download media from WhatsApp Meta Graph API
-          const downloadResult = await WhatsAppMediaService.downloadMedia(
-            tenantId,
-            attachment.whatsapp_connection_id,
-            attachment.whatsapp_media_id,
-            attachment.media_type as 'image' | 'audio' | 'document'
-          );
+        // Download media and write to private storage outside any DB transaction.
+        const downloadResult = await WhatsAppMediaService.downloadMedia(
+          tenantId,
+          attachment.whatsapp_connection_id,
+          attachment.whatsapp_media_id,
+          attachment.media_type as 'image' | 'audio' | 'document'
+        );
 
-          const privateStoragePath = await MediaStorageService.storeConversationMedia(
-            tenantId,
-            attachmentId,
-            downloadResult.buffer,
-            downloadResult.mimeType,
-          );
+        const privateStoragePath = await MediaStorageService.storeConversationMedia(
+          tenantId,
+          attachmentId,
+          downloadResult.buffer,
+          downloadResult.mimeType,
+        );
 
-          // Update attachment file size and mime type
+        await withTenantContext(tenantId, async (tx: any) => {
           await tx`
             UPDATE conversation_media_attachments
             SET mime_type = ${downloadResult.mimeType},
                 storage_path = ${privateStoragePath},
                 file_size = ${downloadResult.fileSize},
+                processing_status = 'processing',
                 updated_at = CURRENT_TIMESTAMP
             WHERE tenant_id = ${tenantId} AND id = ${attachmentId}
           `;
+        });
 
-          // 3. Dispatch to specific multimodal subsystem
-          if (attachment.media_type === 'audio') {
-            // Audio Voice Note
-            const transcriptionResult = await AudioTranscriptionService.transcribe(
+        // Dispatch to specific multimodal subsystem outside DB transactions.
+        if (attachment.media_type === 'audio') {
+          const transcriptionResult = await AudioTranscriptionService.transcribe(
+            downloadResult.buffer,
+            downloadResult.mimeType
+          );
+
+          if (transcriptionResult.transcript) {
+            await withTenantContext(tenantId, async (tx: any) => {
+              await tx`
+                UPDATE conversation_media_attachments
+                SET transcription = ${transcriptionResult.transcript},
+                    processing_status = 'completed',
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE tenant_id = ${tenantId} AND id = ${attachmentId}
+              `;
+            });
+
+            const formattedContent = `[Voice Note] ${transcriptionResult.transcript}`;
+            const opId = crypto.randomUUID();
+            await ConversationService.send(
+              tenantId,
+              attachment.conversation_id,
+              { userId: '', role: 'customer', requestId: opId },
+              { operation_id: opId, content: formattedContent },
+              { prepare: RetrievalService.prepare }
+            );
+
+            await this.deliverLastAssistantMessage(tenantId, attachment.conversation_id);
+          } else {
+            await withTenantContext(tenantId, async (tx: any) => {
+              await tx`
+                UPDATE conversation_media_attachments
+                SET processing_status = 'completed',
+                    extracted_data = ${tx.json({ error: 'INAUDIBLE_VOICE_NOTE' })},
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE tenant_id = ${tenantId} AND id = ${attachmentId}
+              `;
+            });
+          }
+        } else if (attachment.media_type === 'image' || attachment.media_type === 'document') {
+          const caption = attachment.extracted_data?.caption as string | undefined;
+          const extraction = await ProductVisionService.classifyAndExtract(
+            downloadResult.buffer,
+            downloadResult.mimeType,
+            caption
+          );
+
+          await withTenantContext(tenantId, async (tx: any) => {
+            await tx`
+              UPDATE conversation_media_attachments
+              SET extracted_data = ${tx.json(extraction)},
+                  updated_at = CURRENT_TIMESTAMP
+              WHERE tenant_id = ${tenantId} AND id = ${attachmentId}
+            `;
+          });
+
+          if (extraction.is_bank_slip) {
+            const slipData = await BankSlipVerificationService.extractSlipData(
               downloadResult.buffer,
               downloadResult.mimeType
             );
 
-            if (transcriptionResult.transcript) {
-              await tx`
-                UPDATE conversation_media_attachments
-                SET transcription = ${transcriptionResult.transcript},
-                    processing_status = 'completed'
-                WHERE tenant_id = ${tenantId} AND id = ${attachmentId}
-              `;
-
-              // Send transcribed message to conversation agent
-              const formattedContent = `[Voice Note] ${transcriptionResult.transcript}`;
-              const opId = crypto.randomUUID();
-              await ConversationService.send(
-                tenantId,
-                attachment.conversation_id,
-                { userId: '', role: 'customer', requestId: opId },
-                { operation_id: opId, content: formattedContent },
-                { prepare: RetrievalService.prepare }
-              );
-
-              // Deliver outbound reply
-              await this.deliverLastAssistantMessage(tenantId, attachment.conversation_id);
-            } else {
-              await tx`
-                UPDATE conversation_media_attachments
-                SET processing_status = 'completed',
-                    extracted_data = ${tx.json({ error: 'INAUDIBLE_VOICE_NOTE' })}
-                WHERE tenant_id = ${tenantId} AND id = ${attachmentId}
-              `;
-            }
-          } else if (attachment.media_type === 'image' || attachment.media_type === 'document') {
-            // Image or Document
-            const caption = attachment.extracted_data?.caption as string | undefined;
-            const extraction = await ProductVisionService.classifyAndExtract(
-              downloadResult.buffer,
-              downloadResult.mimeType,
-              caption
+            const verificationResult = await BankSlipVerificationService.verifySlip(
+              tenantId,
+              attachment.conversation_id,
+              attachmentId,
+              slipData
             );
 
-            await tx`
-              UPDATE conversation_media_attachments
-              SET extracted_data = ${tx.json(extraction)}
-              WHERE tenant_id = ${tenantId} AND id = ${attachmentId}
-            `;
-
-            if (extraction.is_bank_slip) {
-              // Bank Slip Processing
-              const slipData = await BankSlipVerificationService.extractSlipData(
-                downloadResult.buffer,
-                downloadResult.mimeType
-              );
-
-              const verificationResult = await BankSlipVerificationService.verifySlip(
-                tenantId,
-                attachment.conversation_id,
-                attachmentId,
-                slipData
-              );
-
+            await withTenantContext(tenantId, async (tx: any) => {
               await tx`
                 UPDATE conversation_media_attachments
                 SET processing_status = 'completed',
-                    extracted_data = ${tx.json({ slipData, verificationResult })}
+                    extracted_data = ${tx.json({ slipData, verificationResult })},
+                    updated_at = CURRENT_TIMESTAMP
                 WHERE tenant_id = ${tenantId} AND id = ${attachmentId}
               `;
+            });
 
-              // Post verification message directly to customer on WhatsApp
-              const sendOpId = crypto.randomUUID();
-              const sent = await ConversationService.send(
-                tenantId,
-                attachment.conversation_id,
-                { userId: '', role: 'assistant', requestId: sendOpId },
-                { operation_id: sendOpId, content: verificationResult.messageToCustomer }
-              );
+            const sendOpId = crypto.randomUUID();
+            const sent = await ConversationService.recordAssistantMessage(
+              tenantId,
+              attachment.conversation_id,
+              { userId: '', role: 'assistant', requestId: sendOpId },
+              sendOpId,
+              verificationResult.messageToCustomer
+            );
 
-              if (sent) {
-                await this.deliverLastAssistantMessage(tenantId, attachment.conversation_id);
-              }
-            } else if (extraction.is_product && extraction.search_queries.length > 0) {
-              // Product Vision: Query Catalog & Cross-Verify
-              const query = extraction.search_queries[0];
-              const requestId = crypto.randomUUID();
-              let candidates: any[] = [];
-              try {
-                const retrievalResult = await RetrievalService.search(tenantId, { query, limit: 3 }, requestId);
-                candidates = ((retrievalResult as any)?.results || []).map((item: any) => ({
-                  id: item.knowledge_item_id || item.id,
-                  name: item.title || item.name,
-                  sku: item.metadata?.sku || null,
-                  description: item.content || item.summary,
-                }));
-              } catch (e) {
-                diagnosticLog('product_vision_retrieval_failed', { query, ...diagnosticError(e) });
-              }
+            if (sent && !sent.duplicate) {
+              await this.deliverLastAssistantMessage(tenantId, attachment.conversation_id);
+            }
+          } else if (extraction.is_product && extraction.search_queries.length > 0) {
+            const query = extraction.search_queries[0];
+            const requestId = crypto.randomUUID();
+            let candidates: any[] = [];
+            try {
+              const retrievalResult = await RetrievalService.search(tenantId, { query, limit: 3 }, requestId);
+              candidates = ((retrievalResult as any)?.results || []).map((item: any) => ({
+                id: item.knowledge_item_id || item.id,
+                name: item.title || item.name,
+                sku: item.metadata?.sku || item.product?.sku || null,
+                description: item.content || item.summary,
+              }));
+            } catch (e) {
+              diagnosticLog('product_vision_retrieval_failed', { query, ...diagnosticError(e) });
+            }
 
-              const verification = await ProductVisionService.crossVerify(
-                downloadResult.buffer,
-                downloadResult.mimeType,
-                candidates
-              );
+            const verification = await ProductVisionService.crossVerify(
+              downloadResult.buffer,
+              downloadResult.mimeType,
+              candidates
+            );
 
+            await withTenantContext(tenantId, async (tx: any) => {
               await tx`
                 UPDATE conversation_media_attachments
                 SET processing_status = 'completed',
-                    extracted_data = ${tx.json({ extraction, verification })}
+                    extracted_data = ${tx.json({ extraction, verification })},
+                    updated_at = CURRENT_TIMESTAMP
                 WHERE tenant_id = ${tenantId} AND id = ${attachmentId}
               `;
+            });
 
-              // Send customer product inquiry into AgentOrchestrator
-              const promptQuery = caption || `What is the price and details of this ${extraction.product_name || extraction.brand || 'item'}?`;
-              const queryContent = `[Photo Query: ${extraction.product_name || 'Product'}] ${promptQuery}`;
+            if (verification.match_type !== 'non_product') {
+              const matchedCandidate = verification.matched_id
+                ? candidates.find((candidate) => candidate.id === verification.matched_id)
+                : null;
+              const productLabel = matchedCandidate
+                ? `${matchedCandidate.name}${matchedCandidate.sku ? ` (${matchedCandidate.sku})` : ''}`
+                : (extraction.product_name || extraction.brand || 'Product');
+              const promptQuery = caption
+                || (verification.match_type === 'exact' && matchedCandidate
+                  ? `What is the price and details of ${productLabel}?`
+                  : `What is the price and details of this ${productLabel}?`);
+              const queryContent = `[Photo Query: ${productLabel}] ${promptQuery}`;
               const opId = crypto.randomUUID();
 
               await ConversationService.send(
@@ -224,41 +249,73 @@ export class MediaProcessorWorker {
               );
 
               await this.deliverLastAssistantMessage(tenantId, attachment.conversation_id);
-            } else {
-              // Non-product, non-slip image
+            }
+          } else {
+            await withTenantContext(tenantId, async (tx: any) => {
               await tx`
                 UPDATE conversation_media_attachments
-                SET processing_status = 'completed'
+                SET processing_status = 'completed',
+                    updated_at = CURRENT_TIMESTAMP
                 WHERE tenant_id = ${tenantId} AND id = ${attachmentId}
               `;
-            }
+            });
           }
+        }
 
-          // Mark job completed
+        await withTenantContext(tenantId, async (tx: any) => {
           await tx`
             UPDATE media_processing_jobs
             SET status = 'completed',
+                lock_token = NULL,
+                worker_id = NULL,
                 updated_at = CURRENT_TIMESTAMP
             WHERE tenant_id = ${tenantId} AND id = ${jobId}
           `;
         });
       } catch (err: any) {
-        diagnosticLog('media_processor_job_failed', { jobId, error: err?.message, ...diagnosticError(err) });
+        const safeMessage = String(err?.message || 'MEDIA_PROCESSING_FAILED').slice(0, 300);
+        const attempts = Number(job.attempts || 1);
+        const canRetry = attempts < 3;
+        diagnosticLog('media_processor_job_failed', { jobId, attempts, canRetry, ...diagnosticError(err) });
         await withTenantContext(tenantId, async (tx: any) => {
-          await tx`
-            UPDATE media_processing_jobs
-            SET status = 'failed',
-                error_details = ${tx.json({ message: err?.message, stack: err?.stack })},
-                updated_at = CURRENT_TIMESTAMP
-            WHERE tenant_id = ${tenantId} AND id = ${jobId}
-          `;
-          await tx`
-            UPDATE conversation_media_attachments
-            SET processing_status = 'failed',
-                extracted_data = ${tx.json({ error: err?.message })},
-                updated_at = CURRENT_TIMESTAMP
-            WHERE tenant_id = ${tenantId} AND id = ${attachmentId}
-          `;
+          if (canRetry) {
+            const backoffSeconds = Math.min(300, attempts * 30);
+            await tx`
+              UPDATE media_processing_jobs
+              SET status = 'queued',
+                  worker_id = NULL,
+                  lock_token = NULL,
+                  locked_at = NULL,
+                  heartbeat_at = NULL,
+                  available_at = CURRENT_TIMESTAMP + (${backoffSeconds} * INTERVAL '1 second'),
+                  error_details = ${tx.json({ code: 'RETRY_SCHEDULED', message: safeMessage })},
+                  updated_at = CURRENT_TIMESTAMP
+              WHERE tenant_id = ${tenantId} AND id = ${jobId}
+            `;
+            await tx`
+              UPDATE conversation_media_attachments
+              SET processing_status = 'queued',
+                  updated_at = CURRENT_TIMESTAMP
+              WHERE tenant_id = ${tenantId} AND id = ${attachmentId}
+            `;
+          } else {
+            await tx`
+              UPDATE media_processing_jobs
+              SET status = 'failed',
+                  worker_id = NULL,
+                  lock_token = NULL,
+                  error_details = ${tx.json({ code: 'MEDIA_PROCESSING_FAILED', message: safeMessage })},
+                  updated_at = CURRENT_TIMESTAMP
+              WHERE tenant_id = ${tenantId} AND id = ${jobId}
+            `;
+            await tx`
+              UPDATE conversation_media_attachments
+              SET processing_status = 'failed',
+                  extracted_data = ${tx.json({ error: safeMessage })},
+                  updated_at = CURRENT_TIMESTAMP
+              WHERE tenant_id = ${tenantId} AND id = ${attachmentId}
+            `;
+          }
         });
       }
     }

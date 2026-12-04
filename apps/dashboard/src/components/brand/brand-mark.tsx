@@ -18,7 +18,7 @@ export function BrandMark({ className, compact = false, href = '/dashboard', inv
       </span>
       {!compact && (
         <span className="leading-tight">
-          <span className={cn('block text-sm font-bold tracking-tight', inverse ? 'text-sidebar-foreground' : 'text-foreground')}>AI SaaS</span>
+          <span className={cn('block text-sm font-bold tracking-tight', inverse ? 'text-sidebar-foreground' : 'text-foreground')}>AI Chat Bot</span>
           <span className={cn('block text-[0.6875rem] font-medium', inverse ? 'text-sidebar-muted-foreground' : 'text-muted-foreground')}>Customer Console</span>
         </span>
       )}

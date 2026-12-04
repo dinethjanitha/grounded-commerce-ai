@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Activity, AlertTriangle, Building2, CheckCircle2, Clock3, LoaderCircle, Server, Search } from 'lucide-react';
 import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { getPlatformFailures, getPlatformOverview } from '@/lib/platform/client';
+import { getPlatformOverview } from '@/lib/platform/client';
 import { getApiErrorMessage } from '@/lib/auth/client';
 
 export function PlatformOverviewWorkspace() {

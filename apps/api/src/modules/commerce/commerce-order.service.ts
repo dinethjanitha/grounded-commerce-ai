@@ -101,11 +101,12 @@ export class CommerceOrderService {
    */
   static async createOrder(
     tenantId: string,
-    input: CreateCommerceOrderDto
+    input: CreateCommerceOrderDto,
+    existingSql?: any
   ): Promise<CommerceOrder> {
-    return withTenantContext(tenantId, async (sql: any) => {
+    const run = async (sql: any) => {
       const orderNumber = this.generateOrderNumber();
-      const status: OrderStatus = input.payment_method === 'cod' ? 'pending_payment' : 'pending_payment';
+      const status: OrderStatus = 'pending_payment';
 
       // Sanitize text inputs
       const cleanName = input.shipping_name ? input.shipping_name.replace(/<[^>]*>/g, '').trim().slice(0, 128) : null;
@@ -141,7 +142,10 @@ export class CommerceOrderService {
       if (!row) throw new Error('ORDER_CREATION_CONFLICT: Could not create the order safely. Please retry.');
 
       return row as CommerceOrder;
-    });
+    };
+
+    if (existingSql) return run(existingSql);
+    return withTenantContext(tenantId, run);
   }
 
   /**
@@ -299,15 +303,17 @@ export class CommerceOrderService {
   /**
    * Bank account management
    */
-  static async listBankAccounts(tenantId: string) {
-    return withTenantContext(tenantId, async (sql: any) => {
+  static async listBankAccounts(tenantId: string, existingSql?: any) {
+    const run = async (sql: any) => {
       return sql`
         SELECT id, bank_name, account_number, account_name, branch_name, is_active, created_at
         FROM tenant_bank_accounts
         WHERE tenant_id = ${tenantId}
         ORDER BY created_at ASC
       `;
-    });
+    };
+    if (existingSql) return run(existingSql);
+    return withTenantContext(tenantId, run);
   }
 
   static async createBankAccount(
@@ -347,6 +353,7 @@ export class CommerceOrderService {
    * List recent bank slip verifications
    */
   static async listSlips(tenantId: string, limit = 50) {
+    const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 100);
     return withTenantContext(tenantId, async (sql: any) => {
       return sql`
         SELECT s.*, o.order_number, o.total_amount AS order_total, o.shipping_name, m.processing_status AS media_processing_status
@@ -355,7 +362,7 @@ export class CommerceOrderService {
         LEFT JOIN conversation_media_attachments m ON m.id = s.media_attachment_id AND m.tenant_id = s.tenant_id
         WHERE s.tenant_id = ${tenantId}
         ORDER BY s.created_at DESC
-        LIMIT ${limit}
+        LIMIT ${safeLimit}
       `;
     });
   }
@@ -384,8 +391,8 @@ export class CommerceOrderService {
   /**
    * Retrieves tenant commerce and checkout settings, returning defaults if not yet configured
    */
-  static async getCommerceSettings(tenantId: string): Promise<TenantCommerceSettings> {
-    return withTenantContext(tenantId, async (sql: any) => {
+  static async getCommerceSettings(tenantId: string, existingSql?: any): Promise<TenantCommerceSettings> {
+    const run = async (sql: any): Promise<TenantCommerceSettings> => {
       const [row] = await sql`
         SELECT * FROM tenant_commerce_settings
         WHERE tenant_id = ${tenantId}
@@ -411,7 +418,10 @@ export class CommerceOrderService {
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       } as TenantCommerceSettings;
-    });
+    };
+
+    if (existingSql) return run(existingSql);
+    return withTenantContext(tenantId, run);
   }
 
   /**

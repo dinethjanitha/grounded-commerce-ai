@@ -111,18 +111,40 @@ export async function fetchExternalImageBuffer(
   maxBytes = 10 * 1024 * 1024,
   timeoutMs = 10_000
 ): Promise<{ buffer: Buffer; mimeType?: string }> {
-  const validation = await validateExternalUrl(urlStr);
-  if (!validation.valid) {
-    throw new Error(`SSRF_CHECK_FAILED: ${validation.reason}`);
+  let currentUrl = urlStr;
+  let response: Response | null = null;
+
+  for (let redirectCount = 0; redirectCount <= 3; redirectCount++) {
+    const validation = await validateExternalUrl(currentUrl);
+    if (!validation.valid) {
+      throw new Error(`SSRF_CHECK_FAILED: ${validation.reason}`);
+    }
+
+    const res = await fetch(currentUrl, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; SaaSCommerceBot/1.0; +https://platform.example.com)',
+        Accept: 'image/jpeg,image/png,image/webp,image/gif,*/*',
+      },
+    });
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location');
+      if (!location || redirectCount === 3) {
+        throw new Error('SSRF_CHECK_FAILED: TOO_MANY_OR_INVALID_REDIRECTS');
+      }
+      currentUrl = new URL(location, currentUrl).toString();
+      continue;
+    }
+
+    response = res;
+    break;
   }
 
-  const response = await fetch(urlStr, {
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (compatible; SaaSCommerceBot/1.0; +https://platform.example.com)',
-      Accept: 'image/jpeg,image/png,image/webp,image/gif,*/*',
-    },
-  });
+  if (!response) {
+    throw new Error('HTTP_FETCH_FAILED: No final response');
+  }
 
   if (!response.ok) {
     throw new Error(`HTTP_FETCH_FAILED: Status ${response.status}`);

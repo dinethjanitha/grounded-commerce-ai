@@ -95,8 +95,8 @@ export class ConversationalCheckoutService {
         throw new Error(`INVALID_CATALOG_PRICE: Product ${productName} does not have an active verified price.`);
       }
 
-      // 2. Fetch tenant commerce settings
-      const settings: TenantCommerceSettings = await CommerceOrderService.getCommerceSettings(tenantId);
+      // 2. Fetch tenant commerce settings inside the same transaction
+      const settings: TenantCommerceSettings = await CommerceOrderService.getCommerceSettings(tenantId, sql);
 
       // Validate payment method is enabled by merchant
       if (!settings.enabled_payment_methods.includes(paymentMethod)) {
@@ -108,7 +108,7 @@ export class ConversationalCheckoutService {
       const deliveryFee = CommerceOrderService.calculateDeliveryFee(shippingCity || shippingAddress || null, subtotal, settings);
       const totalAmount = Math.round((subtotal + deliveryFee) * 100) / 100;
 
-      // 4. Create the Commerce Order
+      // 4. Create the Commerce Order inside the same transaction so stock reservation is atomic
       const order = await CommerceOrderService.createOrder(tenantId, {
         conversation_id: conversationId,
         customer_id: customerId || null,
@@ -139,7 +139,7 @@ export class ConversationalCheckoutService {
           inventory_reserved: availableStock !== null,
         },
         idempotency_key: idempotencyKey,
-      });
+      }, sql);
 
       if (availableStock !== null) {
         const nextStock = availableStock - requestedQuantity;
@@ -155,7 +155,7 @@ export class ConversationalCheckoutService {
       // 5. If Bank Transfer, retrieve active tenant bank accounts
       let bankAccounts: any[] = [];
       if (paymentMethod === 'bank_transfer') {
-        bankAccounts = await CommerceOrderService.listBankAccounts(tenantId);
+        bankAccounts = await CommerceOrderService.listBankAccounts(tenantId, sql);
       }
 
       // 6. Generate rich customer message

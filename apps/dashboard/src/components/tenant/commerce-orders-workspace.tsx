@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
-  ArrowRight,
   Building,
   CheckCircle,
   Clock,
@@ -14,7 +13,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Send,
   ShoppingBag,
   SlidersHorizontal,
   Trash2,
@@ -27,7 +25,6 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
 import {
   getCommerceOrders,
   getCommerceOrder,
@@ -43,7 +40,6 @@ import {
   retryCommerceMedia,
   getCommerceProducts,
   deleteCommerceProduct,
-  type CommerceOrderDetail,
   type TenantProductItem,
 } from '@/lib/tenant/client';
 import { ProductCreateModal } from './product-create-modal';
@@ -403,7 +399,7 @@ export function CommerceOrdersWorkspace({ canManage }: { canManage: boolean }) {
                               <p className="text-[10px] text-muted-foreground">SKU: {item.sku} × {item.quantity}</p>
                             </div>
                             <span className="font-semibold text-foreground">
-                              Rs. {Number(item.total_price).toLocaleString()}
+                              Rs. {Number(item.total ?? item.total_price ?? 0).toLocaleString()}
                             </span>
                           </div>
                         ))}

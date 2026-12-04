@@ -4,19 +4,16 @@ import { useState, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
-  Camera,
-  Check,
   ImageIcon,
   LoaderCircle,
   Package,
-  Sparkles,
   UploadCloud,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
+import { getApiErrorMessage } from '@/lib/auth/client';
 import {
   createCommerceProduct,
   updateCommerceProduct,
@@ -47,7 +44,7 @@ export function ProductCreateModal({ product, onClose, onSuccess }: ProductModal
   const [imageUrl, setImageUrl] = useState(product?.image_url ?? '');
   const [mediaAssetId, setMediaAssetId] = useState<string | null>(product?.media_asset_id ?? null);
   const [tagsInput, setTagsInput] = useState(product?.tags ? product.tags.join(', ') : '');
-  const [productUrl, setProductUrl] = useState(product?.product_url ?? '');
+  const [productUrl] = useState(product?.product_url ?? '');
 
   // Upload state
   const [isUploadingImage, setIsUploadingImage] = useState(false);
@@ -85,8 +82,8 @@ export function ProductCreateModal({ product, onClose, onSuccess }: ProductModal
 
       setImageUrl(asset.public_url);
       setMediaAssetId(asset.id);
-    } catch (err: any) {
-      setUploadError(err?.response?.data?.error || err.message || 'Failed to upload image.');
+    } catch (err: unknown) {
+      setUploadError(getApiErrorMessage(err, 'Failed to upload image.'));
     } finally {
       setIsUploadingImage(false);
     }
@@ -137,8 +134,8 @@ export function ProductCreateModal({ product, onClose, onSuccess }: ProductModal
       onSuccess?.();
       onClose();
     },
-    onError: (err: any) => {
-      setFormError(err?.response?.data?.error || err.message || 'Failed to save product.');
+    onError: (err: unknown) => {
+      setFormError(getApiErrorMessage(err, 'Failed to save product.'));
     },
   });
 
@@ -397,7 +394,7 @@ export function ProductCreateModal({ product, onClose, onSuccess }: ProductModal
               <select
                 id="prod-avail"
                 value={availability}
-                onChange={(e: any) => setAvailability(e.target.value)}
+                onChange={(e) => setAvailability(e.target.value as 'in_stock' | 'out_of_stock' | 'low_stock' | 'preorder')}
                 className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs font-medium"
               >
                 <option value="in_stock">In Stock</option>

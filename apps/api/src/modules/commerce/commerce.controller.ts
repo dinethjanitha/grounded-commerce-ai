@@ -235,7 +235,8 @@ commerceRouter.delete('/bank-accounts/:id', requireRoles('owner', 'admin'), asyn
 // 9. List Slips
 commerceRouter.get('/slips', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const limit = req.query.limit ? Number(req.query.limit) : 50;
+    const rawLimit = req.query.limit ? Number(req.query.limit) : 50;
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100) : 50;
     const slips = await CommerceOrderService.listSlips(req.tenantId!, limit);
     res.json({ slips });
   } catch (e) {
@@ -282,6 +283,7 @@ const uploadMediaSchema = z.object({
 
 commerceRouter.post(
   '/media/upload',
+  requireRoles('owner', 'admin'),
   express.json({ limit: '10mb' }),
   async (req: AuthenticatedRequest, res: Response) => {
     try {

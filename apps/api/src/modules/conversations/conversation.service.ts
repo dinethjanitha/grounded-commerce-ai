@@ -198,6 +198,29 @@ export class ConversationService {
     });
   }
 
+  /** Persist an assistant-facing system message (e.g. automated payment slip verification)
+   * without treating the text as a customer prompt or invoking AI generation. */
+  static async recordAssistantMessage(tenantId: string, conversationId: string, actor: Actor, operationId: string, content: string) {
+    return withTenantContext(tenantId, async (sql: any) => {
+      const [conversation] = await sql`SELECT * FROM conversations WHERE tenant_id=${tenantId} AND id=${conversationId} AND deletion_requested_at IS NULL FOR UPDATE`;
+      if (!conversation) throw new ConversationError('CONVERSATION_NOT_FOUND', 404);
+      const [existing] = await sql`SELECT id FROM messages WHERE tenant_id=${tenantId} AND conversation_id=${conversationId} AND operation_id=${operationId} AND role='assistant'`;
+      if (existing) return { duplicate: true, messageId: existing.id as string };
+      const sequence = Number(conversation.next_sequence);
+      const safeContent = content.slice(0, 4000);
+      const retention = new Date(conversation.retention_expires_at);
+      const [message] = await sql`INSERT INTO messages (tenant_id,conversation_id,sender_type,content,sequence_number,role,operation_id,message_status,encryption_version,provider,model,safe_diagnostics,retention_expires_at)
+        VALUES (${tenantId},${conversationId},'assistant',${encryptConversationValue(safeContent)},${sequence},'assistant',${operationId},'completed',1,'system',NULL,${sql.json({ system_reply: true })},${retention}) RETURNING id`;
+      if (conversation.channel === 'whatsapp' && conversation.whatsapp_connection_id && conversation.whatsapp_recipient_ciphertext) {
+        await sql`INSERT INTO whatsapp_outbound_deliveries (tenant_id,connection_id,conversation_id,message_id,recipient_ciphertext,content_ciphertext,delivery_type,step_order,next_attempt_at,retention_expires_at)
+          VALUES (${tenantId},${conversation.whatsapp_connection_id},${conversationId},${message.id},${conversation.whatsapp_recipient_ciphertext},${encryptConversationValue(safeContent)},'text',1,CURRENT_TIMESTAMP,${retention})`;
+      }
+      await sql`UPDATE conversations SET next_sequence=next_sequence+1,last_message_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${tenantId} AND id=${conversationId}`;
+      await addEvent(sql,tenantId,conversationId,'assistant_system_message',actor,operationId,conversation.handling_mode,conversation.handling_mode,retention,{ sequence_number: sequence });
+      return { duplicate: false, messageId: message.id as string };
+    });
+  }
+
   private static async accept(tenantId: string, conversationId: string, actor: Actor, operationId: string, content: string): Promise<AcceptedTurn> {
     return withTenantContext(tenantId, async (sql: any) => {
       const [conversation] = await sql`SELECT * FROM conversations WHERE id=${conversationId} FOR UPDATE`;
