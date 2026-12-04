@@ -181,6 +181,46 @@ export class ConversationService {
     });
   }
 
+  /** Persist an inbound WhatsApp media message without triggering text generation.
+   * The media worker will process the attachment asynchronously. */
+  static async recordMediaMessage(tenantId: string, conversationId: string, actor: Actor, operationId: string, content: string) {
+    return withTenantContext(tenantId, async (sql: any) => {
+      const [conversation] = await sql`SELECT * FROM conversations WHERE tenant_id=${tenantId} AND id=${conversationId} AND deletion_requested_at IS NULL FOR UPDATE`;
+      if (!conversation) throw new ConversationError('CONVERSATION_NOT_FOUND', 404);
+      const [existing] = await sql`SELECT id FROM messages WHERE tenant_id=${tenantId} AND conversation_id=${conversationId} AND operation_id=${operationId} AND role='customer'`;
+      if (existing) return existing.id as string;
+      const sequence = Number(conversation.next_sequence);
+      const [message] = await sql`INSERT INTO messages (tenant_id,conversation_id,sender_type,content,sequence_number,role,operation_id,message_status,encryption_version,retention_expires_at)
+        VALUES (${tenantId},${conversationId},'customer',${encryptConversationValue(content.slice(0, 4000))},${sequence},'customer',${operationId},'completed',1,${conversation.retention_expires_at}) RETURNING id`;
+      await sql`UPDATE conversations SET next_sequence=next_sequence+1,last_message_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${tenantId} AND id=${conversationId}`;
+      await addEvent(sql,tenantId,conversationId,'media_message_received',actor,operationId,conversation.handling_mode,conversation.handling_mode,new Date(conversation.retention_expires_at),{ sequence_number: sequence });
+      return message.id as string;
+    });
+  }
+
+  /** Persist an assistant-facing system message (e.g. automated payment slip verification)
+   * without treating the text as a customer prompt or invoking AI generation. */
+  static async recordAssistantMessage(tenantId: string, conversationId: string, actor: Actor, operationId: string, content: string) {
+    return withTenantContext(tenantId, async (sql: any) => {
+      const [conversation] = await sql`SELECT * FROM conversations WHERE tenant_id=${tenantId} AND id=${conversationId} AND deletion_requested_at IS NULL FOR UPDATE`;
+      if (!conversation) throw new ConversationError('CONVERSATION_NOT_FOUND', 404);
+      const [existing] = await sql`SELECT id FROM messages WHERE tenant_id=${tenantId} AND conversation_id=${conversationId} AND operation_id=${operationId} AND role='assistant'`;
+      if (existing) return { duplicate: true, messageId: existing.id as string };
+      const sequence = Number(conversation.next_sequence);
+      const safeContent = content.slice(0, 4000);
+      const retention = new Date(conversation.retention_expires_at);
+      const [message] = await sql`INSERT INTO messages (tenant_id,conversation_id,sender_type,content,sequence_number,role,operation_id,message_status,encryption_version,provider,model,safe_diagnostics,retention_expires_at)
+        VALUES (${tenantId},${conversationId},'assistant',${encryptConversationValue(safeContent)},${sequence},'assistant',${operationId},'completed',1,'system',NULL,${sql.json({ system_reply: true })},${retention}) RETURNING id`;
+      if (conversation.channel === 'whatsapp' && conversation.whatsapp_connection_id && conversation.whatsapp_recipient_ciphertext) {
+        await sql`INSERT INTO whatsapp_outbound_deliveries (tenant_id,connection_id,conversation_id,message_id,recipient_ciphertext,content_ciphertext,delivery_type,step_order,next_attempt_at,retention_expires_at)
+          VALUES (${tenantId},${conversation.whatsapp_connection_id},${conversationId},${message.id},${conversation.whatsapp_recipient_ciphertext},${encryptConversationValue(safeContent)},'text',1,CURRENT_TIMESTAMP,${retention})`;
+      }
+      await sql`UPDATE conversations SET next_sequence=next_sequence+1,last_message_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE tenant_id=${tenantId} AND id=${conversationId}`;
+      await addEvent(sql,tenantId,conversationId,'assistant_system_message',actor,operationId,conversation.handling_mode,conversation.handling_mode,retention,{ sequence_number: sequence });
+      return { duplicate: false, messageId: message.id as string };
+    });
+  }
+
   private static async accept(tenantId: string, conversationId: string, actor: Actor, operationId: string, content: string): Promise<AcceptedTurn> {
     return withTenantContext(tenantId, async (sql: any) => {
       const [conversation] = await sql`SELECT * FROM conversations WHERE id=${conversationId} FOR UPDATE`;
@@ -311,8 +351,23 @@ export class ConversationService {
         (tenant_id,message_id,reference_id,knowledge_item_id,revision_id,chunk_id,label,source_title,page,retention_expires_at)
         VALUES (${tenantId},${message.id},${citation.reference_id},${reference.knowledge_item_id},${reference.revision_id},${reference.chunk_id},${citation.label},${citation.source_title},${citation.page},${retention})`;}
       if (conversation.channel === 'whatsapp' && conversation.whatsapp_connection_id) {
-        await sql`INSERT INTO whatsapp_outbound_deliveries (tenant_id,connection_id,conversation_id,message_id,recipient_ciphertext,content_ciphertext,retention_expires_at)
-          VALUES (${tenantId},${conversation.whatsapp_connection_id},${conversationId},${message.id},${conversation.whatsapp_recipient_ciphertext},${encryptConversationValue(turn.message)},${retention})`;
+        const cardWithImage = cards.find((c) => Boolean(c.image_url));
+        if (cardWithImage?.image_url) {
+          const priceNum = Number(cardWithImage.sale_price || cardWithImage.price);
+          const formattedPrice = !isNaN(priceNum) && priceNum > 0
+            ? `${cardWithImage.currency || 'LKR'} ${priceNum.toLocaleString()}`
+            : `${cardWithImage.currency || ''} ${cardWithImage.price || ''}`.trim();
+          const availability = cardWithImage.availability ? cardWithImage.availability.replace(/_/g, ' ') : 'in stock';
+          const caption = [`🛍️ ${cardWithImage.name}`, formattedPrice ? `💰 Price: ${formattedPrice} | Status: ${availability}` : `Status: ${availability}`].join('\n').slice(0, 1024);
+
+          await sql`INSERT INTO whatsapp_outbound_deliveries (tenant_id,connection_id,conversation_id,message_id,recipient_ciphertext,content_ciphertext,delivery_type,media_url,media_caption,step_order,next_attempt_at,retention_expires_at)
+            VALUES (${tenantId},${conversation.whatsapp_connection_id},${conversationId},${message.id},${conversation.whatsapp_recipient_ciphertext},${encryptConversationValue(caption)},'image',${cardWithImage.image_url},${caption},1,CURRENT_TIMESTAMP,${retention})`;
+          await sql`INSERT INTO whatsapp_outbound_deliveries (tenant_id,connection_id,conversation_id,message_id,recipient_ciphertext,content_ciphertext,delivery_type,step_order,next_attempt_at,retention_expires_at)
+            VALUES (${tenantId},${conversation.whatsapp_connection_id},${conversationId},${message.id},${conversation.whatsapp_recipient_ciphertext},${encryptConversationValue(turn.message)},'text',2,CURRENT_TIMESTAMP + INTERVAL '1 second',${retention})`;
+        } else {
+          await sql`INSERT INTO whatsapp_outbound_deliveries (tenant_id,connection_id,conversation_id,message_id,recipient_ciphertext,content_ciphertext,delivery_type,step_order,next_attempt_at,retention_expires_at)
+            VALUES (${tenantId},${conversation.whatsapp_connection_id},${conversationId},${message.id},${conversation.whatsapp_recipient_ciphertext},${encryptConversationValue(turn.message)},'text',1,CURRENT_TIMESTAMP,${retention})`;
+        }
       }
       await sql`UPDATE messages SET message_status='completed',usage_request_ledger_id=${ledgerId} WHERE id=${customerMessageId}`;
       await sql`UPDATE conversations SET next_sequence=next_sequence+1,active_operation_id=NULL,active_generation_started_at=NULL,generation_status='completed',

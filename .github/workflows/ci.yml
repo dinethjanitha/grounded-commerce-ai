@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node-workspaces:
+    name: Build, Lint & Verify (Node Workspaces)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      LANGSMITH_TRACING: 'false'
+      LANGCHAIN_TRACING_V2: 'false'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Prepare example environment files
+        run: |
+          cp .env.example .env
+          cp apps/dashboard/.env.example apps/dashboard/.env.local
+
+      - name: Build shared workspace & validate env schema
+        run: |
+          npm run build --workspace=packages/shared
+          npm run typecheck --workspace=packages/shared
+          npm run env:verify
+
+      - name: Typecheck & build API
+        run: |
+          npm run typecheck --workspace=apps/api
+          npm run build --workspace=apps/api
+
+      - name: Run offline API contract & agent verification suites
+        run: |
+          node apps/api/scripts/verify-grounded-contract.cjs
+          node apps/api/scripts/verify-assistant-behavior.cjs
+          node apps/api/scripts/verify-chatbot-quality.cjs
+          node apps/api/scripts/verify-response-quality.cjs
+          node apps/api/scripts/verify-retrieval-resilience.cjs
+          node apps/api/scripts/verify-semantic-routing.cjs
+          node apps/api/scripts/verify-agent-runtime-foundation.cjs
+          node apps/api/scripts/verify-agent-context-model.cjs
+          node apps/api/scripts/verify-bounded-agent-tools.cjs
+          node apps/api/scripts/verify-agent-rag-resolution.cjs
+          node apps/api/scripts/verify-agent-telemetry.cjs
+          node apps/api/scripts/verify-agent-security-rollout.cjs
+          node apps/api/scripts/verify-agent-shadow.cjs
+          node apps/api/scripts/verify-agent-runtime.cjs
+          node apps/api/scripts/verify-multilingual-chat.cjs
+          node apps/api/scripts/verify-flow-operations.cjs
+          node apps/api/scripts/verify-module5-11.cjs
+          node apps/api/scripts/verify-module7-1.cjs
+          node apps/api/scripts/verify-module7-2.cjs
+          node apps/api/scripts/verify-module7-4.cjs
+          node apps/api/scripts/verify-module7-5-6.cjs
+          node apps/api/scripts/verify-module8-1.cjs
+          node apps/api/scripts/verify-module8-2.cjs
+
+      - name: Verify embeddable widget
+        run: npm run verify --workspace=apps/widget
+
+      - name: Typecheck, lint, test & build dashboard
+        run: |
+          npm run typecheck --workspace=apps/dashboard
+          npm run lint --workspace=apps/dashboard
+          npx --workspace=apps/dashboard vitest run --maxWorkers=2
+          npm run build --workspace=apps/dashboard
+
+      - name: Repository hygiene checks
+        run: |
+          git diff --check
+          test -z "$(git ls-files scratch)"
+
+  rag-service:
+    name: Test Python RAG Service
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/rag-service
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: apps/rag-service/requirements*.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Run pytest
+        run: pytest

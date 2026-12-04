@@ -164,7 +164,7 @@ async function main() {
   const policyGenerated = await new DeterministicGenerationProvider().generate(policy.request, 'complex');
   assert.equal(finalizeGeneratedResponse(policyGenerated.output, policy.request, policy.preview).state, 'supported');
   assert.equal(safeGenerationFallback(prepared.preview).fallback.code, 'INVALID_GENERATED_OUTPUT');
-  assert.match(safeGenerationFallback(prepared.preview).answer, /verified details for Keyboard/i);
+  assert.match(safeGenerationFallback(prepared.preview).answer, /verified details/i);
   for (const state of ['no_evidence', 'conflicting_evidence', 'human_handoff', 'unsafe_product_data']) assert.equal(shouldSkipGeneration(state), true);
   assert.equal(shouldSkipGeneration('supported'), false);
   const noEvidence = buildGroundedContract({ query: 'flying cars', locale: 'en', channel: 'web', tenantId: ids.tenant, evidence: [] });

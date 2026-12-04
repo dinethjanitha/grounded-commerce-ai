@@ -6,9 +6,9 @@ import { assistantLanguageMixIntensitySchema, assistantLanguageModeSchema } from
 export const assistantTurnKindSchema = z.enum(['social', 'grounded', 'clarification', 'action', 'handoff', 'boundary']);
 export const assistantIntentSchema = z.enum([
   'greeting', 'thanks', 'goodbye', 'social', 'sales_discovery', 'product_search',
-  'product_comparison', 'support', 'complaint', 'human_request', 'cancel_handoff', 'language_change', 'out_of_scope',
+  'product_comparison', 'order_placement', 'support', 'complaint', 'human_request', 'cancel_handoff', 'language_change', 'out_of_scope',
 ]);
-export const assistantAnswerTypeSchema = z.enum(['general', 'product_details', 'price', 'availability', 'warranty', 'support', 'comparison', 'language_change', 'handoff']);
+export const assistantAnswerTypeSchema = z.enum(['general', 'product_details', 'price', 'availability', 'warranty', 'support', 'comparison', 'order_summary', 'language_change', 'handoff']);
 export const assistantRequestScopeSchema = z.enum(['specific', 'summary', 'all']);
 export const assistantEntityTypeSchema = z.enum(['product', 'brand', 'category', 'unknown']);
 export const assistantLookupModeSchema = z.enum(['specific', 'collection', 'recommendation']);
@@ -22,9 +22,9 @@ export const salesStageSchema = z.enum([
 ]);
 export const assistantNextActionSchema = z.enum([
   'respond_socially', 'ask_discovery_question', 'clarify_intent', 'search_knowledge',
-  'compare_products', 'handle_objection', 'offer_cta', 'request_handoff', 'cancel_handoff', 'change_language', 'set_boundary', 'close_conversation',
+  'compare_products', 'take_order', 'handle_objection', 'offer_cta', 'request_handoff', 'cancel_handoff', 'change_language', 'set_boundary', 'close_conversation',
 ]);
-export const assistantCapabilitySchema = z.enum(['knowledge_search', 'product_comparison', 'handoff_request']);
+export const assistantCapabilitySchema = z.enum(['knowledge_search', 'product_comparison', 'handoff_request', 'order_taking']);
 export const assistantBehaviorModeSchema = z.enum(['hybrid', 'agent_led']);
 export const assistantBehaviorSurfaceSchema = z.enum(['agent', 'template', 'disabled']);
 const safeBehaviorInstructions = z.string().trim().max(2_000).refine((value) => {

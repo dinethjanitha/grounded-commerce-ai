@@ -338,6 +338,15 @@ export interface UsageBreakdown { day: string; operation_type: string; provider:
 export interface TenantUsageSummary { from: string; to: string; quota: { quota_limit: number | string; quota_used: number | string; budget_usd: string | null; month_cost_usd: string }; breakdown: UsageBreakdown[] }
 export async function getTenantUsageSummary(from?: string, to?: string) { return (await dashboardApi.get<TenantUsageSummary>('/tenant/usage/summary', { params: { from, to } })).data; }
 export async function setTenantUsageBudget(budget_usd: string | null) { return (await dashboardApi.patch<{ budget_usd: string | null }>('/tenant/usage/budget', { budget_usd })).data; }
+export interface TenantDashboardOverview {
+  contract_version:'tenant-dashboard-overview-v1';generated_at:string;range:{days:7|30|90;from:string;to:string};
+  summary:{conversations:number;conversation_change_percent:number|null;ai_contained:number;ai_containment_rate:number|null;active_team_members:number;online_team_members:number};
+  conversation_series:Array<{day:string;conversations:number;ai_contained:number}>;
+  channels:Array<{channel:'playground'|'web'|'whatsapp';count:number;percentage:number}>;
+  recent_conversations:Array<{id:string;customer_name:string;title:string;channel:'playground'|'web'|'whatsapp';status:'resolved'|'human_active'|'waiting_for_team'|'human_assisted'|'ai_active';last_activity_at:string|null}>;
+  security:{score:number;checks:Array<{key:string;label:string;complete:boolean}>};
+}
+export async function getTenantDashboardOverview(days:7|30|90=7){return (await dashboardApi.get<TenantDashboardOverview>('/tenant/dashboard/overview',{params:{days}})).data;}
 export interface AnalyticsLatency { sample_count:number;average_ms:number|null;p50_ms:number|null;p90_ms:number|null;p95_ms:number|null }
 export interface OperationalAnalyticsOverview { contract_version:'operational-analytics-v1';range:{from:string;to:string;timezone:string};episodes:{total:number;completed:number;in_progress:number;unknown:number};sla:{queue_wait:AnalyticsLatency;agent_first_response:AnalyticsLatency;total_human_first_response:AnalyticsLatency;subsequent_human_response:AnalyticsLatency;resolution_by_outcome:Record<string,AnalyticsLatency>;current_waiting_count:number;oldest_waiting_age_ms:number|null;breached_count:number;at_risk_count:number;target_configured_count:number;target_unavailable_count:number};takeover:{conversation_count:number;handoff_request_count:number;handoff_request_rate:number|null;human_takeover_rate:number|null;accepted_assignment_count:number;offer_timeout_count:number;decline_count:number;claim_count:number;reassignment_count:number;transfer_count:number;supervisor_intervention_count:number;return_to_ai_count:number;reopen_count:number};containment:{eligible_completed:number;ai_contained:number;human_assisted:number;unknown_or_in_progress:number;rate:number|null};cost:{actual_usd:string;estimated_usd:string;unavailable_count:number;not_applicable_count:number} }
 export async function getOperationalAnalyticsOverview(days=30,timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'){const to=new Date(),from=new Date(to.getTime()-days*86400000);return (await dashboardApi.get<OperationalAnalyticsOverview>('/tenant/operational-analytics/overview',{params:{from:from.toISOString(),to:to.toISOString(),timezone}})).data;}
@@ -438,3 +447,205 @@ export async function confirmDocumentImport(importId: string) { return (await da
 export async function cancelDocumentImport(importId: string) { return (await dashboardApi.post(`/tenant/document-imports/${encodeURIComponent(importId)}/cancel`)).data; }
 export async function retryDocumentImport(jobId: string) { return (await dashboardApi.post(`/tenant/document-import-jobs/${encodeURIComponent(jobId)}/retry`)).data; }
 export async function cancelDocumentImportJob(jobId: string) { return (await dashboardApi.post(`/tenant/document-import-jobs/${encodeURIComponent(jobId)}/cancel`)).data; }
+
+// --- Commerce & Multimodal Orders ---
+export interface BankSlipVerificationItem {
+  id: string;
+  order_id: string | null;
+  media_attachment_id: string;
+  bank_name: string;
+  transaction_reference: string;
+  recipient_account_masked: string | null;
+  amount: number | string;
+  currency: string;
+  verification_status: string;
+  confidence: number | string;
+  transferred_at: string | null;
+  created_at: string;
+  order_number?: string;
+  order_total?: number | string;
+  shipping_name?: string;
+  media_processing_status?: 'queued' | 'processing' | 'completed' | 'failed';
+}
+
+export interface CommerceOrderItem {
+  sku: string;
+  name: string;
+  quantity: number;
+  product_id?: string;
+  price?: number | string;
+  total?: number | string;
+  unit_price?: number | string;
+  total_price?: number | string;
+}
+
+export interface CommerceOrderDetail {
+  id: string;
+  tenant_id: string;
+  conversation_id: string;
+  order_number: string;
+  status: string;
+  payment_method: string;
+  subtotal: number | string;
+  delivery_fee: number | string;
+  total_amount: number | string;
+  currency: string;
+  shipping_name: string | null;
+  shipping_phone: string | null;
+  shipping_address: string | null;
+  shipping_city: string | null;
+  shipping_district: string | null;
+  items: CommerceOrderItem[];
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  bank_slips?: BankSlipVerificationItem[];
+}
+
+export interface TenantBankAccountItem {
+  id: string;
+  bank_name: string;
+  account_number: string;
+  account_name: string;
+  branch_name: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export async function getCommerceOrders(filters: { status?: string; limit?: number; offset?: number } = {}) {
+  return (await dashboardApi.get<{ orders: CommerceOrderDetail[]; total: number }>('/tenant/commerce/orders', { params: filters })).data;
+}
+
+export async function getCommerceOrder(id: string) {
+  return (await dashboardApi.get<{ order: CommerceOrderDetail }>(`/tenant/commerce/orders/${encodeURIComponent(id)}`)).data.order;
+}
+
+export async function approveCommercePayment(id: string, body: { notes?: string; verifiedAmount?: number; transactionReference?: string } = {}) {
+  return (await dashboardApi.post<{ order: CommerceOrderDetail }>(`/tenant/commerce/orders/${encodeURIComponent(id)}/approve-payment`, body)).data.order;
+}
+
+export async function rejectCommercePayment(id: string, body: { reason: string }) {
+  return (await dashboardApi.post<{ order: CommerceOrderDetail }>(`/tenant/commerce/orders/${encodeURIComponent(id)}/reject-payment`, body)).data.order;
+}
+
+export async function dispatchCommerceOrder(id: string, body: { trackingNumber?: string; courierName?: string } = {}) {
+  return (await dashboardApi.post<{ order: CommerceOrderDetail }>(`/tenant/commerce/orders/${encodeURIComponent(id)}/dispatch`, body)).data.order;
+}
+
+export async function deliverCommerceOrder(id: string) {
+  return (await dashboardApi.post<{ order: CommerceOrderDetail }>(`/tenant/commerce/orders/${encodeURIComponent(id)}/deliver`, {})).data.order;
+}
+
+export async function cancelCommerceOrder(id: string, body: { reason?: string } = {}) {
+  return (await dashboardApi.post<{ order: CommerceOrderDetail }>(`/tenant/commerce/orders/${encodeURIComponent(id)}/cancel`, body)).data.order;
+}
+
+export async function getTenantBankAccounts() {
+  return (await dashboardApi.get<{ bank_accounts: TenantBankAccountItem[] }>('/tenant/commerce/bank-accounts')).data.bank_accounts;
+}
+
+export async function createTenantBankAccount(input: { bank_name: string; account_number: string; account_name: string; branch_name?: string | null }) {
+  return (await dashboardApi.post<{ bank_account: TenantBankAccountItem }>('/tenant/commerce/bank-accounts', input)).data.bank_account;
+}
+
+export async function deleteTenantBankAccount(id: string) {
+  return (await dashboardApi.delete(`/tenant/commerce/bank-accounts/${encodeURIComponent(id)}`)).data;
+}
+
+export async function getBankSlips(limit = 50) {
+  return (await dashboardApi.get<{ slips: BankSlipVerificationItem[] }>('/tenant/commerce/slips', { params: { limit } })).data.slips;
+}
+export async function retryCommerceMedia(attachmentId: string) {
+  return (await dashboardApi.post<{ job: { id: string; status: string } }>(`/tenant/commerce/media/${encodeURIComponent(attachmentId)}`, {})).data.job;
+}
+
+export interface TenantProductItem {
+  id: string;
+  name: string;
+  sku: string;
+  brand: string | null;
+  price: number;
+  sale_price: number | null;
+  currency: string;
+  stock_quantity: number;
+  availability: 'in_stock' | 'out_of_stock' | 'low_stock' | 'preorder';
+  category: string | null;
+  description: string | null;
+  image_url: string | null;
+  media_asset_id: string | null;
+  product_url: string | null;
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CustomCheckoutFieldItem {
+  id: string;
+  label: string;
+  type: 'text' | 'number' | 'select' | 'date';
+  options?: string[];
+  required: boolean;
+  placeholder?: string;
+}
+
+export interface TenantCommerceSettingsData {
+  tenant_id: string;
+  currency: string;
+  enabled_payment_methods: Array<'bank_transfer' | 'cod' | 'online'>;
+  required_checkout_fields: string[];
+  custom_checkout_fields: CustomCheckoutFieldItem[];
+  delivery_fee_colombo: number;
+  delivery_fee_outstation: number;
+  free_delivery_threshold: number | null;
+  delivery_coverage: 'islandwide' | 'colombo_only' | 'custom';
+  high_value_threshold: number;
+  special_instructions: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TenantMediaAssetItem {
+  id: string;
+  tenant_id: string;
+  file_name: string;
+  file_size_bytes: number;
+  mime_type: string;
+  storage_path: string;
+  public_url: string;
+  asset_kind: 'product' | 'faq' | 'document' | 'general';
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export async function getCommerceProducts(filters: { search?: string; category?: string; limit?: number; offset?: number } = {}) {
+  return (await dashboardApi.get<{ products: TenantProductItem[]; total: number; limit: number; offset: number }>('/tenant/commerce/products', { params: filters })).data;
+}
+
+export async function getCommerceProduct(id: string) {
+  return (await dashboardApi.get<{ product: TenantProductItem }>(`/tenant/commerce/products/${encodeURIComponent(id)}`)).data.product;
+}
+
+export async function createCommerceProduct(input: Partial<TenantProductItem> & { name: string; sku: string; price: number }) {
+  return (await dashboardApi.post<{ product: TenantProductItem }>('/tenant/commerce/products', input)).data.product;
+}
+
+export async function updateCommerceProduct(id: string, input: Partial<TenantProductItem>) {
+  return (await dashboardApi.put<{ product: TenantProductItem }>(`/tenant/commerce/products/${encodeURIComponent(id)}`, input)).data.product;
+}
+
+export async function deleteCommerceProduct(id: string) {
+  await dashboardApi.delete(`/tenant/commerce/products/${encodeURIComponent(id)}`);
+}
+
+export async function uploadCommerceMedia(input: { fileName: string; base64Data: string; mimeType: string; assetKind?: string }) {
+  return (await dashboardApi.post<{ asset: TenantMediaAssetItem }>('/tenant/commerce/media/upload', input)).data.asset;
+}
+
+export async function getCommerceSettings() {
+  return (await dashboardApi.get<{ settings: TenantCommerceSettingsData }>('/tenant/commerce/settings')).data.settings;
+}
+
+export async function updateCommerceSettings(input: Partial<TenantCommerceSettingsData>) {
+  return (await dashboardApi.put<{ settings: TenantCommerceSettingsData }>('/tenant/commerce/settings', input)).data.settings;
+}
+

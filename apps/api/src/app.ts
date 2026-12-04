@@ -15,6 +15,8 @@ import { Module5LifecycleWorker } from './modules/operations/module5-lifecycle.w
 import { publicWidgetRouter, publicWidgetConversationRouter, widgetManagementRouter } from './modules/widget/widget.controller.js';
 import { RetrievalService } from './modules/retrieval/retrieval.service.js';
 import { whatsappIntegrationRouter } from './modules/integrations/whatsapp/whatsapp.controller.js';
+import { commerceRouter } from './modules/commerce/commerce.controller.js';
+import { publicMediaRouter } from './modules/tenant/public-media.controller.js';
 
 const allowedOrigins = new Set(
   env.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean)
@@ -46,7 +48,14 @@ app.use(cors({
   },
   credentials: true,
 }));
-app.use(express.json({ limit: '100kb' }));
+const standardJsonParser = express.json({ limit: '100kb' });
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (req.path === '/api/v1/tenant/commerce/media/upload') {
+    next();
+    return;
+  }
+  standardJsonParser(req, res, next);
+});
 
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/auth', accountRouter);
@@ -54,8 +63,10 @@ app.use('/api/v1/tenant', publicTenantRouter);
 app.use('/api/v1/tenant/conversations', conversationRouter);
 app.use('/api/v1/tenant', operationsRouter);
 app.use('/api/v1/tenant/widget-installations', widgetManagementRouter);
+app.use('/api/v1/tenant/commerce', commerceRouter);
 app.use('/api/v1/tenant', tenantRouter);
 app.use('/api/v1/platform', platformRouter);
+app.use('/api/v1/public/media', publicMediaRouter);
 
 app.get('/health', (_req: Request, res: Response) => {
   res.json({
