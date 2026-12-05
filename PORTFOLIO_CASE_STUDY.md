@@ -1,8 +1,8 @@
 # Engineering Case Study: Multi-Tenant AI Customer Support & Conversational Commerce Platform
 
-**Author:** Dineth Janitha  
-**Repository:** [dinethjanitha/pchatbot](https://github.com/dinethjanitha/pchatbot)  
-**Stack:** TypeScript, Node.js (Express, WebSockets, LangGraph), Next.js 16 (React 19, Tailwind CSS 4, TanStack Query), Python 3.12 (FastAPI), PostgreSQL 16 (RLS, 80 migrations), Redis 7, Qdrant, MinIO/S3
+- **Author:** Dineth Janitha
+- **Repository:** [dinethjanitha/grounded-commerce-ai](https://github.com/dinethjanitha/grounded-commerce-ai)
+- **Stack:** TypeScript, Node.js (Express, WebSockets, LangGraph), Next.js 16 (React 19, Tailwind CSS 4, TanStack Query), Python 3.12 (FastAPI), PostgreSQL 16 (RLS, 80 migrations), Redis 7, Qdrant, MinIO/S3
 
 ---
 

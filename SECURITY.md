@@ -9,7 +9,7 @@ We take security vulnerabilities seriously—especially issues affecting multi-t
 Instead, please report them privately through either of these channels:
 
 1. **GitHub Private Security Advisories** *(Recommended)*:
-   Open a draft advisory at https://github.com/dinethjanitha/pchatbot/security/advisories/new
+   Open a draft advisory at https://github.com/dinethjanitha/grounded-commerce-ai/security/advisories/new
 2. **Email**:
    Send an email to **djanithak@gmail.com** with `[SECURITY]` in the subject line.
 
