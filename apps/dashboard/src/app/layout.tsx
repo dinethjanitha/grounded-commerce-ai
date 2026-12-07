@@ -13,7 +13,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en" suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: themeScript }} /></head>
-      <body><AppProviders>{children}</AppProviders></body>
+      <body suppressHydrationWarning><AppProviders>{children}</AppProviders></body>
     </html>
   );
 }
