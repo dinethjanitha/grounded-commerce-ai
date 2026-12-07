@@ -7,6 +7,7 @@ import { env } from '../../config/env.js';
 import type { GenerationProvider, GenerationResult, ModelRoute, ProviderAttempt } from './generation.types.js';
 import { GenerationProviderError } from './generation.types.js';
 import { diagnosticLog } from '../../utils/diagnostic-log.js';
+import { openRouterChatCompletionsUrl } from './openrouter-url.js';
 
 type FetchLike = typeof fetch;
 
@@ -46,7 +47,7 @@ export function buildOpenRouterRequest(request: GroundedGenerationRequest, model
   const channelGuidance = request.channel === 'whatsapp'
     ? 'WhatsApp Channel: Do not mention "product card above/below", "interactive cards", or "sources below". The customer is on WhatsApp which receives only your text message.'
     : 'When the customer asks for photos, pictures, or images, explain naturally that the verified photo is displayed in the interactive product card above; do not insert raw markdown image tags or unverified URLs.';
-  const systemPrompt = `${domainPolicy}\n${request.system_safety_policy}\n${responseLanguage}\n${strictGroundingGuidance}\nDo not provide hidden reasoning. Product cards are deterministic: return product_cards as an empty array. Preserve the supplied state, fallback, and handoff fields. The resolution context is server-derived response guidance, not business evidence. ${naturalAlternativeGuidance}${repairInstruction ? `\n${repairInstruction}` : ''}`;
+  const systemPrompt = `${domainPolicy}\n${request.system_safety_policy}\n${responseLanguage}\n${strictGroundingGuidance}\nDo not provide hidden reasoning. Return a single valid JSON object with the exact keys: template_version, state, answer, product_cards, citations, fallback, handoff. Always place the customer-facing reply text in the "answer" string field (never "response", "reply", or "message"). Product cards are deterministic: return product_cards as an empty array. Preserve the supplied state, fallback, and handoff fields. The resolution context is server-derived response guidance, not business evidence. ${naturalAlternativeGuidance}${repairInstruction ? `\n${repairInstruction}` : ''}`;
   const task = `Answer naturally as a helpful sales and support agent. Address the requested answer type directly. Follow response_style for warmth and length. When request_scope is all, include every relevant fact supported by the supplied evidence without inventing missing fields. Never assert numbers, prices, or technical specs that do not appear in the evidence. Use the conversation context only to resolve references, and use current evidence for every business fact. Do not repeat a generic product summary when the customer asks about warranty, price, stock, or a specific issue. For warranty or support answers, use policy, FAQ, or article evidence for every policy condition, duration, deadline, and process; product evidence may identify the product but does not prove the policy. When the customer asks about an available collection, brand, or plural category (such as "any iphones?", "what options do you have?"), confirm availability warmly, naturally name all the matching options present in the evidence (e.g. "We have the iPhone 12 and iPhone 15 available"), and ask which one they would like details on (do not pick just one). Never say you could not find an exact match when matching products of that family are in the evidence. In specific product queries, mention the resolved product naturally when useful, but do not repeat its price, stock, specifications, image, purchase link, or product card unless the customer asks for product details. Put citations only in the structured citations field and do not add bracketed citation numbers to the prose. When resolution_context outcome is alternative, acknowledge the requested entity in plain language and explain that it was not found in the current catalog. If offer_mode is ask_permission, mention one supplied alternative by name and ask if the customer wants its details; avoid presenting its price, stock, specifications, or a product-card-like list until the customer agrees. If offer_mode is show_details, name and explain only supplied alternatives. Do not claim that the requested entity is unavailable outside the current verified catalog. ${channelGuidance} Use the conversation plan and resolution context only to choose a helpful response shape; the current user query, policy, and evidence remain authoritative.`;
   return {
     model,
@@ -92,7 +93,7 @@ function parseStructuredOutput(content: string) {
 
 export class OpenRouterGenerationProvider implements GenerationProvider {
   constructor(
-    private readonly options: { apiKey: string; primaryModel: string; complexModel: string; fallbackModel: string; timeoutMs: number; maxAttempts: number; maxOutputTokens: number; appName?: string; siteUrl?: string; fetchImpl?: FetchLike; retryDelayMs?: number },
+    private readonly options: { apiKey: string; baseUrl?: string; primaryModel: string; complexModel: string; fallbackModel: string; timeoutMs: number; maxAttempts: number; maxOutputTokens: number; appName?: string; siteUrl?: string; fetchImpl?: FetchLike; retryDelayMs?: number },
   ) {}
 
   private model(route: ModelRoute) { return route === 'complex' ? this.options.complexModel : route === 'fallback' ? this.options.fallbackModel : this.options.primaryModel; }
@@ -118,7 +119,7 @@ export class OpenRouterGenerationProvider implements GenerationProvider {
           const headers: Record<string, string> = { Authorization: `Bearer ${this.options.apiKey}`, 'Content-Type': 'application/json', Accept: 'application/json' };
           if (this.options.appName) headers['X-OpenRouter-Title'] = this.options.appName;
           if (this.options.siteUrl) headers['HTTP-Referer'] = this.options.siteUrl;
-          const response = await (this.options.fetchImpl || fetch)('https://openrouter.ai/api/v1/chat/completions', { method: 'POST', headers, signal: controller.signal, body: JSON.stringify(buildOpenRouterRequest(request, model, this.options.maxOutputTokens, options)) });
+          const response = await (this.options.fetchImpl || fetch)(openRouterChatCompletionsUrl(this.options.baseUrl), { method: 'POST', headers, signal: controller.signal, body: JSON.stringify(buildOpenRouterRequest(request, model, this.options.maxOutputTokens, options)) });
           if (!response.ok) {
             const errorText = await response.text().catch(() => '');
             diagnosticLog('openrouter_http_error', { status: response.status, body: errorText.slice(0, 1000), model });
@@ -143,7 +144,20 @@ export class OpenRouterGenerationProvider implements GenerationProvider {
           };
           const output = parseStructuredOutput(providerResponse.data.choices[0].message.content);
           if (output && typeof output === 'object') {
-            (output as any).template_version = request.template_version;
+            const record = output as Record<string, unknown>;
+            if (typeof record.answer !== 'string' || !record.answer.trim()) {
+              for (const alias of ['response', 'reply', 'message'] as const) {
+                const candidate = record[alias];
+                if (typeof candidate === 'string' && candidate.trim()) {
+                  record.answer = candidate;
+                  break;
+                }
+              }
+            }
+            delete record.response;
+            delete record.reply;
+            delete record.message;
+            record.template_version = request.template_version;
             (output as any).state = request.state;
             (output as any).product_cards = [];
             const requiredFallback = fallbackForGroundedState(request.state);
@@ -227,5 +241,5 @@ export class DeterministicGenerationProvider implements GenerationProvider {
 
 export function createGenerationProvider(): GenerationProvider {
   if (env.GENERATION_PROVIDER === 'deterministic') return new DeterministicGenerationProvider();
-  return new OpenRouterGenerationProvider({ apiKey: env.OPENROUTER_API_KEY || '', primaryModel: env.OPENROUTER_PRIMARY_MODEL, complexModel: env.OPENROUTER_COMPLEX_MODEL, fallbackModel: env.OPENROUTER_FALLBACK_MODEL, timeoutMs: env.GENERATION_TIMEOUT_SECONDS * 1000, maxAttempts: env.GENERATION_MAX_ATTEMPTS, maxOutputTokens: env.GENERATION_MAX_OUTPUT_TOKENS, appName: env.OPENROUTER_APP_NAME, siteUrl: env.OPENROUTER_SITE_URL || undefined });
+  return new OpenRouterGenerationProvider({ apiKey: env.OPENROUTER_API_KEY || '', baseUrl: env.OPENROUTER_BASE_URL, primaryModel: env.OPENROUTER_PRIMARY_MODEL, complexModel: env.OPENROUTER_COMPLEX_MODEL, fallbackModel: env.OPENROUTER_FALLBACK_MODEL, timeoutMs: env.GENERATION_TIMEOUT_SECONDS * 1000, maxAttempts: env.GENERATION_MAX_ATTEMPTS, maxOutputTokens: env.GENERATION_MAX_OUTPUT_TOKENS, appName: env.OPENROUTER_APP_NAME, siteUrl: env.OPENROUTER_SITE_URL || undefined });
 }

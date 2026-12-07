@@ -52,6 +52,7 @@ export const envSchema = z.object({
   // changes the customer-facing executor and is disabled unless sampled.
   AGENT_RUNTIME_SHADOW_ENABLED: booleanSchema.default(false),
   AGENT_RUNTIME_SHADOW_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0),
+  OPENROUTER_BASE_URL: connectionUrl('OPENROUTER_BASE_URL', ['http:', 'https:']).default('https://openrouter.ai/api/v1'),
   OPENROUTER_API_KEY: z.string().optional(),
   OPENROUTER_PRIMARY_MODEL: z.string().min(1).default('google/gemini-2.5-flash'),
   OPENROUTER_COMPLEX_MODEL: z.string().min(1).default('google/gemini-2.5-pro'),

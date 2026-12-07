@@ -1,4 +1,5 @@
 import { env } from '../../config/env.js';
+import { openRouterChatCompletionsUrl } from '../generation/openrouter-url.js';
 
 export interface VisualFeatureExtraction {
   is_bank_slip: boolean;
@@ -94,7 +95,7 @@ Analyze the image carefully:
       max_tokens: 600,
     };
 
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    const response = await fetch(openRouterChatCompletionsUrl(), {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -207,7 +208,7 @@ RULES:
       max_tokens: 400,
     };
 
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    const response = await fetch(openRouterChatCompletionsUrl(), {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,

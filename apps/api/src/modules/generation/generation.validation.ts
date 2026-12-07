@@ -31,6 +31,45 @@ function evidenceForNumericClaim(request: GroundedGenerationRequest, claim: stri
   return compactNumeric(blocks.map((block) => block.content).join(' '));
 }
 
+function hasSupportedNumericClaim(request: GroundedGenerationRequest, claim: string) {
+  const compact = compactNumeric(claim);
+  const evidence = evidenceForNumericClaim(request, claim);
+  if (evidence.includes(compact)) return true;
+  if (/^\d+(?:[.,]\d+)?\s*(?:units?|items?)$/i.test(claim.trim())) {
+    const qty = compactNumeric(claim.replace(/\s*(?:units?|items?)$/i, ''));
+    const stockPattern = new RegExp(`\\b(?:stock|quantity|qty|units?)\\s*[:=]?\\s*${qty.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+    if (request.evidence_blocks.some((b) => b.source_type === 'product' && stockPattern.test(b.content))) return true;
+  }
+  const hasCurrencySymbol = /[$€£¥]/.test(claim);
+  if (hasCurrencySymbol || compact.endsWith('00')) {
+    const plainDigits = compact.replace(/\.00$/, '');
+    if (plainDigits && plainDigits !== compact && evidence.includes(plainDigits)) return true;
+    const withDecimals = `${compact}.00`;
+    if (hasCurrencySymbol && !compact.includes('.') && evidence.includes(withDecimals)) return true;
+  }
+  return false;
+}
+
+function hasSupportedCurrencyCodeClaim(request: GroundedGenerationRequest, claim: string) {
+  const compact = compactNumeric(claim);
+  if (evidenceForNumericClaim(request, claim).includes(compact)) return true;
+  const codeMatch = claim.match(/\b([A-Z]{3})\b/);
+  const numberMatch = claim.match(/\d+(?:[.,]\d+)*/);
+  if (!codeMatch || !numberMatch) return false;
+  const currencyRegex = new RegExp(`\\b${codeMatch[1].toLowerCase()}\\b`);
+  const compactNumber = compactNumeric(numberMatch[0]);
+  const baseNumber = compactNumber.replace(/\.00$/, '');
+  return request.evidence_blocks
+    .filter((block) => block.source_type === 'product')
+    .some((block) => {
+      const compactBlock = compactNumeric(block.content);
+      const hasAmount = compactBlock.includes(compactNumber)
+        || (baseNumber !== compactNumber && compactBlock.includes(baseNumber))
+        || (!compactNumber.includes('.') && compactBlock.includes(`${compactNumber}.00`));
+      return hasAmount && currencyRegex.test(normalized(block.content));
+    });
+}
+
 // Product/model identifiers are entity references, not independently asserted
 // business facts. A query such as "iPhone 12" therefore must not be rejected
 // merely because the generated answer repeats "12" while prices, durations,
@@ -155,13 +194,13 @@ export function finalizeGeneratedResponse(
     if (isInlineCitationMarker(parsed.answer, match.index, claim)) continue;
     const compact = compactNumeric(claim);
     if (compact && !isModelIdentifierClaim(request, parsed.answer, match.index, claim)
-      && !evidenceForNumericClaim(request, claim).includes(compact)) throw new Error('UNSUPPORTED_NUMERIC_CLAIM');
+      && !hasSupportedNumericClaim(request, claim)) throw new Error('UNSUPPORTED_NUMERIC_CLAIM');
   }
   for (const match of parsed.answer.matchAll(currencyCodeClaimPattern)) {
     const claim = match[0];
     const compact = compactNumeric(claim);
     if (compact && !isModelIdentifierClaim(request, parsed.answer, match.index, claim)
-      && !evidenceForNumericClaim(request, claim).includes(compact)) throw new Error('UNSUPPORTED_NUMERIC_CLAIM');
+      && !hasSupportedCurrencyCodeClaim(request, claim)) throw new Error('UNSUPPORTED_NUMERIC_CLAIM');
   }
   for (const code of parsed.answer.match(productCodePattern) || []) {
     if (!evidenceText.includes(normalized(code))) throw new Error('UNSUPPORTED_PRODUCT_CODE');
@@ -169,7 +208,8 @@ export function finalizeGeneratedResponse(
   for (const availability of parsed.answer.match(availabilityPattern) || []) {
     const claimState = availabilityState(availability);
     const supportedStates = new Set((evidenceText.match(availabilityPattern) || []).map(availabilityState));
-    if (!claimState || !supportedStates.has(claimState)) throw new Error('UNSUPPORTED_AVAILABILITY_CLAIM');
+    const alternativeUnavailableAllowed = request.resolution_context?.outcome === 'alternative' && claimState === 'unavailable';
+    if (!claimState || (!supportedStates.has(claimState) && !alternativeUnavailableAllowed)) throw new Error('UNSUPPORTED_AVAILABILITY_CLAIM');
   }
 
   const canonical = new Map(preview.citations.map((citation) => [citation.reference_id, citation]));

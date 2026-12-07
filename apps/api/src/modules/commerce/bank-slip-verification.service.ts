@@ -1,5 +1,6 @@
 import { withTenantContext, type SlipVerificationStatus } from '@ai-saas/shared';
 import { env } from '../../config/env.js';
+import { openRouterChatCompletionsUrl } from '../generation/openrouter-url.js';
 import { encryptSecret } from '../../security/secret-encryption.js';
 import { CommerceOrderService } from './commerce-order.service.js';
 
@@ -93,7 +94,7 @@ Output strictly valid JSON with no markdown fences:
       max_tokens: 400,
     };
 
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    const response = await fetch(openRouterChatCompletionsUrl(), {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,

@@ -84,6 +84,49 @@ function repeatedResponse(request: GroundedGenerationRequest, answer: string) {
   return intersection / Math.max(left.size, right.size) >= 0.9;
 }
 
+function tokenStem(token: string) {
+  if (token.endsWith('ies') && token.length > 4) return `${token.slice(0, -3)}y`;
+  if (/(?:ches|shes|sses|xes|zes)$/.test(token) && token.length > 4) return token.slice(0, -2);
+  if (token.endsWith('s') && !token.endsWith('ss') && token.length > 3) return token.slice(0, -1);
+  return token;
+}
+
+function goalTermCovered(term: string, answerTerms: Set<string>) {
+  if (answerTerms.has(term)) return true;
+  const stem = tokenStem(term);
+  for (const answerToken of answerTerms) {
+    const answerStem = tokenStem(answerToken);
+    if (answerStem === stem) return true;
+    if (stem.length >= 5 && (answerToken.endsWith(stem) || answerStem.endsWith(stem))) return true;
+  }
+  return false;
+}
+
+const priceConceptTerms = new Set(['price', 'prices', 'cost', 'costs', 'pricing', 'discount', 'sale']);
+const availabilityConceptTerms = new Set(['availability', 'available', 'stock']);
+const supportConceptTerms = new Set(['warranty', 'warranties', 'guarantee', 'return', 'returns', 'refund', 'refunds', 'delivery', 'shipping']);
+
+function conceptCovered(term: string, answer: string) {
+  if (priceConceptTerms.has(term)) {
+    return /(?:[$€£¥]\s*\d|\b\d+(?:[.,]\d+)?\s*[A-Z]{3}\b|\b(?:price|priced|costs?|sale|discount)\b)/i.test(answer);
+  }
+  if (availabilityConceptTerms.has(term)) {
+    return /\b(?:in\s+stock|out\s+of\s+stock|available|unavailable|pre[- ]?order|back[- ]?order|\d+\s*(?:units?|left))\b/i.test(answer);
+  }
+  if (supportConceptTerms.has(term)) {
+    return /\b(?:warrant(?:y|ies)|guarant(?:ee|y)|returns?|refunds?|repair|deliver(?:y|ies)|shipping|\d+\s*(?:calendar|business|working)?\s*(?:days?|months?|years?))\b/i.test(answer);
+  }
+  return false;
+}
+
+function semanticConceptCovered(relevantQueryTerms: string[], answer: string, overlap: number) {
+  const conceptTerms = relevantQueryTerms.filter((t) => priceConceptTerms.has(t) || availabilityConceptTerms.has(t) || supportConceptTerms.has(t));
+  if (!conceptTerms.length) return false;
+  const hasUnmatchedNonConcept = conceptTerms.length < relevantQueryTerms.length && overlap === 0;
+  if (hasUnmatchedNonConcept) return false;
+  return conceptTerms.every((term) => conceptCovered(term, answer));
+}
+
 /**
  * A conservative, provider-neutral quality gate. It judges response shape and
  * evidence/usefulness signals only; citations, facts, tools, and authorization
@@ -108,7 +151,7 @@ export function evaluateResponseQuality(request: GroundedGenerationRequest, resp
     : evidenceTerms.has(token));
   // Product cards are deterministic UI data. They support the prose, but the
   // sentence itself must still answer the customer's request.
-  const coveredGoalTerms = relevantQueryTerms.filter((token) => answerTerms.has(token));
+  const coveredGoalTerms = relevantQueryTerms.filter((token) => goalTermCovered(token, answerTerms));
   const isScriptLanguage = style === 'sinhala_script' || style === 'tamil_script';
   const lexicalOverlap = [...answerTerms].filter((token) => evidenceTerms.has(token)).length;
   const overlap = isScriptLanguage && neutralEvidenceTerms.size
@@ -125,14 +168,15 @@ export function evaluateResponseQuality(request: GroundedGenerationRequest, resp
     || Boolean(request.resolution_context?.requested_entities.some((entity) => includesIdentity(answer, entity)));
   const alternativeOffered = !alternativeResolution
     || (alternativeCards.length ? alternativeCards : alternativeOptions).some((card) => includesIdentity(answer, card.name) || Boolean(card.sku && includesIdentity(answer, card.sku)));
+  const alternativeDetailScan = answer.replace(/\b(?:not\s+available|unavailable|not\s+in\s+stock|out\s+of\s+stock|sold\s+out)\b/gi, '');
   const alternativeDetailsSuppressed = !alternativeResolution || request.resolution_context?.offer_mode !== 'ask_permission'
-    || !/(?:\bin\s+stock\b|\bout\s+of\s+stock\b|\bavailable\b|\bunavailable\b|\bsold\s+out\b|[$€£¥]\s*\d|\b\d+(?:[.,]\d+)?\s*[A-Z]{3}\b)/i.test(answer);
+    || !/(?:\bin\s+stock\b|\bavailable\b|\bpre[- ]?order\b|\bback[- ]?order\b|[$€£¥]\s*\d|\b\d+(?:[.,]\d+)?\s*[A-Z]{3}\b)/i.test(alternativeDetailScan);
   const internalLanguageExposed = /\bexact\s+verified\s+catalog\s+match\b|\bresolution\s+context\b|\bgrounded\s+(?:response|answer)\b|\bretrieval\s+(?:result|evidence)\b/i.test(answer);
   const failures: ResponseQualityFailureCode[] = [];
   const goalCheckApplicable = (!nonEnglish || neutralQueryTerms.size > 0) && relevantQueryTerms.length > 0;
 
   if (!answer) failures.push('ANSWER_EMPTY');
-  if (hasEvidence && goalCheckApplicable && coveredGoalTerms.length === 0) failures.push('GOAL_MISALIGNED');
+  if (hasEvidence && goalCheckApplicable && coveredGoalTerms.length === 0 && !semanticConceptCovered(relevantQueryTerms, answer, overlap)) failures.push('GOAL_MISALIGNED');
   // Cards are deterministic UI data, but a generic sentence beside a card is
   // still not a direct answer. Require the prose itself to reflect evidence.
   if (hasEvidence && overlap === 0) failures.push('EVIDENCE_NOT_REFLECTED');

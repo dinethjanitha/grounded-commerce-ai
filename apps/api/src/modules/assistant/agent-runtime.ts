@@ -8,7 +8,7 @@ import {
 } from '@ai-saas/shared';
 import { z } from 'zod';
 import type { AgentOrchestratorInput, AgentOrchestratorOptions, OrchestratedTurn } from './agent-orchestrator.js';
-import { AgentOrchestrator } from './agent-orchestrator.js';
+import { AgentOrchestrator, resolveConversationDecision } from './agent-orchestrator.js';
 import { AgentPolicy } from './agent-policy.js';
 import { IntentRouter, type IntentRoutingResult } from './intent-router.js';
 import { SalesStateService, type AgentCustomerContext } from './sales-state.service.js';
@@ -130,7 +130,7 @@ const graph = new StateGraph(RuntimeState)
   .addNode('semantic_understanding', async (state: RuntimeState) => {
     const customerContext = state.customerContext || { authority: 'customer_context_only' as const };
     const conversationContext = state.input.conversationContext || {};
-    const routing = await new IntentRouter(state.options.classifier).route(state.input.message, state.input.locale, {
+    const rawRouting = await new IntentRouter(state.options.classifier).route(state.input.message, state.input.locale, {
       summary: typeof conversationContext.summary === 'string' ? conversationContext.summary : null,
       recent_turns: Array.isArray(conversationContext.recent_turns) ? conversationContext.recent_turns.slice(-6) : [],
       customer_name: customerContext.customer_name || null,
@@ -140,6 +140,7 @@ const graph = new StateGraph(RuntimeState)
       previous_semantic_state: customerContext.semantic_state || null,
       tenant_behavior_policy: state.behavior,
     });
+    const routing = { ...rawRouting, decision: resolveConversationDecision(state.input.message, rawRouting.decision, customerContext) };
     diagnosticLog('agent_semantic_route',{tenant_id:state.input.tenantId,conversation_id:state.input.conversationId,operation_id:state.input.operationId,request_id:state.input.requestId,intent:routing.decision.intent,speech_act:routing.decision.speech_act,conversation_goal:routing.decision.conversation_goal,recommended_action:routing.decision.recommended_action,missing_information_count:routing.decision.missing_information.length,has_casual_reply:Boolean(routing.decision.casual_reply),confidence:routing.decision.confidence,route:routing.decision.route,reason_code:routing.decision.reason_code,answer_type:routing.decision.answer_type,scope:routing.decision.scope,classifier_attempts:routing.attempts.length});
     return { routing };
   })

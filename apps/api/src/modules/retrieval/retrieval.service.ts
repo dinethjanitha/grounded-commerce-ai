@@ -98,50 +98,78 @@ export class RetrievalService {
     throw lastError || new RetrievalServiceError(503, 'Retrieval service is unavailable.', 'RAG_REQUEST_FAILED', true);
   }
 
-  static async prepare(tenantId: string, input: { query: string; retrievalQuery?: string; answerType?: import('@ai-saas/shared').GroundedGenerationRequest['answer_type']; requestScope?: import('@ai-saas/shared').GroundedGenerationRequest['request_scope']; productMentions?: string[]; lookupMode?: import('@ai-saas/shared').AssistantIntentDecision['lookup_mode']; entityType?: import('@ai-saas/shared').AssistantIntentDecision['entity_type']; responseStyle?: import('@ai-saas/shared').GroundedGenerationRequest['response_style']; channel: 'playground' | 'web' | 'whatsapp'; locale: string; brandName?: string; conversationContext?: import('@ai-saas/shared').GroundedGenerationRequest['conversation_context']; conversationPlan?: import('@ai-saas/shared').GroundedGenerationRequest['conversation_plan'] }, requestId: string) {
-    const language=localeLanguage(input.locale);const query=input.retrievalQuery || input.query;const originalQuery=input.query.trim();const lookupMode=input.lookupMode || (query.includes('catalog available options') ? 'collection' : 'specific');const entityType=input.entityType || (lookupMode==='collection' ? 'brand' : 'unknown');
-    diagnosticLog('retrieval_query_selected',{tenant_id:tenantId,request_id:requestId,canonical_query:query.slice(0,500),has_distinct_original_query:originalQuery!==query});
-    // `prepare` is passed into conversation handlers as a callback. Keep the
-    // lookup explicitly bound to the class so that callback invocation cannot
-    // lose the static method receiver and turn a valid retrieval into a
-    // generic availability failure.
+  static async searchWithFallbacks(
+    tenantId: string,
+    input: {
+      query: string;
+      originalQuery?: string;
+      locale: string;
+      answerType?: string;
+      lookupMode?: 'specific' | 'collection' | 'recommendation';
+      knowledgeKind?: string;
+      limit?: number;
+    },
+    requestId: string,
+  ): Promise<unknown[]> {
+    const language = localeLanguage(input.locale);
+    const query = input.query;
+    const originalQuery = (input.originalQuery || input.query).trim();
+    const lookupMode = input.lookupMode || (query.includes('catalog available options') ? 'collection' : 'specific');
+    const limit = input.limit ?? (lookupMode === 'collection' ? 10 : 5);
+    const kindFilter = input.knowledgeKind ? { knowledge_kind: input.knowledgeKind } : {};
+
+    diagnosticLog('retrieval_query_selected', {
+      tenant_id: tenantId,
+      request_id: requestId,
+      canonical_query: query.slice(0, 500),
+      has_distinct_original_query: originalQuery !== query,
+    });
+
     let result: { results?: unknown[] };
     let filteredFailure: RetrievalServiceError | null = null;
     try {
-      // Catalog fields vary across tenant imports. Use language as the first
-      // narrowing filter and let the hybrid search resolve a collection name
-      // across product name, SKU, brand, and category. An equality filter
-      // here would incorrectly hide products when, for example, iPhone is
-      // stored in the product name rather than the brand field.
-      const collectionFilter = {};
-      result = await RetrievalService.search(tenantId, { query, limit: lookupMode === 'collection' ? 10 : 5, filters:{language, ...collectionFilter}, exact_match: false, strategy: 'reranked' }, requestId) as { results?: unknown[] };
+      result = await RetrievalService.search(tenantId, {
+        query,
+        limit,
+        filters: { language, ...kindFilter },
+        exact_match: false,
+        strategy: 'reranked',
+      }, requestId) as { results?: unknown[] };
     } catch (error) {
       filteredFailure = error instanceof RetrievalServiceError ? error : new RetrievalServiceError(503, 'Retrieval service is unavailable.', 'RAG_FILTERED_REQUEST_FAILED', true);
       result = { results: [] };
       diagnosticLog('retrieval_language_filter_fallback', { tenant_id: tenantId, request_id: requestId, language, code: filteredFailure.code });
     }
-    // Knowledge is often authored in English while the customer speaks
-    // Sinhala/Tamil/Singlish. A language miss must not become an outage, and a
-    // transient filtered request failure must not prevent the broader,
-    // tenant-scoped search from running.
-    if(!(result.results||[]).length) {
+
+    if (!(result.results || []).length) {
       try {
-        result=await RetrievalService.search(tenantId,{query,limit:lookupMode === 'collection' ? 10 : 5,exact_match:false,strategy:'reranked'},requestId) as {results?:unknown[]};
+        result = await RetrievalService.search(tenantId, {
+          query,
+          limit,
+          filters: input.knowledgeKind ? kindFilter : undefined,
+          exact_match: false,
+          strategy: 'reranked',
+        }, requestId) as { results?: unknown[] };
       } catch (error) {
         if (filteredFailure) throw error;
         throw error;
       }
     }
-    // Semantic rewriting improves broken and mixed-language requests, but it
-    // must not hide useful tenant terminology. If the canonical query found
-    // nothing, retry once with the customer's original wording.
+
     if (!(result.results || []).length && originalQuery && originalQuery !== query) {
-      diagnosticLog('retrieval_original_query_fallback',{tenant_id:tenantId,request_id:requestId,query:originalQuery.slice(0,500)});
-      result = await RetrievalService.search(tenantId, { query: originalQuery, limit: lookupMode === 'collection' ? 10 : 5, exact_match: false, strategy: 'hybrid' }, requestId) as { results?: unknown[] };
+      diagnosticLog('retrieval_original_query_fallback', { tenant_id: tenantId, request_id: requestId, query: originalQuery.slice(0, 500) });
+      result = await RetrievalService.search(tenantId, {
+        query: originalQuery,
+        limit,
+        filters: input.knowledgeKind ? kindFilter : undefined,
+        exact_match: false,
+        strategy: 'hybrid',
+      }, requestId) as { results?: unknown[] };
     }
+
     const results = result.results || [];
     const policyAnswer = input.answerType === 'warranty' || input.answerType === 'support';
-    const rankedResults = policyAnswer
+    return policyAnswer
       ? results.map((item, index) => ({ item, index })).sort((left, right) => {
         const sourceRank = (value: unknown) => {
           const source = value && typeof value === 'object' ? String((value as Record<string, unknown>).chunk_type || '') : '';
@@ -150,6 +178,19 @@ export class RetrievalService {
         return sourceRank(left.item) - sourceRank(right.item) || left.index - right.index;
       }).map(({ item }) => item)
       : results;
+  }
+
+  static async prepare(tenantId: string, input: { query: string; retrievalQuery?: string; answerType?: import('@ai-saas/shared').GroundedGenerationRequest['answer_type']; requestScope?: import('@ai-saas/shared').GroundedGenerationRequest['request_scope']; productMentions?: string[]; lookupMode?: import('@ai-saas/shared').AssistantIntentDecision['lookup_mode']; entityType?: import('@ai-saas/shared').AssistantIntentDecision['entity_type']; responseStyle?: import('@ai-saas/shared').GroundedGenerationRequest['response_style']; channel: 'playground' | 'web' | 'whatsapp'; locale: string; brandName?: string; conversationContext?: import('@ai-saas/shared').GroundedGenerationRequest['conversation_context']; conversationPlan?: import('@ai-saas/shared').GroundedGenerationRequest['conversation_plan'] }, requestId: string) {
+    const query = input.retrievalQuery || input.query;
+    const lookupMode = input.lookupMode || (query.includes('catalog available options') ? 'collection' : 'specific');
+    const entityType = input.entityType || (lookupMode === 'collection' ? 'brand' : 'unknown');
+    const rankedResults = await RetrievalService.searchWithFallbacks(tenantId, {
+      query,
+      originalQuery: input.query,
+      locale: input.locale,
+      answerType: input.answerType,
+      lookupMode,
+    }, requestId);
     const { buildGroundedContract } = await import('@ai-saas/shared');
     return buildGroundedContract({ query: input.query, answerType: input.answerType, requestScope: input.requestScope, productMentions: input.productMentions, lookupMode, entityType, responseStyle: input.responseStyle, channel: input.channel, locale: input.locale, brandName: input.brandName,
       conversationContext: input.conversationContext, conversationPlan: input.conversationPlan, tenantId, evidence: rankedResults });

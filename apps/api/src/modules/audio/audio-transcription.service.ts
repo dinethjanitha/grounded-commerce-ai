@@ -1,4 +1,5 @@
 import { env } from '../../config/env.js';
+import { openRouterChatCompletionsUrl } from '../generation/openrouter-url.js';
 
 export interface AudioTranscriptionResult {
   transcript: string | null;
@@ -64,7 +65,7 @@ Accurately transcribe the spoken audio:
       max_tokens: 500,
     };
 
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    const response = await fetch(openRouterChatCompletionsUrl(), {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,

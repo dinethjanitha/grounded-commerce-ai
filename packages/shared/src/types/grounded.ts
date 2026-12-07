@@ -107,7 +107,7 @@ function canonicalProductEvidence(content: unknown, card: ProductCard | undefine
   const raw = String(content || '');
   if (!card) return raw;
   const product = (rawRecord?.product || {}) as Record<string, any>;
-  const canonicalLabel = /^\s*(product|sku|price|sale price|currency|availability|category|product url|image url)\s*:/i;
+  const canonicalLabel = /^\s*(product|sku|brand|price|sale price|currency|availability|category|product url|image url)\s*:/i;
   const remaining = raw.split(/\r?\n/).filter((line) => !canonicalLabel.test(line));
   const clean = (value: string) => value.replace(/[\r\n]+/g, ' ').trim();
   const lines = [

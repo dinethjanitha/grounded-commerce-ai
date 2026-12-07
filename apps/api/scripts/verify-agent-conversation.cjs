@@ -200,7 +200,9 @@ assert.doesNotMatch(routerSource, /genericProductMentionWordPattern|explicitProd
 assert.match(routerSource, /canonical_query/);
 assert.match(orchestratorSource, /customer_name:customerContext\.customer_name/);
 assert.match(orchestratorSource, /previous_semantic_state:customerContext\.semantic_state/);
-assert.match(orchestratorSource, /conversationPlan:\{conversation_goal:routed\.decision\.conversation_goal/);
+assert.match(orchestratorSource, /const conversationPlan=\{conversation_goal:routed\.decision\.conversation_goal/);
+assert.match(orchestratorSource, /options\.prepare\([^\n]*conversationPlan/);
+assert.match(orchestratorSource, /buildGroundedContract\([^\n]*conversationPlan/);
 assert.match(orchestratorSource, /lookupMode:routed\.decision\.lookup_mode,entityType:routed\.decision\.entity_type/);
 assert.match(orchestratorSource, /routed\.decision\.lookup_mode==='collection'\?'catalog\.search'/);
 assert.match(routerSource, /conversation_goal describes the customer outcome/);
